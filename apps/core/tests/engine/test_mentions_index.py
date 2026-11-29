@@ -129,3 +129,9 @@ def test_cancel_kills_a_slow_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     index.build()
     assert time.monotonic() - start < 5
     assert not index.ready
+
+
+def test_files_lists_kept_files_in_order_without_protected(tmp_path: Path) -> None:
+    make(tmp_path, "b.py", "a/x.py", ".env", "c.pem")
+    index = built(tmp_path)
+    assert index.files() == ("a/x.py", "b.py")
