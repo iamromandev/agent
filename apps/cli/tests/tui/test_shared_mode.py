@@ -437,3 +437,13 @@ async def test_the_commands_are_read_again_after_a_reconnect_to_a_new_daemon(ser
         await asyncio.wait_for(served.task, 10)
         await serve([REPLY])
         await until(pilot, lambda: "second" in app.commands.by_name, timeout=10)
+
+
+async def test_mcp_login_and_logout_are_refused(serve) -> None:
+    served = await serve([REPLY])
+    app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
+    async with app.run_test() as pilot:
+        await _open(app, pilot)
+        for command in ("/mcp login x", "/mcp logout x"):
+            await type_and_send(pilot, command)
+        await until(pilot, lambda: sum(NOT_SHARED in t and "/mcp" in t for t in notices(app)) == 2)

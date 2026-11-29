@@ -647,3 +647,49 @@ def test_an_unchanged_check_of_200_files_takes_at_most_5_ms(ws: Path, env: dict[
         times.append(time.process_time() - start)
 
     assert min(times) <= 0.005
+
+
+# --- the MCP OAuth store: only the entries of this workspace's servers count ---
+
+
+def test_the_oauth_store_counts_only_this_workspaces_servers(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
+    store = Path(env["XDG_DATA_HOME"]) / "agent" / "mcp-oauth.json"
+    store.parent.mkdir(parents=True)
+    store.write_text(json.dumps({"https://mine/mcp": {"tokens": {"a": 1}}, "https://other/mcp": {"tokens": {"a": 1}}}))
+    watch, seen = _watch(ws, env, tmp_path)
+    watch.watched.oauth_urls.append("https://mine/mcp")
+    watch.accept([store])  # the runtime does this once it knows the servers
+    store.write_text(json.dumps({"https://mine/mcp": {"tokens": {"a": 1}}, "https://other/mcp": {"tokens": {"a": 2}}}))
+    assert watch.check(Cause.tool("bash", "x")) is None
+    store.write_text(json.dumps({"https://mine/mcp": {"tokens": {"a": 1}, "client_info": {"client_id": "x"}}}))
+    change = watch.check(Cause.tool("bash", "x"))
+    assert change is not None and change.areas == {"oauth"} and change.paths == (store,)
+    assert len(seen) == 1
+
+
+def test_a_token_refresh_by_another_instance_is_not_a_change_but_losing_the_login_is(
+    ws: Path, env: dict[str, str], tmp_path: Path
+) -> None:
+    store = Path(env["XDG_DATA_HOME"]) / "agent" / "mcp-oauth.json"
+    store.parent.mkdir(parents=True)
+    entry = {"tokens": {"access_token": "AT1", "refresh_token": "RT1"}, "expires_at": 1.0, "client_info": {"client_id": "c"}}
+    store.write_text(json.dumps({"https://mine/mcp": entry}))
+    watch, seen = _watch(ws, env, tmp_path)
+    watch.watched.oauth_urls.append("https://mine/mcp")
+    watch.accept([store])
+    refreshed = {**entry, "tokens": {"access_token": "AT2", "refresh_token": "RT2"}, "expires_at": 99.0}
+    store.write_text(json.dumps({"https://mine/mcp": refreshed}))
+    assert watch.check(Cause.background()) is None and seen == []
+    store.write_text(json.dumps({"https://mine/mcp": {"client_info": {"client_id": "c"}}}))  # the tokens are gone
+    change = watch.check(Cause.background())
+    assert change is not None and change.areas == {"oauth"}
+
+
+def test_an_own_write_of_the_oauth_store_is_not_a_change(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
+    store = Path(env["XDG_DATA_HOME"]) / "agent" / "mcp-oauth.json"
+    store.parent.mkdir(parents=True)
+    watch, seen = _watch(ws, env, tmp_path)
+    watch.watched.oauth_urls.append("https://mine/mcp")
+    with watch.own_write([store]):
+        store.write_text(json.dumps({"https://mine/mcp": {"tokens": {"a": 1}}}))
+    assert watch.check(Cause.background()) is None and seen == []

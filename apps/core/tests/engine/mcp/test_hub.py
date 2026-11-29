@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 from core.engine.mcp.config import ServerConfig
@@ -80,7 +81,7 @@ async def test_a_connection_that_arrives_after_close_all_is_closed() -> None:
     late = FakeConnection()
 
     class Late(FakeConnector):
-        async def connect(self, config: ServerConfig, cwd: Path) -> FakeConnection:
+        async def connect(self, config: ServerConfig, cwd: Path, *, interactive: Any = None) -> FakeConnection:
             with contextlib.suppress(asyncio.CancelledError):  # a connector that swallows the cancel...
                 await asyncio.sleep(3600)
             return late  # ...and still hands a process over

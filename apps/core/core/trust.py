@@ -14,7 +14,7 @@ from core.engine.configwatch import TrustRevoked
 from core.engine.format.config import FormatterSpec
 from core.engine.hooks.config import HookEntry
 from core.engine.lsp.config import ServerSpec
-from core.engine.mcp.config import ServerConfig
+from core.engine.mcp.config import ServerConfig, header_note, shown_url
 from core.engine.permissions.rules import Rule
 from core.engine.text import escape
 
@@ -60,11 +60,16 @@ def visible(text: str) -> str:
 
 
 def command_line(server: ServerConfig) -> str:
-    """The full command line as the shell would see it (quoted), so odd arguments are visible."""
-    return shlex.join([escape(server.command), *(escape(arg) for arg in server.args)])
+    """The full command line as the shell would see it (quoted), so odd arguments are visible. A remote server is
+    its transport and address (no query, fragment or user details); its header names are in `env_note`."""
+    if server.url is not None:
+        return f"{server.transport} {shown_url(server.url)}"
+    return shlex.join([escape(server.command or ""), *(escape(arg) for arg in server.args)])
 
 
 def env_note(server: ServerConfig | ServerSpec | FormatterSpec) -> str:
+    if isinstance(server, ServerConfig) and server.url is not None:  # templates (`${env:NAME}`), never values
+        return f"(headers: {header_note(server.headers)})" if server.headers else ""
     return f"(env: {', '.join(escape(key) for key in server.env)})" if server.env else ""
 
 
@@ -105,9 +110,11 @@ def marker_text(marker: MarkerInfo | None) -> str:
 
 def mcp_line(server: ServerConfig) -> str:
     name = escape(server.name)
-    env = f"  {env_note(server)}" if server.env else ""
+    note = env_note(server)
+    env = f"  {note}" if note else ""
     over = f"\n  overrides the global '{name}'" if server.overrides_global else ""
-    return f"{name}  {command_line(server)}{env}{over}"
+    head = f"{name}:" if server.url is not None else f"{name} "
+    return f"{head} {command_line(server)}{env}{over}"
 
 
 def trust_lines(
@@ -193,7 +200,7 @@ def trust_lines(
     if held.any:
         footer.append(f"Trust turns the allow rules, hooks, MCP servers and language servers on now; {NEXT_LAUNCH}.")
     for server in servers:
-        env = f" {env_note(server)}" if server.env else ""
+        env = f" {env_note(server)}" if env_note(server) else ""
         lines.append(f"mcp {visible(server.name)}  {visible(command_line(server))}{env}")
     lines += [lsp_line(server) for server in lsp]
     lines += [format_line(spec) for spec in formatters]

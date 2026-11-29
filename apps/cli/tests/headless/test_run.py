@@ -627,3 +627,13 @@ def test_a_sigterm_during_a_turn_leaves_no_language_server_alive(
     pids = {json.loads(x)["pid"] for x in dump.read_text().splitlines()}
     assert code == 143 and pids
     asyncio.run(assert_all_gone(*pids))
+
+
+def test_mcp_login_prompt_is_exit_2_and_opens_no_browser(ws: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    provider = ScriptedProvider([say("x")])
+
+    code = go(ws, provider, prompt="/mcp login x")
+
+    assert code == EXIT_USAGE
+    assert "/mcp" in capsys.readouterr().err
+    assert provider.requests == []

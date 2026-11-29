@@ -213,3 +213,15 @@ def test_pending_trust_asks_the_permission_prompt_for_formatters_alone() -> None
 def test_declining_the_project_prompt_with_formatters_names_them() -> None:
     out = apply_trust("permission_trust", False, has_rules=False, has_format=True)
     assert out.notices == [("info", "project settings not trusted: formatters are off for this run")]
+
+
+def test_a_remote_server_line_shows_transport_url_without_secrets_and_header_templates() -> None:
+    server = ServerConfig(
+        "api",
+        source="project",
+        url="https://u:pw@x.example/mcp?key=SECRETQ#frag",
+        transport="sse",
+        headers={"Authorization": "Bearer ${env:TOK}", "X-Org": "acme-SECRETV"},
+    )
+    [line] = trust_lines("mcp_trust", servers=[server]).lines
+    assert line == "api: sse https://x.example/mcp  (headers: Authorization=Bearer ${env:TOK}, X-Org)"

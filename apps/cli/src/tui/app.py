@@ -8,6 +8,8 @@ import functools
 import os
 import re
 import signal
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -137,6 +139,23 @@ HELP = (
     "/sessions switch session · /mcp MCP servers and their tools · /permissions saved permission rules · "
     "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /format formatters · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /help this help · /quit exit"
 )
+
+MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
+
+
+def open_browser(url: str) -> bool:
+    """Open `url` in the user's browser: one argument to `open` or `xdg-open`, never a shell. Tests replace this."""
+    program = {"darwin": "open", "linux": "xdg-open"}.get(sys.platform)
+    if program is None:
+        import webbrowser
+
+        return webbrowser.open(url)
+    try:
+        subprocess.Popen([program, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
+    return True
+
 
 SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/lsp", "/format", "/skills", "/agents"})  # the daemon's
 WORKFLOW_USAGE = "usage: /workflow [list | run <name> [input] | resume [id] [--redo <step>] | cancel]"
@@ -758,6 +777,44 @@ class AgentApp(App[None]):
             return False
         return await self._show_session(next(info for info in infos if info.id == chosen))
 
+    async def _mcp_account(self, words: Sequence[str]) -> None:
+        """`/mcp login <name>` and `/mcp logout <name>`: the app only (the daemon never opens a browser)."""
+        transcript = self.query_one(Transcript)
+        action = words[0]
+        if self.shared:
+            await transcript.add_notice("warn", f"/mcp {action} is {NOT_SHARED}")
+            return
+        if len(words) != 2:
+            await transcript.add_notice("warn", MCP_USAGE)
+            return
+        name = words[1]
+        if self.mcp is None or not any(s.config.name == name for s in self.mcp.states()):
+            await transcript.add_notice("warn", f"no MCP server named {escape(name)}")
+            return
+        self.run_worker(self._mcp_login(name) if action == "login" else self._mcp_logout(name), group="mcp-login", exit_on_error=False)
+
+    async def _mcp_login(self, name: str) -> None:
+        transcript = self.query_one(Transcript)
+        assert self.mcp is not None
+        await transcript.add_notice("info", f"mcp {escape(name)}: opening the browser to log in (Esc cancels)")
+        try:
+            outcome = await self.mcp.login(name, lambda url: open_browser(url))
+        except asyncio.CancelledError:
+            await transcript.add_notice("warn", f"mcp {escape(name)}: login cancelled; nothing was stored")
+            raise
+        if outcome == "ok":
+            await transcript.add_notice("info", f"mcp {escape(name)}: logged in")
+        else:
+            await transcript.add_notice("warn", f"mcp {escape(name)}: login failed: {escape(outcome)}")
+
+    async def _mcp_logout(self, name: str) -> None:
+        assert self.mcp is not None
+        problem = await self.mcp.logout(name)
+        transcript = self.query_one(Transcript)
+        if problem is not None:
+            await transcript.add_notice("warn", f"mcp {escape(name)}: {problem}")
+        await transcript.add_notice("info", f"mcp {escape(name)}: logged out (the server needs a login again)")
+
     async def _model_command(self, name: str) -> None:
         """The `/model <name>` worker: switch, then release the claim `_begin_switch` took."""
         try:
@@ -1092,6 +1149,7 @@ class AgentApp(App[None]):
             self._show_pending()
             return
         self.workers.cancel_group(self, "turn")  # a workflow (the app runs those)
+        self.workers.cancel_group(self, "mcp-login")  # a login waiting for the browser
         self.workers.cancel_group(self, "model-pick")  # only while the list loads: an open picker takes Esc itself
         # The host's turn or compaction and its SessionStart hooks; a job cancelled before its first line is ended
         # at once (its `finally` never runs).
@@ -1274,6 +1332,9 @@ class AgentApp(App[None]):
         found = _COMMAND.match(original.strip())
         name = f"/{found.group(1)}" if found else "/"
         rest = (found.group(2) or "") if found else ""
+        if name == "/mcp" and rest.split()[:1] in (["login"], ["logout"]):
+            await self._mcp_account(rest.split())
+            return
         if self.shared and name in SHARED_INFO:  # the daemon's runtime has the rules, hooks, servers and skills
             for level, text in await self._remote().info(name[1:]):
                 await transcript.add_notice(level, text)
@@ -1282,7 +1343,10 @@ class AgentApp(App[None]):
             case "/help":
                 await transcript.add_notice("info", self._help())
             case "/mcp":
-                await transcript.add_notice("info", info.mcp_summary(self.mcp))
+                if rest.strip():
+                    await transcript.add_notice("warn", MCP_USAGE)
+                else:
+                    await transcript.add_notice("info", info.mcp_summary(self.mcp))
             case "/permissions":
                 await transcript.add_notice("info", info.permissions_summary(self.permissions))
             case "/guardrails":

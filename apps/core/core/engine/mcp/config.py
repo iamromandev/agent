@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from core.engine.fileio import parse_json, read_regular
 from core.engine.mcp.names import clean
@@ -18,11 +21,18 @@ Source = Literal["global", "project"]
 @dataclass(frozen=True)
 class ServerConfig:
     name: str
-    command: str
+    command: str | None = None  # stdio server; None for a remote one
     args: tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
     source: Source = "global"
     overrides_global: bool = False  # a project server that replaced a global one of the same name
+    url: str | None = None  # remote server
+    transport: Literal["http", "sse"] = "http"
+    headers: Mapping[str, str] = field(default_factory=dict)  # raw templates: `${env:NAME}` is resolved at connect
+
+    @property
+    def remote(self) -> bool:
+        return self.url is not None
 
 
 @dataclass(frozen=True)
@@ -48,6 +58,123 @@ def _is_strings(value: object) -> bool:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
+_TEMPLATE = re.compile(r"\$\{([^}]*)\}")
+_ENV_REF = re.compile(r"env:([A-Za-z_][A-Za-z0-9_]*)")
+_LOOPBACK_NAMES = ("localhost",)
+
+
+def auth_like(header: str) -> bool:
+    lower = header.lower()
+    return (
+        lower in ("authorization", "proxy-authorization", "cookie")
+        or lower.startswith("x-auth")
+        or any(w in lower for w in ("token", "key", "secret"))
+    )
+
+
+def env_names(headers: Mapping[str, str]) -> list[str]:
+    """The environment variables the header templates read, in order, each once."""
+    names = [m.group(1) for value in headers.values() for ref in _TEMPLATE.findall(value) if (m := _ENV_REF.fullmatch(ref))]
+    return list(dict.fromkeys(names))
+
+
+def header_note(headers: Mapping[str, str]) -> str:
+    """`Name=<template>` for a header that reads the environment (the template as written, `Bearer ${env:TOK}`: never
+    the resolved value), just `Name` for any other (its literal value stays out of what is shown). Escaped."""
+    return ", ".join(
+        escape(f"{key}={value}") if _TEMPLATE.search(value) else escape(key) for key, value in headers.items()
+    )
+
+
+def resolve_headers(headers: Mapping[str, str], environ: Mapping[str, str]) -> dict[str, str]:
+    """The header values with every `${env:NAME}` replaced from `environ`. A missing variable raises McpError."""
+    from core.engine.mcp.contract import McpError  # contract imports this module
+
+    def fill(match: re.Match[str]) -> str:
+        ref = _ENV_REF.fullmatch(match.group(1))
+        name = ref.group(1) if ref else ""
+        if name not in environ:
+            raise McpError(f"missing environment variable {name}")
+        return environ[name]
+
+    resolved = {key: _TEMPLATE.sub(fill, value) for key, value in headers.items()}
+    for key, value in resolved.items():
+        if not all(" " <= char <= "~" or char == "\t" for char in value):  # no CR/LF/NUL, no non-ASCII: never shown
+            raise McpError(f'header "{escape(key)}": the value from the environment is not valid in an HTTP header')
+    return resolved
+
+
+def _loopback(host: str) -> bool:
+    if host.lower() in _LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def check_url(url: str) -> str | None:
+    """Why this URL may not be used, or None. `http` only for loopback; no user details."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        parts.port  # noqa: B018 - raises ValueError for a bad port
+    except ValueError:
+        return "not a valid URL"
+    if parts.scheme not in ("http", "https") or not host:
+        return "the URL must be http(s) with a host"
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        return "the URL must not contain user details"
+    if parts.scheme == "http" and not _loopback(host):
+        return "http is only allowed for localhost; use https"
+    return None
+
+
+def shown_url(url: str) -> str:
+    """The URL as it is shown: no query, fragment or user details, odd characters escaped."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        port = f":{parts.port}" if parts.port else ""
+    except ValueError:
+        return escape(url.split("?")[0].split("#")[0].rpartition("@")[2])
+    if ":" in host:
+        host = f"[{host}]"
+    return escape(f"{parts.scheme}://{host}{port}{parts.path}")
+
+
+def normalise_url(url: str) -> str:
+    """The key a server's tokens are stored under: lower-case scheme and host, no default port, query or fragment."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if ":" in host:
+        host = f"[{host}]"
+    default = {"http": 80, "https": 443}.get(parts.scheme.lower())
+    port = f":{parts.port}" if parts.port and parts.port != default else ""
+    return f"{parts.scheme.lower()}://{host}{port}{parts.path}"
+
+
+def _remote_entry(name: str, raw: dict[str, Any], source: Source) -> ServerConfig | str:
+    url: Any = raw["url"]
+    if not isinstance(url, str) or not url.strip():
+        return '"url" must be a non-empty string'
+    if (reason := check_url(url)) is not None:
+        return reason
+    transport: Any = raw.get("transport", "http")
+    if transport not in ("http", "sse"):
+        return '"transport" must be "http" or "sse"'
+    headers: Any = raw.get("headers", {})
+    if not isinstance(headers, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in headers.items()):
+        return '"headers" must be an object of strings'
+    for key, value in headers.items():
+        refs = _TEMPLATE.findall(value)
+        if any(not _ENV_REF.fullmatch(ref) for ref in refs):
+            return f'header "{key}": only ${{env:NAME}} may be used in a value'
+        if auth_like(key) and not refs:
+            return f'header "{key}" looks like a credential: its value must come from ${{env:NAME}}'
+    return ServerConfig(name, source=source, url=url, transport=transport, headers=dict(headers))
+
+
 def _entry(name: str, raw: object, source: Source) -> ServerConfig | str:
     """The server for one entry, or what is wrong with it."""
     model_name = clean(name)  # what the model sees: `mcp__<model_name>__<tool>`
@@ -56,6 +183,10 @@ def _entry(name: str, raw: object, source: Source) -> ServerConfig | str:
         return 'the name must not contain "__" or end with "_" (odd characters count as "_")'
     if not isinstance(raw, dict):
         return "must be an object"
+    if "url" in raw and "command" in raw:
+        return 'use either "command" or "url", not both'
+    if "url" in raw:
+        return _remote_entry(name, raw, source)
     command: Any = raw.get("command")
     if "command" not in raw:
         return 'missing "command"'

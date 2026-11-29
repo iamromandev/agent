@@ -9,14 +9,27 @@ from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import parse_qs, urlsplit
 
-from core.engine.mcp.config import ServerConfig
-from core.engine.mcp.contract import CallResult, McpConnection, McpConnector, McpError, McpExited, ToolInfo
+from core.engine.mcp.config import ServerConfig, auth_like
+from core.engine.mcp.contract import (
+    CallResult,
+    InteractiveAuth,
+    McpConnection,
+    McpConnector,
+    McpError,
+    McpExited,
+    McpNeedsLogin,
+    ToolInfo,
+)
 from core.engine.mcp.names import tool_name
+from core.engine.mcp.oauth import Callback, OAuthStore
 from core.engine.mcp.tool import McpTool
+from core.engine.text import escape
 from core.engine.tools.base import Tool
 
-Status = Literal["starting", "ready", "failed", "exited", "untrusted", "stopped"]
+Status = Literal["starting", "ready", "failed", "exited", "untrusted", "stopped", "needs login"]
+LOGIN_TIMEOUT = 120.0  # seconds the user has to finish a login in the browser
 HubEvent = tuple[Literal["ready", "failed", "exited", "warn"], str, str]  # (kind, server, text)
 
 
@@ -49,8 +62,12 @@ class McpHub:
         *,
         start_timeout: float = 120.0,
         untrusted: Collection[str] = (),
+        oauth: OAuthStore | None = None,
     ) -> None:
         self._connector = connector
+        self._oauth = oauth
+        self._store_warnings_shown = len(oauth.warnings) if oauth is not None else 0  # the launch ones were shown
+        self._logging_in: set[str] = set()
         self._workspace = workspace
         self._timeout = timeout  # seconds a tool call may take
         self._start_timeout = start_timeout  # seconds a server may take to connect and list its tools
@@ -118,28 +135,40 @@ class McpHub:
         if tasks:
             await asyncio.wait(tasks, timeout=self._start_timeout + 5 if limit is None else limit)
 
-    async def _run(self, name: str) -> None:
+    async def _run(self, name: str, interactive: InteractiveAuth | None = None) -> None:
         state = self._states[name]
         connection: McpConnection | None = None
         try:
             # One deadline for the whole start: a server that never answers `initialize` or the tool list
-            # must not stay "starting" forever. The connector stops a connect that is cancelled by it.
-            async with asyncio.timeout(self._start_timeout) as deadline:
-                connection = await self._connector.connect(state.config, self._workspace)
+            # must not stay "starting" forever. The connector stops a connect that is cancelled by it. A login
+            # also waits for the person in the browser.
+            limit = self._start_timeout + (LOGIN_TIMEOUT if interactive is not None else 0)
+            async with asyncio.timeout(limit) as deadline:
+                if interactive is None:
+                    connection = await self._connector.connect(state.config, self._workspace)
+                else:
+                    connection = await self._connector.connect(state.config, self._workspace, interactive=interactive)
                 if self._closed or state.status == "stopped":  # closed or withdrawn while connecting
                     return await connection.aclose()
                 self._connections[name] = connection
-                connection.on_exit(lambda reason: self._exited(name, reason))
+                connection.on_exit(lambda reason, c=connection: self._exited(name, reason, c))
                 tools = await connection.list_tools()
+        except McpNeedsLogin:
+            if state.status == "starting":
+                state.status, state.reason = "needs login", ""
+                if interactive is None:
+                    self._emit("warn", name, f"needs login: run /mcp login {name}")
+            await self._abort_start(state, connection, "needs login", quiet=True)
+            return
         except TimeoutError as exc:
             if deadline.expired():
                 reason = f"timed out starting after {self._start_timeout:g}s"
             else:  # a timeout of the connection's own, not our deadline: still only this server that failed
                 reason = str(exc) or type(exc).__name__
-            await self._abort_start(state, connection, reason)
+            await self._abort_start(state, connection, reason, quiet=interactive is not None)
             return
         except Exception as exc:
-            await self._abort_start(state, connection, str(exc) or type(exc).__name__)
+            await self._abort_start(state, connection, str(exc) or type(exc).__name__, quiet=interactive is not None)
             return
         if state.status != "starting":  # it exited while the tools were being listed: that was already reported
             return
@@ -147,19 +176,138 @@ class McpHub:
         state.status = "ready"
         self._emit("ready", name, _count(len(tools)))
 
-    async def _abort_start(self, state: ServerState, connection: McpConnection | None, reason: str) -> None:
-        """The start failed: say so (unless an exit already did), and stop whatever was started."""
+    async def _abort_start(
+        self, state: ServerState, connection: McpConnection | None, reason: str, *, quiet: bool = False
+    ) -> None:
+        """The start failed: say so (unless an exit already did, or `quiet`: a login reports through its result), and
+        stop whatever was started."""
         name = state.config.name
         if state.status == "starting":
             state.status = "failed"
             state.reason = reason
-            self._emit("failed", name, reason)
+            if not quiet:
+                self._emit("failed", name, reason)
         if connection is not None:
             self._connections.pop(name, None)
             await connection.aclose()
 
-    def _exited(self, name: str, reason: str) -> None:
+    def _show_store_warnings(self, name: str) -> None:
+        """Warnings the OAuth store found after launch (a file swapped for a link, a corrupt one)."""
+        if self._oauth is None:
+            return
+        for text in self._oauth.warnings[self._store_warnings_shown :]:
+            self._emit("warn", name, text)
+        self._store_warnings_shown = len(self._oauth.warnings)
+
+    async def _drop_connection(self, name: str, reason: str) -> None:
+        """Close a server's connection now (calls in flight fail with `reason`)."""
+        self._fail_inflight(name, McpExited(reason))
+        if (connection := self._connections.pop(name, None)) is not None:
+            await connection.aclose()
+        self._states[name].tools = []
+
+    async def login(self, name: str, open_browser: Callable[[str], object]) -> str:
+        """Log in to a remote server in the browser, then connect it. `open_browser(url)` gets the authorization URL
+        (the app's opener; tests pass a fake; a `False` answer shows the address to open by hand). Returns `"ok"` or
+        the reason it failed; a failure stores no login. The connection the server had (a running or a starting one)
+        is closed first; a failed login leaves a failed, exited or `needs login` server as it was and any other
+        as `needs login`."""
+        state = self._states.get(name)
+        if state is None or not state.config.remote:
+            return f'"{name}" is not a remote MCP server'
+        if state.status in ("untrusted", "stopped"):
+            return f"the server is {state.status}"
+        if self._closed:
+            return "the agent is closing"
+        if name in self._logging_in:
+            return "a login is already running"
+        self._logging_in.add(name)
+        try:
+            return await self._login(name, state, open_browser)
+        finally:
+            self._logging_in.discard(name)
+            self._show_store_warnings(name)
+
+    async def _login(self, name: str, state: ServerState, open_browser: Callable[[str], object]) -> str:
+        self._loop = asyncio.get_running_loop()
+        before = (state.status, state.reason)
+
+        def restore() -> None:
+            if before[0] in ("failed", "exited", "needs login"):
+                state.status, state.reason = before
+            else:  # it was starting or running and that connection is gone
+                state.status, state.reason = "needs login", ""
+
+        await self._cancel_task(name)
+        await self._drop_connection(name, "logging in again")
+        state.status, state.reason = "starting", ""
+        try:
+            async with Callback() as callback:
+                wanted: list[str] = []
+
+                async def open_url(url: str) -> None:
+                    wanted.append(parse_qs(urlsplit(url).query).get("state", [""])[0])
+                    callback.expect(wanted[0])
+                    try:
+                        opened = open_browser(url)
+                    except OSError:
+                        opened = False
+                    if opened is False:
+                        self._emit("warn", name, f"could not open the browser; open this address by hand: {escape(url)}")
+
+                async def wait_code() -> tuple[str, str | None]:
+                    try:
+                        return await callback.wait(wanted[0] if wanted else "", LOGIN_TIMEOUT)
+                    except TimeoutError:
+                        raise McpError(f"login timed out after {LOGIN_TIMEOUT:g}s") from None
+
+                task = self._tasks[name] = asyncio.create_task(
+                    self._run(name, InteractiveAuth(callback.redirect_uri, open_url, wait_code))
+                )
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+                    raise
+        except BaseException:
+            if state.status == "starting":  # cancelled before the run could say how it ended
+                restore()
+            raise
+        if state.status == "ready":
+            return "ok"
+        failure = state.reason or state.status
+        restore()
+        return failure
+
+    async def logout(self, name: str) -> str | None:
+        """Delete a remote server's stored login and disconnect it; it is left at `needs login`. Returns why the
+        stored login could not be deleted (the server is disconnected either way), else None."""
+        state = self._states.get(name)
+        if state is None or not state.config.remote or state.status in ("untrusted", "stopped"):
+            return None
+        await self._cancel_task(name)
+        await self._drop_connection(name, "logged out")
+        state.status, state.reason = "needs login", ""
+        problem: str | None = None
+        if self._oauth is not None and state.config.url is not None:
+            try:
+                self._oauth.forget(state.config.url)
+            except OSError as exc:
+                problem = f"could not delete the stored login ({escape(exc.strerror or type(exc).__name__)}); its tokens remain"
+        self._show_store_warnings(name)
+        return problem
+
+    async def _cancel_task(self, name: str) -> None:
+        task = self._tasks.pop(name, None)
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    def _exited(self, name: str, reason: str, connection: McpConnection | None = None) -> None:
         state = self._states[name]
+        if connection is not None and self._connections.get(name) is not connection:
+            return  # an old connection's late report: the server has another one now (or none)
         if self._closed or state.status not in ("starting", "ready"):
             return
         state.status = "exited"
@@ -232,6 +380,14 @@ class McpHub:
             self._inflight.get(server, set()).discard(entry)
             if not runner.done():
                 runner.cancel()
+
+    def oauth_servers(self) -> list[str]:
+        """The remote servers that log in with OAuth (those that send no credential headers of their own)."""
+        return [
+            n
+            for n, s in self._states.items()
+            if s.config.remote and not any(auth_like(h) for h in s.config.headers)
+        ]
 
     def sources(self) -> dict[str, str]:
         """`{server: "global" | "project"}` for every configured server."""

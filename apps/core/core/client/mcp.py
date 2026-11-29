@@ -11,28 +11,51 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib
+import ipaddress
 import logging
 import os
 import signal
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from contextvars import ContextVar
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
+from urllib.parse import urljoin, urlsplit
 
 import anyio
+import httpx2
 import mcp_types as types
 from mcp import ClientSession, StdioServerParameters, stdio_client
+from mcp.client.auth.oauth2 import AuthorizationCodeResult, OAuthClientProvider, TokenStorage
+from mcp.client.sse import sse_client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 from mcp.shared.exceptions import MCPError
 
 from core.engine.guardrails.setup import Guardrails
-from core.engine.mcp.config import ServerConfig
-from core.engine.mcp.contract import CallResult, McpConnection, McpError, McpExited, McpTimeout, ToolInfo
+from core.engine.mcp.config import ServerConfig, auth_like, env_names, resolve_headers, shown_url
+from core.engine.mcp.contract import (
+    CallResult,
+    InteractiveAuth,
+    McpConnection,
+    McpError,
+    McpExited,
+    McpNeedsLogin,
+    McpTimeout,
+    ToolInfo,
+)
+from core.engine.mcp.oauth import OAuthStore
 
 # The SDK logs a line it cannot parse with logger.exception; with no handler, logging would print that
 # to stderr, over the full-screen UI. A parse failure is reported through the exit reason instead.
 logging.getLogger("mcp").addHandler(logging.NullHandler())
+# A remote server's URL may carry a credential in its query and its session id is a bearer secret: the HTTP
+# client logs every request URL at INFO and the SDK logs the session id, and `agent serve` writes INFO to its log.
+# The SDK's own logs stay inside it (no propagation to the root handler); the HTTP clients log warnings only.
+logging.getLogger("mcp").propagate = False
+for _name in ("httpx", "httpx2", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 CONNECTION_CLOSED = -32000  # the SDK's code for a request that was waiting when the connection ended
 _NOT_JSON_RPC = "it wrote output that is not valid JSON-RPC"
@@ -124,11 +147,137 @@ def _text(content: Any) -> str:
             return "[content omitted]"
 
 
+def _redirect_error(response: httpx2.Response, origin: str) -> McpError | None:
+    """A redirect off the server's host, or from https to http, is a failure (the SDK follows only same-origin ones;
+    this holds for any client it is given)."""
+    if not response.is_redirect:
+        return None
+    here, there = urlsplit(origin), urlsplit(urljoin(origin, response.headers.get("location", "")))
+    if there.hostname != here.hostname or (here.scheme == "https" and there.scheme != "https"):
+        return McpError(f"redirected to another host: {shown_url(urljoin(origin, response.headers['location']))}")
+    return None
+
+
+def _loopback_host(host: str | None) -> bool:
+    """`localhost` or a literal loopback address (127.0.0.0/8, ::1): never a name that merely starts like one."""
+    if not host:
+        return False
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _endpoint_refusal(origin: str, url: str) -> str | None:
+    """Why a request to `url` is refused for the server at `origin`, or None. https is always fine; http only to a
+    loopback host and only when the server's own URL is loopback too (a public server must not be able to point its
+    OAuth endpoints at this machine)."""
+    parts = urlsplit(url)
+    if parts.scheme == "https":
+        return None
+    if parts.scheme == "http" and _loopback_host(parts.hostname) and _loopback_host(urlsplit(origin).hostname):
+        return None
+    return f"refusing a request to {shown_url(url)}: it is not https"
+
+
+class _ProbeAuth(httpx2.Auth):
+    """No stored login: a 401 that carries a Bearer challenge means the server wants OAuth (`needs login`); any
+    other answer passes through untouched. Nothing is registered or opened."""
+
+    def __init__(self, on_challenge: Callable[[], None]) -> None:
+        self._on_challenge = on_challenge
+
+    def auth_flow(self, request: httpx2.Request) -> Any:
+        response = yield request
+        if response.status_code == 401 and "bearer" in response.headers.get("www-authenticate", "").lower():
+            self._on_challenge()
+            raise McpNeedsLogin()
+
+
+class _Provider(OAuthClientProvider):
+    """The SDK's provider, taught to treat a stored token as expired when its stored expiry has passed (the SDK keeps
+    no expiry across restarts, so it would send the stale token and re-authorize instead of refreshing)."""
+
+    def __init__(self, *args: Any, expiry: Callable[[], float | None], **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._expiry = expiry
+
+    async def _initialize(self) -> None:  # an SDK internal: a test pins that the stored expiry is honoured
+        await super()._initialize()
+        if self.context.current_tokens is not None and (at := self._expiry()) is not None:
+            self.context.token_expiry_time = at
+
+
+class _FreshClient:
+    """Storage for an interactive login: the stored client registration is not used, because its redirect URI has the
+    port of an earlier login, and the new one is kept in memory until the tokens arrive, so a login that fails stores
+    nothing. Everything else passes through."""
+
+    def __init__(self, inner: TokenStorage) -> None:
+        self._inner = inner
+        self._pending: OAuthClientInformationFull | None = None
+
+    async def get_tokens(self) -> OAuthToken | None:
+        return await self._inner.get_tokens()
+
+    async def set_tokens(self, tokens: OAuthToken) -> None:
+        if self._pending is not None:
+            await self._inner.set_client_info(self._pending)
+            self._pending = None
+        await self._inner.set_tokens(tokens)
+
+    async def get_client_info(self) -> OAuthClientInformationFull | None:
+        return None
+
+    async def set_client_info(self, client_info: OAuthClientInformationFull) -> None:
+        self._pending = client_info
+
+
+def _new_http_client(
+    config: ServerConfig,
+    headers: dict[str, str] | None = None,
+    timeout: httpx2.Timeout | None = None,
+    auth: httpx2.Auth | None = None,
+) -> httpx2.AsyncClient:
+    """The only place a remote server's HTTP client is made. `headers` are the resolved values."""
+    origin = config.url or ""
+
+    async def check(response: httpx2.Response) -> None:
+        if (error := _redirect_error(response, origin)) is not None:
+            raise error
+
+    async def secure(request: httpx2.Request) -> None:
+        # The server's own URL passed `check_url`; anything else on http that is not loopback is an OAuth endpoint
+        # (metadata, registration, token) the server named, and those must be https.
+        if (reason := _endpoint_refusal(origin, str(request.url))) is not None:
+            raise McpError(reason)
+
+    return httpx2.AsyncClient(
+        headers=headers,
+        timeout=timeout or httpx2.Timeout(30.0, read=300.0),
+        auth=auth,
+        event_hooks={"response": [check], "request": [secure]},
+    )
+
+
 class SdkConnection:
     """One running server. Built by SdkConnector.connect."""
 
-    def __init__(self, params: StdioServerParameters, pids: set[int]) -> None:
+    def __init__(
+        self,
+        params: StdioServerParameters | None,
+        pids: set[int],
+        remote: ServerConfig | None = None,
+        headers: dict[str, str] | None = None,
+        auth: httpx2.Auth | None = None,
+    ) -> None:
         self._params = params
+        self._remote = remote
+        self._headers = headers or {}
+        self._auth = auth
+        self.needs_login = False  # the server asked for OAuth and there is no usable login
         self._pids = pids  # the connector's set of live server pids: this one is in it from spawn to the end
         self._session: ClientSession | None = None
         self._scope: anyio.CancelScope | None = None
@@ -162,6 +311,10 @@ class SdkConnection:
     def _hint(self) -> str:
         return f" ({_NOT_JSON_RPC})" if self._recent_garbage() else ""
 
+    def _gone(self) -> str:
+        """Why a connection that ended on its own is gone: a remote server has no process that could have exited."""
+        return "connection lost" if self._remote is not None else f"the server exited{self._hint()}"
+
     def _kill_group(self) -> None:
         """SIGKILL the server's process group: it leads its own (the SDK starts it in a new session), so this
         reaches its children too, also once the server itself has gone."""
@@ -169,7 +322,50 @@ class SdkConnection:
             with contextlib.suppress(OSError):
                 os.killpg(self._pid, signal.SIGKILL)
 
+    @contextlib.asynccontextmanager
+    async def _transport(self, errlog: Any) -> AsyncGenerator[tuple[Any, Any]]:
+        """The streams to the server: its stdio pipes, or a remote connection (headers resolved, redirects checked)."""
+        if self._remote is None:
+            assert self._params is not None
+            async with stdio_client(self._params, errlog) as streams:
+                yield streams
+            return
+        config, headers, auth = self._remote, self._headers, self._auth
+        assert config.url is not None
+        if config.transport == "sse":
+            async with sse_client(
+                config.url,
+                headers=headers,
+                auth=auth,
+                httpx_client_factory=lambda headers=None, timeout=None, auth=None: _new_http_client(
+                    config, headers, timeout, auth
+                ),
+            ) as streams:
+                yield streams[0], streams[1]
+            return
+        async with (
+            _new_http_client(config, headers, auth=auth) as http,
+            streamable_http_client(config.url, http_client=http) as streams,
+        ):
+            yield streams[0], streams[1]
+
+    def mark_needs_login(self) -> None:
+        self.needs_login = True
+
     def _startup_failure(self, exc: BaseException) -> str:
+        if self._remote is not None:
+            if isinstance(exc, McpError):
+                return str(exc)
+            if isinstance(exc, httpx2.HTTPStatusError):
+                return f"the server answered HTTP {exc.response.status_code}"
+            if isinstance(exc, httpx2.TimeoutException):
+                return "the server did not answer in time"
+            if isinstance(exc, httpx2.HTTPError | OSError):
+                return f"cannot connect to {shown_url(self._remote.url or '')}"
+            if self._ended.is_set() or (isinstance(exc, MCPError) and exc.code == CONNECTION_CLOSED):
+                return "the connection closed during startup"
+            return str(exc) or type(exc).__name__
+        assert self._params is not None
         command = self._params.command
         if isinstance(exc, FileNotFoundError):
             return f"command not found: {command}"
@@ -189,7 +385,7 @@ class SdkConnection:
                 self._scope = scope
                 if self._closing:
                     scope.cancel()
-                async with stdio_client(self._params, errlog) as (read, write):
+                async with self._transport(errlog) as (read, write):
                     watched = _Watched(read, self._ended.set, self._mark_garbage)
                     async with ClientSession(watched, write) as session:
                         await session.initialize()
@@ -207,9 +403,9 @@ class SdkConnection:
                 self._pids.discard(self._pid)
             self._pid = None
             if not ready.done():
-                ready.set_exception(McpError(failure or "closed during startup"))
+                ready.set_exception(McpNeedsLogin() if self.needs_login else McpError(failure or "closed during startup"))
             elif not self._closing:
-                self._exit_reason = failure or f"the server exited{self._hint()}"
+                self._exit_reason = failure or self._gone()
                 for fn in self._exit_listeners:
                     with contextlib.suppress(Exception):
                         fn(self._exit_reason)
@@ -228,10 +424,10 @@ class SdkConnection:
             yield
         except MCPError as exc:
             if exc.code == CONNECTION_CLOSED:
-                raise McpExited(self._exit_reason or f"the server exited{self._hint()}") from exc
+                raise McpExited(self._exit_reason or self._gone()) from exc
             raise McpError(exc.message) from exc
         except (anyio.ClosedResourceError, anyio.BrokenResourceError, anyio.EndOfStream) as exc:
-            raise McpExited(self._exit_reason or f"the server exited{self._hint()}") from exc
+            raise McpExited(self._exit_reason or self._gone()) from exc
 
     async def list_tools(self) -> list[ToolInfo]:
         session = self._live()
@@ -265,8 +461,14 @@ class SdkConnection:
         self._exit_listeners.append(fn)
 
     def kill(self) -> None:
-        if not self._dead:
-            self._kill_group()
+        if self._dead:
+            return
+        if self._remote is not None:  # no process: dropping the connection is all there is to do
+            if self._scope is not None:
+                with contextlib.suppress(Exception):
+                    self._scope.cancel()
+            return
+        self._kill_group()
 
     async def aclose(self) -> None:
         self._closing = True
@@ -277,8 +479,9 @@ class SdkConnection:
 
 
 class SdkConnector:
-    def __init__(self, guard: Guardrails | None = None) -> None:
+    def __init__(self, guard: Guardrails | None = None, oauth: OAuthStore | None = None) -> None:
         self._guard = guard if guard is not None else Guardrails.off(Path("."))
+        self._oauth = oauth
         self._pids: set[int] = set()  # servers spawned and not yet ended, also those still connecting
 
     def kill_all(self) -> None:
@@ -286,7 +489,17 @@ class SdkConnector:
             with contextlib.suppress(OSError):
                 os.killpg(pid, signal.SIGKILL)
 
-    async def connect(self, config: ServerConfig, cwd: Path) -> McpConnection:
+    async def connect(
+        self, config: ServerConfig, cwd: Path, *, interactive: InteractiveAuth | None = None
+    ) -> McpConnection:
+        if config.remote:
+            self._check_secret_names(config)
+            headers = resolve_headers(config.headers, os.environ)  # the agent's own environment: keepEnv is not involved
+            remote = SdkConnection(None, self._pids, config, headers)
+            remote._auth = await self._auth_for(config, headers, remote, interactive)
+            await remote.start()
+            return remote
+        assert config.command is not None
         argv = [config.command, *config.args]
         params = StdioServerParameters(
             command=argv[0],
@@ -297,3 +510,58 @@ class SdkConnector:
         connection = SdkConnection(params, self._pids)
         await connection.start()
         return connection
+
+    def _check_secret_names(self, config: ServerConfig) -> None:
+        """A project file is the repository's, not the user's: it may not name a secret-looking variable (the ones the
+        child-environment filter removes) as a header source unless the global `keepEnv` lists it."""
+        if config.source != "project":
+            return
+        for name in env_names(config.headers):
+            if self._guard.env.removed({name: ""}):
+                raise McpError(
+                    f"a project file may not send ${{env:{name}}} (a secret-looking variable): "
+                    f"list {name} in the global keepEnv to allow it"
+                )
+
+    async def _auth_for(
+        self, config: ServerConfig, headers: dict[str, str], connection: SdkConnection, interactive: InteractiveAuth | None
+    ) -> httpx2.Auth | None:
+        """No auth object when the entry sends its own credential headers; the SDK's OAuth provider when there is a
+        stored login or the user is logging in; otherwise a probe that only recognises an OAuth challenge."""
+        assert config.url is not None
+        if any(auth_like(name) for name in headers) or self._oauth is None:
+            return None
+        storage = self._oauth.for_url(config.url)
+        if interactive is None and not (self._oauth.has_tokens(config.url) and await storage.get_client_info()):
+            return _ProbeAuth(connection.mark_needs_login)
+        url = config.url
+
+        async def redirect(authorization_url: str) -> None:
+            if interactive is None:  # a stored login that no longer works: the user must log in again
+                connection.mark_needs_login()
+                raise McpNeedsLogin()
+            if _endpoint_refusal(url, authorization_url) is not None:
+                raise McpError(f"refusing the authorization endpoint {shown_url(authorization_url)}: it is not https")
+            await interactive.open_url(authorization_url)
+
+        async def callback() -> AuthorizationCodeResult:
+            assert interactive is not None
+            code, state = await interactive.wait_code()
+            return AuthorizationCodeResult(code=code, state=state)
+
+        redirect_uri = interactive.redirect_uri if interactive is not None else "http://127.0.0.1/callback"
+        metadata = OAuthClientMetadata(
+            redirect_uris=[redirect_uri],
+            client_name="agent",
+            grant_types=["authorization_code", "refresh_token"],
+            response_types=["code"],
+            token_endpoint_auth_method="none",
+        )
+        return _Provider(
+            url,
+            metadata,
+            _FreshClient(storage) if interactive is not None else storage,
+            redirect_handler=redirect,
+            callback_handler=callback,
+            expiry=lambda: self._oauth.expiry(url) if self._oauth is not None else None,
+        )
