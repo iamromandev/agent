@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -36,6 +36,23 @@ class McpTimeout(McpError):
         super().__init__(message, "timeout")
 
 
+class McpNeedsLogin(McpError):
+    """A remote server wants OAuth and there is no usable login: not a failure, the user runs `/mcp login`."""
+
+    def __init__(self, message: str = "needs login") -> None:
+        super().__init__(message, "needs login")
+
+
+@dataclass(frozen=True)
+class InteractiveAuth:
+    """What an interactive login needs: where the browser sends the user back (`redirect_uri`, a loopback address),
+    a function that opens the authorization URL, and one that waits for the `(code, state)` of the redirect."""
+
+    redirect_uri: str
+    open_url: Callable[[str], Awaitable[None]]
+    wait_code: Callable[[], Awaitable[tuple[str, str | None]]]
+
+
 class McpExited(McpError):
     def __init__(self, message: str) -> None:
         super().__init__(message, "server exited")
@@ -62,8 +79,11 @@ class McpConnection(Protocol):
 
 
 class McpConnector(Protocol):
-    async def connect(self, config: ServerConfig, cwd: Path) -> McpConnection:
-        """Start the server and initialize the session. Raises McpError with a one-line reason."""
+    async def connect(
+        self, config: ServerConfig, cwd: Path, *, interactive: InteractiveAuth | None = None
+    ) -> McpConnection:
+        """Start the server and initialize the session. Raises McpError with a one-line reason, or McpNeedsLogin when a
+        remote server wants OAuth and `interactive` is None (or the stored login no longer works)."""
         ...
 
     def kill_all(self) -> None:

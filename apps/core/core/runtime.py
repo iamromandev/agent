@@ -250,8 +250,9 @@ def build_runtime(
     from core.engine.imagegen import EDIT_COMMAND, UPSCALE_COMMAND, find_mflux
     from core.engine.lsp.config import read_lsp
     from core.engine.lsp.hub import LspHub
-    from core.engine.mcp.config import global_config_path
+    from core.engine.mcp.config import global_config_path, normalise_url
     from core.engine.mcp.hub import McpHub
+    from core.engine.mcp.oauth import OAuthStore, oauth_store_path
     from core.engine.mcp.setup import prepare
     from core.engine.mcp.trust import TrustStore, trust_store_path
     from core.engine.media import find_ffmpeg, find_speech
@@ -418,13 +419,21 @@ def build_runtime(
         manager = TerminalManager(root, guard=guard) if terminals else None
         commands = load_commands(root, builtins, hold_global=global_held)  # read once, like the settings files
         held = HeldGlobal(guard.held_keep_env, commands.held, skills.held, agents.held, workflows.held)
+        oauth_store = OAuthStore(oauth_store_path(), root, own_write=config_watch.own_write)
+        config_watch.watched.oauth_urls.extend(normalise_url(s.url) for s in setup.servers if s.url is not None)
+        config_watch.accept([oauth_store.path] if oauth_store.path is not None else [])  # the baseline had no servers yet
+        for server in setup.servers:  # a store that is refused or corrupt is said once at launch
+            if server.url is not None:
+                oauth_store.has_tokens(server.url)
+        setup.warnings.extend(oauth_store.warnings)
         mcp = McpHub(  # nothing starts yet
-            connector if connector is not None else SdkConnector(guard=guard),
+            connector if connector is not None else SdkConnector(guard=guard, oauth=oauth_store),
             root,
             setup.servers,
             settings.mcp_timeout,
             setup.warnings,
             start_timeout=settings.mcp_start_timeout,
+            oauth=oauth_store,
             untrusted=(frozenset() if trust_project_mcp else setup.untrusted)
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )

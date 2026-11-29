@@ -16,6 +16,7 @@ from core.engine.guardrails.paths import (
 from core.engine.guardrails.setup import Guardrails
 from core.engine.hooks.setup import Hooks
 from core.engine.lsp.hub import LspHub
+from core.engine.mcp.config import header_note, shown_url
 from core.engine.mcp.hub import McpHub
 from core.engine.mcp.names import tool_name
 from core.engine.permissions.setup import Rules
@@ -100,6 +101,10 @@ def mcp_summary(mcp: McpHub | None) -> str:
     for state in states:
         config = state.config
         line = f"{config.name} ({config.source}) {state.status}"
+        if config.url is not None:
+            line += f" {config.transport} {shown_url(config.url)}"
+            if config.headers:
+                line += f" (headers: {header_note(config.headers)})"
         line = f"{line}: {state.reason}" if state.reason else line
         if config.overrides_global:
             line += f" · overrides the global '{config.name}'"

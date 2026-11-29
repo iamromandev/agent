@@ -23,10 +23,10 @@ def describe(server: ServerConfig) -> Text:
     server. A `Text`, never markup, with every odd character escaped."""
     text = Text()
     name = escape(server.name)
-    text.append(name, "bold")
-    text.append(f"  {command_line(server)}")
-    if server.env:
-        text.append(f"  {env_note(server)}", "dim")
+    text.append(f"{name}:" if server.url is not None else name, "bold")
+    text.append(f"{' ' if server.url is not None else '  '}{command_line(server)}")
+    if note := env_note(server):
+        text.append(f"  {note}", "dim")
     if server.overrides_global:
         text.append(f"\n  overrides the global '{name}'", "dim")
     return text

@@ -360,7 +360,7 @@ class FakeConnector:
     def kill_all(self) -> None:
         self.kill_alls += 1
 
-    async def connect(self, config: ServerConfig, cwd: Path) -> FakeConnection:
+    async def connect(self, config: ServerConfig, cwd: Path, *, interactive: Any = None) -> FakeConnection:
         self.connects.append((config.name, cwd))
         self.configs.append(config)
         if (gate := self.gates.get(config.name)) is not None:

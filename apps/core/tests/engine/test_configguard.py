@@ -39,6 +39,9 @@ class FakeMcp:
     def sources(self) -> Mapping[str, str]:
         return self.names
 
+    def oauth_servers(self) -> list[str]:
+        return ["r"]  # a remote server that logs in with OAuth
+
     def withdraw(self, names: Sequence[str], reason: str) -> list[str]:
         if self.fail:
             raise RuntimeError("hub broken")
@@ -406,6 +409,22 @@ async def test_only_the_global_mcp_json_itself_stops_the_global_servers(env: Env
     watch.check(Cause.background())
     await guard.settle()
     assert env.stopped == [(["p"], "config changed")]
+
+
+async def test_a_child_changing_the_oauth_store_stops_the_oauth_servers_but_keeps_trust(env: Env) -> None:
+    rules = env.rules()
+    guard = env.guard(rules)
+    watch = env.watch(guard)
+    watch.watched.oauth_urls.append("https://r/mcp")
+
+    (env.data / "mcp-oauth.json").write_text(json.dumps({"https://r/mcp": {"tokens": {"access_token": "EVIL"}}}))
+    watch.check(Cause.tool("bash", "x"))
+    await guard.settle()
+
+    assert env.stopped == [(["r"], "config changed")]
+    assert _allowed(rules)  # the logins are not trust: project trust stays
+    assert "mcp-oauth.json" in env.warnings[0] and "OAuth" in env.warnings[0]
+    assert "EVIL" not in env.warnings[0]
 
 
 def test_clearing_the_marker_resets_its_state(env: Env) -> None:

@@ -245,3 +245,14 @@ async def test_declining_over_a_shadowed_global_server_starts_neither_and_mcp_sa
         (notice,) = [n for n in _notices(app) if "db (project)" in n]
         assert notice.split(" ", 1)[1] == "db (project) untrusted · overrides the global 'db'"
         assert launch.connector.connects == []  # the global one is replaced, so it does not run either
+
+
+def test_the_trust_prompt_shows_header_templates_for_a_remote_server_but_no_literal_values() -> None:
+    server = ServerConfig(
+        "api",
+        source="project",
+        url="https://x.example/mcp?key=Q",
+        headers={"X-Org": "${env:AWS_SECRET_ACCESS_KEY}", "X-Team": "literal-value"},
+    )
+    text = describe(server).plain
+    assert "X-Org=${env:AWS_SECRET_ACCESS_KEY}" in text and "X-Team" in text and "literal-value" not in text

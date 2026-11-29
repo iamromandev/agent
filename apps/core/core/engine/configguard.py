@@ -111,6 +111,8 @@ class McpControl(Protocol):
 
     def sources(self) -> Mapping[str, str]: ...
 
+    def oauth_servers(self) -> Sequence[str]: ...
+
     def withdraw(self, names: Sequence[str], reason: str) -> Sequence[str]: ...
 
     async def stop(self, names: Sequence[str], reason: str) -> None: ...
@@ -363,6 +365,10 @@ class ConfigGuard:
         global_mcp = self._watch.watched.root("global", "mcp.json") if self._watch is not None else None
         if changed_global and global_mcp is not None and global_mcp in change.paths:
             names += [n for n, source in sources.items() if source == "global"]
+        oauth = "oauth" in areas
+        if oauth:  # stored logins changed by a command: the servers that use them stop (the logins are not trust)
+            with contextlib.suppress(Exception):
+                names += [n for n in (self.mcp.oauth_servers() if self.mcp is not None else ()) if n not in names]
         if names:
             try:
                 self._stop(names)
@@ -394,6 +400,8 @@ class ConfigGuard:
                 )
             else:
                 reactions.append("the global marker file was changed by a command")
+        if oauth:
+            reactions.append("the MCP logins were changed by a command; the servers that use OAuth are stopped")
         reaction = "; ".join(reactions)
         if stopped_lsp:
             reaction += "; LSP servers stopped"

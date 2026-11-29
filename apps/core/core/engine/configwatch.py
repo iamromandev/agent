@@ -18,13 +18,14 @@ import contextlib
 import errno
 import hashlib
 import itertools
+import json
 import os
 import stat
 import threading
 import time
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -40,7 +41,7 @@ _COUNT_DEPTH = 32  # how deep the overflow scan looks
 KEY_CHARS = 80  # a tool's key argument in a cause
 OVERFLOW = "(more entries)"
 
-Area = Literal["project", "global", "trust", "marker"]
+Area = Literal["project", "global", "trust", "marker", "oauth"]
 Kind = Literal["file", "dir", "link", "missing", "error", "overflow", "store"]
 FOLLOWED: frozenset[Area] = frozenset({"global", "trust"})  # areas whose links are followed
 
@@ -108,6 +109,9 @@ class WatchedSet:
     roots: tuple[tuple[Path, Area, bool], ...]  # (path, area, is a folder walk)
     # The trust stores are shared by every folder: with a workspace, only its own entry in them is fingerprinted.
     workspace: Path | None = None
+    # The MCP OAuth store counts only by the entries of this workspace's remote servers (normalised URLs). The servers
+    # are known only after the loaders ran, so the runtime fills this list in (and accepts the store's state) then.
+    oauth_urls: list[str] = field(default_factory=list, compare=False)
 
     @classmethod
     def for_run(cls, workspace: Path, env: Mapping[str, str], home: Path) -> WatchedSet:
@@ -124,6 +128,7 @@ class WatchedSet:
             roots.extend((folder / name, area, True) for name in WALKED)
         roots.extend((data / name, "trust", False) for name in ("permission-trust.json", "mcp-trust.json"))
         roots.append((data / "config-changed.json", "marker", False))
+        roots.append((data / "mcp-oauth.json", "oauth", False))
         return cls(tuple(roots), workspace)
 
     def area_of(self, path: Path) -> Area:
@@ -335,6 +340,37 @@ def _store(path: Path, workspace: Path, cache: Mapping[Path, Entry], budget: _Bu
     return Entry("store", info.st_size, info.st_mtime_ns, info.st_ino, digest, detail=state, ctime_ns=info.st_ctime_ns)
 
 
+def _oauth_store(path: Path, urls: Sequence[str], cache: Mapping[Path, Entry], budget: _Budget) -> Entry:
+    """The MCP OAuth store by the entries of `urls` only: `absent` (no file or none of them), `unreadable` (not a
+    JSON object of objects) or `entry` with the digest of those entries' registration and whether they hold tokens
+    (not the token values or their expiry: refreshes are routine)."""
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return Entry("store", detail="absent")
+    except OSError as exc:
+        return _error(exc, path)
+    state, digest = "unreadable", None
+    try:
+        raw = read_regular(path, MAX_HASH_BYTES)
+        budget.left -= len(raw)
+        data = parse_json(raw.decode("utf-8"))
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict) and all(isinstance(v, dict) for v in data.values()):
+        # Token values and expiry are left out: any agent instance refreshes them as a matter of course (an hourly
+        # rewrite by a sibling instance would stop this one's servers). What counts is that the entry exists, that a
+        # login (tokens) is there and the client registration, which only a login or a command changes.
+        mine = {
+            url: {"logged_in": data[url].get("tokens") is not None, "client_info": data[url].get("client_info")}
+            for url in sorted(set(urls))
+            if url in data
+        }
+        state = "entry" if mine else "absent"
+        digest = hashlib.sha256(json.dumps(mine, sort_keys=True).encode()).hexdigest() if mine else None
+    return Entry("store", info.st_size, info.st_mtime_ns, info.st_ino, digest, detail=state, ctime_ns=info.st_ctime_ns)
+
+
 def fingerprint(watched: WatchedSet, cache: Mapping[Path, Entry]) -> dict[Path, Entry]:
     """The state of every watched path. Never raises; follows links only in the global and trust areas."""
     out: dict[Path, Entry] = {}
@@ -344,6 +380,8 @@ def fingerprint(watched: WatchedSet, cache: Mapping[Path, Entry]) -> dict[Path, 
         try:
             if area == "trust" and watched.workspace is not None:
                 out[root] = _store(root, watched.workspace, cache, budget)
+            elif area == "oauth":
+                out[root] = _oauth_store(root, watched.oauth_urls, cache, budget)
             elif walk:
                 _walk(root, cache, out, follow, budget)
             else:
