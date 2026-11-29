@@ -6,7 +6,7 @@ from __future__ import annotations
 import builtins
 import io
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -148,3 +148,30 @@ def _sessions_dir(
 def _config_dir(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     """The developer's own ~/.config/agent/mcp.json must never be read by a test."""
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("config-env") / "config"))
+
+
+def limit_from(env: Mapping[str, str]) -> int | None:
+    """`AGENT_TEST_LIMIT` as a positive int, else None (run everything)."""
+    try:
+        limit = int(env.get("AGENT_TEST_LIMIT", ""))
+    except ValueError:
+        return None
+    return limit if limit > 0 else None
+
+
+def spread[T](items: Sequence[T], limit: int) -> list[T]:
+    """At most `limit` items, evenly spread over the whole list in collection order (the same pick every run)."""
+    if len(items) <= limit:
+        return list(items)
+    return [items[i * len(items) // limit] for i in range(limit)]
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """A quick run (`AGENT_TEST_LIMIT=500`, `make test-quick`) keeps a fixed, even spread of the collected tests."""
+    limit = limit_from(os.environ)
+    if limit is None or len(items) <= limit:
+        return
+    kept = spread(items, limit)
+    keep = {id(item) for item in kept}
+    config.hook.pytest_deselected(items=[item for item in items if id(item) not in keep])
+    items[:] = kept

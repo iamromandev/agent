@@ -31,6 +31,12 @@ tasks:
   test:
     command: "uv run pytest"
     inputs: ["@group(sources)", "@group(configs)", "tests/**/*"]
+  test-quick:
+    # At most 500 tests, an even fixed spread of the suite (AGENT_TEST_LIMIT). Not a substitute for test.
+    command: "uv run pytest"
+    env:
+      AGENT_TEST_LIMIT: "500"
+    inputs: ["@group(sources)", "@group(configs)", "tests/**/*"]
   run:
     # Arguments after -- go to agent, e.g. moon run cli:run -- health check
     command: "uv run agent"
