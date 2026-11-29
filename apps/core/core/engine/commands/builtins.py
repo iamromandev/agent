@@ -15,6 +15,7 @@ BUILTINS: dict[str, str] = {
     "lsp": "language servers",
     "format": "formatters that run after write and edit",
     "skills": "loaded skills",
+    "memory": "saved memories (/memory delete <name>)",
     "agents": "loaded subagents",
     "compact": "shrink the context",
     "model": "switch model (/model <name>)",

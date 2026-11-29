@@ -51,6 +51,7 @@ from core.engine.hooks.setup import Hooks
 from core.engine.image_pull import NOT_INSTALLED, ROLES, ImagePuller, Level, Role, format_status
 from core.engine.lsp.hub import LspHub
 from core.engine.mcp.hub import HubEvent, McpHub
+from core.engine.memory.store import NAME, MemoryRefused, Scope
 from core.engine.mentions_index import FileIndex
 from core.engine.mode import Mode
 from core.engine.permissions.setup import Rules
@@ -143,7 +144,7 @@ HELP = (
     "ctrl+\\ back to chat · ctrl+pageup / ctrl+pagedown switch terminal tab (these four work inside a terminal too) · "
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
     "/sessions switch session · /mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /format formatters · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /format formatters · /skills loaded skills · /memory saved memories · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
@@ -164,6 +165,7 @@ def open_browser(url: str) -> bool:
 
 
 SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/lsp", "/format", "/skills", "/agents"})  # the daemon's
+MEMORY_USAGE = "usage: /memory [delete [global:]<name>]"
 TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
@@ -1444,7 +1446,7 @@ class AgentApp(App[None]):
                 await self._diff_command(rest)
             case "/usage":
                 await self._usage_command(rest)
-            case "/images" | "/workflow" | "/tasks" if self.shared:
+            case "/images" | "/workflow" | "/tasks" | "/memory" if self.shared:
                 await self._refuse_shared()
             case "/images":
                 await self._images_command(rest)
@@ -1452,6 +1454,8 @@ class AgentApp(App[None]):
                 await self._workflow_command(rest)
             case "/tasks":
                 await self._tasks_command(rest)
+            case "/memory":
+                await self._memory_command(rest)
             case "/model":
                 if not rest.strip():
                     if (reason := self.port.refusal("/model")) is not None:
@@ -1734,6 +1738,38 @@ class AgentApp(App[None]):
             return "the plan could not be shown (redaction failed)"
 
     # kept `tasks` copies
+
+    async def _memory_command(self, rest: str) -> None:
+        """`/memory` lists; `/memory delete <name>` (or `global:<name>`) deletes without a dialog: the user asked."""
+        transcript = self.query_one(Transcript)
+        agent = self.agent
+        words = rest.split()
+        if not words:
+            await transcript.add_notice("info", info.memory_summary(agent.memory, agent.memories if agent.memory else None))
+            return
+        if agent.memory is None or len(words) != 2 or words[0] != "delete":
+            await transcript.add_notice("warn", MEMORY_USAGE if agent.memory is not None else "memory is off in this run")
+            return
+        if (reason := self.port.refusal("/memory delete")) is not None:
+            await transcript.add_notice("warn", reason)
+            return
+        scope, _, name = words[1].rpartition(":")
+        if scope not in ("", "project", "global"):
+            await transcript.add_notice("warn", MEMORY_USAGE)
+            return
+        if not NAME.fullmatch(name):
+            await transcript.add_notice("warn", MEMORY_USAGE)
+            return
+        shown: Scope = "global" if scope == "global" else "project"
+        path = agent.memory.folder(shown)
+        try:
+            with agent.watch.own_write([path / f"{name}.md"]):
+                await asyncio.to_thread(agent.memory.delete, shown, name)
+        except MemoryRefused as exc:
+            await transcript.add_notice("error", escape(str(exc)))
+            return
+        agent.refresh_memory()
+        await transcript.add_notice("info", f"deleted {shown} {escape_display(name)}")
 
     async def _tasks_command(self, rest: str) -> None:
         """`/tasks` lists the kept copies; `apply <id>` and `discard <id|all>` work on them (each in a worker: both ask)."""

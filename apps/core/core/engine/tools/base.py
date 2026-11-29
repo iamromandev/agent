@@ -74,6 +74,16 @@ class Tool(ABC):
     uncancellable: ClassVar[bool | None] = None
     grant_arg: ClassVar[str | None] = None  # "Always" covers only calls with the same value of this argument
 
+    def is_mutating(self, args: Mapping[str, Any]) -> bool:
+        """Whether this call (not the tool) is refused in plan mode. A tool whose read actions are harmless overrides it;
+        the tool stays visible in plan mode then (`mutating` False)."""
+        return self.mutating
+
+    def key_args(self, args: dict[str, Any]) -> dict[str, Any]:
+        """The arguments permission rules and "Always" grants are matched against. A tool whose key is not one argument
+        (`grant_arg` names a derived one) overrides this; the default is the call's own arguments."""
+        return args
+
     def runs_to_completion(self) -> bool:
         """True when a cancel must wait for a running call instead of interrupting it."""
         return self.mutating if self.uncancellable is None else self.uncancellable
