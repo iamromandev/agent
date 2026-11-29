@@ -304,6 +304,13 @@ def validate_answer(ask: wm.Ask, answer: wm.Answer) -> None:
         if not isinstance(answer, wm.TrustAnswer):
             raise WireError("a trust ask takes a trust answer")
         return
+    if isinstance(request, wm.ApplyRequest):
+        if not isinstance(answer, wm.ApplyAnswer):
+            raise WireError("an apply ask takes an apply answer")
+        listed = {job.id for job in request.jobs}
+        if not set(answer.chosen) <= listed or len(set(answer.chosen)) != len(answer.chosen):
+            raise WireError("an apply answer may name only the jobs listed, once each")
+        return
     if not isinstance(answer, wm.DecisionAnswer):
         raise WireError("an approval ask takes a decision answer")
     choice = answer.choice

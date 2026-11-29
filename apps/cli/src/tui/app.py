@@ -38,7 +38,7 @@ from core.engine import (
     UsageUpdate,
 )
 from core.engine.agents.loader import Agents
-from core.engine.approval import ApprovalRequest, Choice, Decision
+from core.engine.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Choice, Decision
 from core.engine.commands.builtins import BUILTINS
 from core.engine.commands.loader import Command, Commands
 from core.engine.compaction import turn_starts
@@ -46,7 +46,7 @@ from core.engine.configguard import ConfigGuard, HeldGlobal
 from core.engine.configwatch import Cause
 from core.engine.events import WorkflowLine, WorkflowProgress
 from core.engine.format.runner import FormatHub
-from core.engine.guardrails.setup import Guardrails
+from core.engine.guardrails.setup import Guardrails, guard_of
 from core.engine.hooks.setup import Hooks
 from core.engine.image_pull import NOT_INSTALLED, ROLES, ImagePuller, Level, Role, format_status
 from core.engine.lsp.hub import LspHub
@@ -69,6 +69,10 @@ from core.engine.session import (
     SessionStore,
 )
 from core.engine.skills.loader import Skills
+from core.engine.tasks.apply import ChosenJob, apply_jobs
+from core.engine.tasks.manage import NO_COPIES, format_copy, match_copies, render_applied, summarize
+from core.engine.tasks.runner import format_item
+from core.engine.tasks.worktree import KeptCopy, WorktreeError, WorktreeStore
 from core.engine.terminal.manager import TerminalError, TerminalManager
 from core.engine.text import escape, escape_display, one_line
 from core.engine.tools.base import Preview
@@ -93,7 +97,7 @@ from core.host.events import (
     UserEntry,
 )
 from core.host.port import LocalPort
-from core.host.session import WORKFLOW_RUNNING, SendResult, SessionHost, uninterrupted
+from core.host.session import TASKS_APPLY_RUNNING, WORKFLOW_RUNNING, SendResult, SessionHost, uninterrupted
 from core.trust import TrustAsk, TrustOutcome, apply_trust
 from core.wire import models as wm
 from textual import events
@@ -107,9 +111,11 @@ from core import info
 from src.tui import NEW, StartChoice
 from src.tui.hints import MIN_ROWS, hint_text
 from src.tui.remote import NOT_SHARED, DaemonGone, Reconnected, RemotePort
+from src.tui.screens.apply_tasks import ApplyTasksScreen
 from src.tui.screens.approval import ApprovalScreen
 from src.tui.screens.daemon_gone import DaemonGoneScreen
 from src.tui.screens.diff import DiffScreen
+from src.tui.screens.discard_tasks import DiscardTasksScreen
 from src.tui.screens.global_trust import GlobalTrustScreen
 from src.tui.screens.mcp_trust import McpTrustScreen
 from src.tui.screens.models import ModelPicker
@@ -127,7 +133,7 @@ from src.tui.widgets.terminal import TerminalPane, TerminalView
 from src.tui.widgets.todo_panel import TodoPanel
 from src.tui.widgets.transcript import Transcript
 
-DIALOGS = (ApprovalScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
+DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
 KEY_GUARD = 0.5  # seconds an approval dialog that opens over a terminal ignores keys: they were meant for it
 
 
@@ -137,7 +143,7 @@ HELP = (
     "ctrl+\\ back to chat · ctrl+pageup / ctrl+pagedown switch terminal tab (these four work inside a terminal too) · "
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
     "/sessions switch session · /mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /format formatters · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /help this help · /quit exit"
+    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /format formatters · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
@@ -158,6 +164,9 @@ def open_browser(url: str) -> bool:
 
 
 SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/lsp", "/format", "/skills", "/agents"})  # the daemon's
+TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
+TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
+TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
 WORKFLOW_USAGE = "usage: /workflow [list | run <name> [input] | resume [id] [--redo <step>] | cancel]"
 PLAN_ARG_SHOWN = 60  # characters of a call's key argument (prompt, text) in the plan dialog
 FAILED_SHOWN = 200
@@ -201,6 +210,7 @@ class AgentApp(App[None]):
         launch_notices: Sequence[str] = (),
         paste: PasteFolder | None = None,
         images: ImagePuller | None = None,
+        tasks: WorktreeStore | None = None,
         workflows: Workflows | None = None,
         run_index: RunIndex | None = None,
         timings: TimingStore | None = None,
@@ -226,6 +236,7 @@ class AgentApp(App[None]):
         self.workflows = workflows if workflows is not None else Workflows()
         self._run_index = run_index
         self._timings = timings  # None: the machine's own file, made on the first workflow command
+        self.tasks = tasks  # `/tasks`: the kept copies of the `tasks` tool (None: no such tool in this run)
         self.images = images  # `/images`: the models' state and the background warm-up (None: no image tools in this run)
         self._on_close = on_close
         self.terminals = terminals
@@ -258,7 +269,7 @@ class AgentApp(App[None]):
         self.paste = paste if paste is not None else PasteFolder(self.workspace)  # removed when the app quits
         self._pending: list[tuple[Path, str, tuple[int, int, int, int]]] = []  # pasted images waiting: (file, chip label, identity)
         self._taken: tuple[int, list[tuple[Path, str, tuple[int, int, int, int]]]] | None = None  # (turn, chips it took)
-        self._ask_screens: dict[str, ApprovalScreen | PermissionTrustScreen] = {}  # open ask dialogs by ask id
+        self._ask_screens: dict[str, ApprovalScreen | ApplyTasksScreen | PermissionTrustScreen] = {}  # open ask dialogs by ask id
         self._progress_call: str | None = None  # the call whose live line the status bar shows
         self._finished_since_toggle = False  # a tool finished after a mid-turn mode toggle
         self._signals_before: dict[signal.Signals, Any] = {}  # what SIGTERM and SIGHUP did before the app
@@ -951,7 +962,7 @@ class AgentApp(App[None]):
             and not event.is_forwarded
             and event.key != "ctrl+c"  # it interrupts: it never approves
             and time.monotonic() < self._keys_ignored_until
-            and isinstance(next(iter(reversed(self.screen_stack)), None), ApprovalScreen | McpTrustScreen | PermissionTrustScreen | GlobalTrustScreen)  # empty on shutdown
+            and isinstance(next(iter(reversed(self.screen_stack)), None), ApprovalScreen | ApplyTasksScreen | DiscardTasksScreen | McpTrustScreen | PermissionTrustScreen | GlobalTrustScreen)  # empty on shutdown
         ):
             event.stop()
             return
@@ -1433,12 +1444,14 @@ class AgentApp(App[None]):
                 await self._diff_command(rest)
             case "/usage":
                 await self._usage_command(rest)
-            case "/images" | "/workflow" if self.shared:
+            case "/images" | "/workflow" | "/tasks" if self.shared:
                 await self._refuse_shared()
             case "/images":
                 await self._images_command(rest)
             case "/workflow":
                 await self._workflow_command(rest)
+            case "/tasks":
+                await self._tasks_command(rest)
             case "/model":
                 if not rest.strip():
                     if (reason := self.port.refusal("/model")) is not None:
@@ -1610,7 +1623,7 @@ class AgentApp(App[None]):
             await transcript.add_notice("warn", WORKFLOW_USAGE)
             return
         if self.port.workflow_active:
-            await transcript.add_notice("warn", WORKFLOW_RUNNING)
+            await transcript.add_notice("warn", self.port.message_refusal() or WORKFLOW_RUNNING)
             return
         if (reason := self.port.refusal("/workflow")) is not None:
             await transcript.add_notice("warn", reason)
@@ -1719,6 +1732,219 @@ class AgentApp(App[None]):
             return self.guard.redactor.redact(text)[0]
         except Exception:
             return "the plan could not be shown (redaction failed)"
+
+    # kept `tasks` copies
+
+    async def _tasks_command(self, rest: str) -> None:
+        """`/tasks` lists the kept copies; `apply <id>` and `discard <id|all>` work on them (each in a worker: both ask)."""
+        transcript = self.query_one(Transcript)
+        store = self.tasks
+        if store is None:
+            await transcript.add_notice("warn", "tasks are not available here (the app in a git repository only)")
+            return
+        words = rest.split()
+        if not words:
+            await self._tasks_list(store)
+            return
+        if len(words) != 2 or words[0] not in ("apply", "discard"):
+            await transcript.add_notice("warn", TASKS_USAGE)
+            return
+        if words[0] == "apply":
+            if words[1] == "all":
+                await transcript.add_notice("warn", TASKS_APPLY_USAGE)
+                return
+            await self._tasks_apply_command(store, words[1])
+        else:
+            await self._tasks_discard_command(store, words[1])
+
+    async def _tasks_list(self, store: WorktreeStore) -> None:
+        copies, unreadable = await asyncio.to_thread(store.scan)
+        if not copies and not unreadable:
+            await self.query_one(Transcript).add_notice("info", NO_COPIES)
+            return
+        limit = asyncio.Semaphore(TASKS_LIST_PARALLEL)  # each diff is git processes: a long list must not start them all
+
+        async def summary(kept: KeptCopy) -> str:
+            if kept.problem is not None or kept.end is None:
+                return "changes unknown"
+            try:
+                async with limit:
+                    return summarize(await store.diff(kept.wt, kept.end))
+            except Exception:
+                return "diff unavailable"
+
+        summaries = await asyncio.gather(*(summary(k) for k in copies))
+        now = time.time()
+        rows: list[str] = []
+        for kept, text in zip(copies, summaries, strict=True):
+            try:
+                rows.append(format_copy(kept, text, now))
+            except Exception as exc:  # one odd entry must not hide the others
+                rows.append(f"{escape_display(kept.wt.id)} unreadable: {escape(type(exc).__name__)}")
+        rows += [f"{escape_display(bad.folder)[:40]} unreadable: {escape_display(bad.reason)}" for bad in unreadable]
+        await self.query_one(Transcript).add_notice("info", "\n".join(rows))
+
+    async def _tasks_pick(self, store: WorktreeStore, key: str) -> list[KeptCopy]:
+        """The copies `key` names; one notice and nothing when it names none, or `apply` needs exactly one."""
+        copies = await asyncio.to_thread(store.kept)
+        if key == "all":
+            return copies
+        found = match_copies(copies, key)
+        shown = escape_display(key)[:40]
+        if not found:
+            await self.query_one(Transcript).add_notice("warn", f"no task copy matches '{shown}' (/tasks lists them)")
+        return found
+
+    async def _tasks_apply_command(self, store: WorktreeStore, key: str) -> None:
+        transcript = self.query_one(Transcript)
+        if (reason := self.port.refusal("/tasks apply")) is not None:
+            await transcript.add_notice("warn", reason)
+            return
+        if self.port.mode is Mode.PLAN:
+            await transcript.add_notice("warn", "/tasks apply needs build or edits mode — press Tab to switch")
+            return
+        found = await self._tasks_pick(store, key)
+        if not found:
+            return
+        if len(found) > 1:
+            names = ", ".join(escape_display(k.wt.id) for k in found[:10])
+            await transcript.add_notice("warn", f"'{escape_display(key)[:40]}' matches more than one task copy: {names}")
+            return
+        kept = found[0]
+        ident = escape_display(kept.wt.id)
+        reason = kept.problem or store.in_use(kept.wt)
+        if reason is not None:
+            await transcript.add_notice("warn", f"cannot apply {ident}: {reason}")
+            return
+        if (busy := self.port.refusal("/tasks apply")) is not None:  # a turn started while the list was read
+            await transcript.add_notice("warn", busy)
+            return
+        # The apply holds the host's job claim, as a workflow run does: no message starts a turn meanwhile.
+        self.host.begin_workflow(TASKS_APPLY_RUNNING)
+        self._cancel_diff()
+        self.query_one(StatusBar).busy = True
+        self._refresh_hints()
+        text = f"/tasks apply {kept.wt.id}"
+        self.run_worker(functools.partial(self._tasks_apply_job, store, kept, text), group="turn", exit_on_error=False)
+
+    async def _tasks_apply_job(self, store: WorktreeStore, kept: KeptCopy, text: str) -> None:
+        self.host.job_entered()
+        store.begin_call()  # no discard of this copy meanwhile
+        try:
+
+            async def work(emit: EventSink) -> None:
+                try:
+                    await self._tasks_apply_body(store, kept, text, emit)
+                except asyncio.CancelledError:
+                    emit(Notice("warn", f"apply of {escape_display(kept.wt.id)} cancelled"))
+                    raise
+                except Exception as exc:
+                    try:
+                        shown = self.guard.redactor.redact(str(exc))[0]
+                    except Exception:
+                        shown = ""
+                    emit(Notice("error", f"/tasks apply failed: {one_line(shown, FAILED_SHOWN)}"))
+
+            await self._run_with_events(work)
+        finally:
+            store.end_call()
+            self.host.end_turn()
+            with contextlib.suppress(Exception):
+                await uninterrupted(self.host.bus.drained())
+
+    async def _tasks_apply_body(self, store: WorktreeStore, kept: KeptCopy, text: str, emit: EventSink) -> None:
+        wt, end = kept.wt, kept.end
+        if end is None:
+            emit(Notice("warn", f"cannot apply {escape_display(wt.id)}: it has no end snapshot"))
+            return
+        try:
+            items = await store.diff(wt, end)
+        except WorktreeError as exc:
+            emit(Notice("warn", f"cannot apply {escape_display(wt.id)}: {exc}"))
+            return
+        job = ApplyJob(wt.job or 1, wt.id, " ".join(wt.description.split())[:80], kept.status, tuple(format_item(i) for i in items))
+        chosen = await self._ask_apply(ApplyRequest((job,)))
+        if wt.id not in chosen:
+            emit(Notice("info", f"nothing applied from {escape_display(wt.id)}"))
+            return
+        if self.port.mode is Mode.PLAN:  # Tab while the dialog was open
+            emit(Notice("warn", "/tasks apply needs build or edits mode — press Tab to switch"))
+            return
+        ctx = self.agent.ctx
+        async with self.agent.operation(text, emit) as op:  # one undo unit, with the turn checkpoints
+            try:
+                report = await apply_jobs(
+                    store, [ChosenJob(job.number, wt, end)], self.workspace, guard_of(ctx).paths.is_protected, ctx.journal
+                )
+            except WorktreeError as exc:
+                op.keep = False
+                emit(Notice("warn", f"not applied: {exc}"))
+                return
+            op.keep = bool(report.applied)
+        emit(Notice("info" if report.applied else "warn", render_applied(wt.id, report, job.number)))
+
+    async def _ask_apply(self, request: ApplyRequest) -> tuple[str, ...]:
+        """The apply dialog for one copy (nothing ticked; Esc and Skip choose nothing)."""
+        done: asyncio.Future[tuple[str, ...]] = asyncio.get_running_loop().create_future()
+        screen = ApplyTasksScreen(request)
+        self._keys_ignored_until = time.monotonic() + KEY_GUARD
+        def answered(chosen: tuple[str, ...] | None) -> None:
+            if not done.done():
+                done.set_result(chosen or ())
+
+        self.push_screen(screen, callback=answered)
+        try:
+            return await done
+        finally:
+            if not done.done() or screen in self.screen_stack:
+                await self._close_dialog(screen)
+
+    async def _tasks_discard_command(self, store: WorktreeStore, key: str) -> None:
+        transcript = self.query_one(Transcript)
+        found = await self._tasks_pick(store, key)
+        if not found:
+            if key == "all":
+                await transcript.add_notice("info", NO_COPIES)
+            return
+        if key != "all" and len(found) > 1:
+            names = ", ".join(escape_display(k.wt.id) for k in found[:10])
+            await transcript.add_notice("warn", f"'{escape_display(key)[:40]}' matches more than one task copy: {names}")
+            return
+        if key == "all":  # asks first (a dialog: it waits in a worker)
+            self.run_worker(functools.partial(self._tasks_discard_all, store, found), group="tasks-discard", exit_on_error=False)
+        else:
+            await self._tasks_discard(store, found)
+
+    async def _tasks_discard_all(self, store: WorktreeStore, copies: list[KeptCopy]) -> None:
+        done: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        screen = DiscardTasksScreen(len(copies))
+        self._keys_ignored_until = time.monotonic() + KEY_GUARD
+        def answered(yes: bool | None) -> None:
+            if not done.done():
+                done.set_result(bool(yes))
+
+        self.push_screen(screen, callback=answered)
+        try:
+            confirmed = await done
+        finally:
+            if screen in self.screen_stack:
+                await self._close_dialog(screen)
+        if confirmed:
+            await self._tasks_discard(store, copies)
+
+    async def _tasks_discard(self, store: WorktreeStore, copies: list[KeptCopy]) -> None:
+        transcript = self.query_one(Transcript)
+        gone: list[KeptCopy] = []
+        for kept in copies:
+            try:
+                await asyncio.to_thread(store.discard, kept.wt)
+            except WorktreeError as exc:
+                await transcript.add_notice("warn", f"could not discard {escape_display(kept.wt.id)}: {exc}")
+                continue
+            gone.append(kept)
+        if gone:
+            what = escape_display(gone[0].wt.id) if len(gone) == 1 else f"{len(gone)} task copies"
+            await transcript.add_notice("info", f"discarded {what}")
 
     async def _usage_command(self, rest: str) -> None:
         """Open the totals now: they are in memory, so there is nothing to wait for and a running turn is no obstacle."""
@@ -1970,6 +2196,9 @@ class AgentApp(App[None]):
         request = event.request
         if event.ask_id in self._ask_screens:  # already shown (it was in the snapshot and in the stream)
             return
+        if isinstance(request, ApplyRequest):
+            self._on_apply_ask(event.ask_id, request)
+            return
         if not isinstance(request, ApprovalRequest):
             if self.shared:  # the daemon's launch trust prompts; in-process they are asked by `_ask_trust`
                 self._on_trust_ask(event.ask_id, request)
@@ -1982,6 +2211,23 @@ class AgentApp(App[None]):
         self.guard_keys()  # before the dialog is shown: keys typed from now on are not meant for it
         self._ask_screens[event.ask_id] = screen
         self.push_screen(screen, callback=functools.partial(self._approval_answered, event.ask_id))
+
+    def _on_apply_ask(self, ask_id: str, request: ApplyRequest) -> None:
+        """Which `tasks` jobs to apply. Nothing is ticked, Esc is Skip (it does not interrupt the turn: the model
+        just hears that nothing was applied), and keys typed as the dialog opens are ignored for a moment."""
+        if self._shutting_down:
+            if not self.shared:
+                self.port.answer(ask_id, ApplyDecision(()))
+            return
+        screen = ApplyTasksScreen(request)
+        self._keys_ignored_until = time.monotonic() + KEY_GUARD
+        self._ask_screens[ask_id] = screen
+        self.push_screen(screen, callback=functools.partial(self._apply_answered, ask_id))
+
+    def _apply_answered(self, ask_id: str, chosen: tuple[str, ...] | None) -> None:
+        if self._ask_screens.pop(ask_id, None) is None:
+            return  # withdrawn (the turn was cancelled) or answered in another client
+        self._answered(ask_id, self.port.answer(ask_id, ApplyDecision(chosen or ())))
 
     async def _close_stale_dialogs(self) -> None:
         """Close the ask dialogs whose ask the daemon no longer has (answered or withdrawn while this client was away,
@@ -2029,7 +2275,7 @@ class AgentApp(App[None]):
         with contextlib.suppress(NoMatches):
             await self.query_one(Transcript).add_notice("warn", f"could not answer the approval ({result})")
 
-    async def _close_dialog(self, screen: ApprovalScreen | PermissionTrustScreen) -> None:
+    async def _close_dialog(self, screen: ApprovalScreen | ApplyTasksScreen | DiscardTasksScreen | PermissionTrustScreen) -> None:
         """Take a withdrawn dialog off the stack even when another screen sits above it."""
         try:
             while screen in (stack := self.screen_stack) and len(stack) > 1:

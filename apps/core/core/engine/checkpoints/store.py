@@ -10,6 +10,7 @@ import codecs
 import contextlib
 import hashlib
 import os
+import re
 import shutil
 import stat
 from collections.abc import Mapping, Sequence
@@ -30,6 +31,7 @@ READ_CHUNK = 64 * 1024
 AGENT_FILES = frozenset({".agent/settings.json", ".agent/mcp.json"})
 AGENT_FOLDERS = (".agent/agents/", ".agent/commands/", ".agent/skills/")
 OFF_SUFFIX = "/undo restores write/edit changes only"
+EXPORT_JOBS = 4  # `export` writes with this many git processes at once
 MAX_NESTING = 8  # nested repositories inside nested repositories
 
 
@@ -78,6 +80,17 @@ def parse_diff(raw: bytes) -> list[DiffEntry]:
     return entries
 
 
+_REVISION = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", re.ASCII)
+
+
+def _revision(rev: str) -> str:
+    """`rev` when it is a full snapshot id, else GitError: a revision goes to git as an argument, where one that starts
+    with `-` is an option (`--output=<path>` writes a file). `--end-of-options` would need git 2.24; 2.20 is allowed."""
+    if not _REVISION.fullmatch(rev):
+        raise GitError(f"not a snapshot id: {escape(rev[:80])}")
+    return rev
+
+
 def folder_name(workspace: Path) -> str:
     """`<sha256(workspace)[:16]>-<pid>`: private to this run."""
     return f"{hashlib.sha256(str(workspace).encode()).hexdigest()[:16]}-{os.getpid()}"
@@ -116,16 +129,25 @@ class CheckpointStore:
         *,
         timeout: float = GIT_TIMEOUT,
         git: str | None = None,
+        folder: Path | None = None,
+        reuse: bool = False,
+        alternates: Path | None = None,
     ) -> None:
         """`git`: the absolute program, resolved once by `prepare_checkpoints`; looked up on `env`'s PATH (absolute
-        entries only, never inside the workspace) at the first snapshot when not given."""
+        entries only, never inside the workspace) at the first snapshot when not given. `folder`: the shadow repo's
+        own folder instead of `<root>/<hash>-<pid>`; `reuse`: open the repository that is already there (read it;
+        a `tasks` copy's, kept for a later apply) instead of starting a new one. `alternates`: an object folder of another
+        repository that a new repository reads through `objects/info/alternates`, written before its first snapshot so
+        objects that repository already has are not stored again."""
         self._git_program = git
         self._workspace = workspace
         self._root = root
         self._guard = guard
         self._env = dict(env)
         self._timeout = timeout
-        self.folder = root / folder_name(workspace)
+        self.folder = folder if folder is not None else root / folder_name(workspace)
+        self._reuse = reuse
+        self._alternates = alternates
         self._git: GitRunner | None = None
         self._off: str | None = None
         self._warning: str | None = None
@@ -166,9 +188,26 @@ class CheckpointStore:
             pass
         return Path(os.devnull)
 
+    def attach(self) -> GitRunner | None:
+        """With `reuse`: open the repository already in `folder` for reading (None when there is none or `reuse` is
+        off). Nothing is created."""
+        if self._git is not None:
+            return self._git
+        folder = self.folder
+        program = self._git_program or find_git(self._env, self._workspace)
+        if not self._reuse or program is None or not (folder / "HEAD").is_file() or not (folder / "hooks-empty").is_dir():
+            return None
+        self._git = GitRunner(
+            program, folder, self._workspace, self._env, folder / "hooks-empty", folder / "home",
+            exclude=self._exclude_file(),
+        )  # fmt: skip
+        return self._git
+
     async def _runner(self) -> GitRunner:
         if self._git is not None:
             return self._git
+        if self.attach() is not None:
+            return self._started()
         program = self._git_program or find_git(self._env, self._workspace)
         if program is None:
             raise GitError("git not found")
@@ -189,6 +228,9 @@ class CheckpointStore:
         folder.chmod(0o700)
         (folder / "info").mkdir(exist_ok=True)
         (folder / "info" / "attributes").write_text(ATTRIBUTES)
+        if self._alternates is not None:
+            (folder / "objects" / "info").mkdir(parents=True, exist_ok=True)
+            (folder / "objects" / "info" / "alternates").write_text(str(self._alternates) + "\n")
         self._git = runner
         return runner
 
@@ -361,10 +403,36 @@ class CheckpointStore:
             raise GitError("no checkpoint repository")
         return self._git
 
+    async def export(self, commit: str, dest: Path, index: Path, *, timeout: float) -> None:
+        """Write the files of snapshot `commit` into the existing folder `dest`, through the private index file `index`
+        (the store's own index and snapshots are not touched, so several exports may run at once). Raises GitError
+        (also GitTimeout) when git fails."""
+        async with self._lock:  # the first call may have to create the repository
+            git = await self._runner()
+        try:
+            await git.run("read-tree", _revision(commit), timeout=timeout, tree=False, index=index)
+            listing = (await git.run("ls-files", "-z", timeout=timeout, tree=False, index=index)).split(b"\0")
+            paths = [raw for raw in listing if raw]
+            await asyncio.to_thread(_make_parents, dest, paths)  # git processes racing to make a folder fail
+            parts = [paths[i::EXPORT_JOBS] for i in range(EXPORT_JOBS)]  # writing thousands of files is the cost
+            await asyncio.gather(
+                *(
+                    git.run(
+                        "checkout-index", "-f", "-z", "--stdin",
+                        stdin=b"".join(p + b"\0" for p in part), timeout=timeout, work=dest, index=index,
+                    )
+                    for part in parts
+                    if part
+                )
+            )  # fmt: skip
+        finally:
+            with contextlib.suppress(OSError):
+                index.unlink()
+
     async def diff(self, before: str, after: str) -> list[DiffEntry]:
         """The paths that differ between two snapshots. Raises GitError (also GitTimeout) when git fails."""
         out = await self._started().run(
-            "diff-tree", "-r", "-z", "--no-renames", "--raw", "--no-abbrev", before, after,
+            "diff-tree", "-r", "-z", "--no-renames", "--raw", "--no-abbrev", _revision(before), _revision(after),
             timeout=self._timeout, tree=False,
         )  # fmt: skip
         return parse_diff(out)
@@ -375,7 +443,7 @@ class CheckpointStore:
         """Lines added and removed per path between two snapshots, without the paths in `skip` (taken literally). The
         shadow repository's `diff` attribute makes git count binary files as text too; None when git still reports `-`.
         Raises GitError (also GitTimeout) when git fails."""
-        args = ["diff-tree", "-r", "-z", "--no-renames", "--numstat", before, after]
+        args = ["diff-tree", "-r", "-z", "--no-renames", "--numstat", _revision(before), _revision(after)]
         if skip:
             args += ["--", *(f":(exclude,literal){path}" for path in skip)]
         out = await self._started().run(*args, timeout=self._timeout, tree=False)
@@ -484,13 +552,14 @@ class CheckpointStore:
             pos = end + 1 + size + 1
         return blobs
 
-    def close(self) -> None:
-        """Synchronous: kill any git still running and delete the folder (errors ignored)."""
+    def close(self, *, keep: bool = False) -> None:
+        """Synchronous: kill any git still running and delete the folder (errors ignored), unless `keep`."""
         self._closed = True
         if self._git is not None:
             self._git.kill_all()
-        with contextlib.suppress(Exception):
-            shutil.rmtree(self.folder, ignore_errors=True)
+        if not keep:
+            with contextlib.suppress(Exception):
+                shutil.rmtree(self.folder, ignore_errors=True)
 
 
 def exclude_signature(workspace: Path) -> tuple[int, int, int] | None:
@@ -510,6 +579,12 @@ def file_signature(workspace: Path, rel: str) -> tuple[int, int] | None:
     except OSError:
         return None
     return (info.st_size, info.st_mtime_ns)
+
+
+def _make_parents(dest: Path, paths: Sequence[bytes]) -> None:
+    for parent in {os.path.dirname(raw) for raw in paths}:
+        if parent:
+            os.makedirs(os.path.join(os.fsencode(dest), parent), exist_ok=True)
 
 
 def _nul(paths: list[str]) -> bytes:

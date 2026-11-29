@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from core.engine.approval import ApprovalRequest, Choice, Decision
+from core.engine.approval import ApplyDecision, ApplyRequest, ApprovalRequest, Choice, Decision
 from core.engine.hooks.runner import HookRun
 from core.engine.mcp.config import ServerConfig
 from core.engine.mcp.contract import CallResult, ToolInfo
@@ -144,6 +144,24 @@ class RecordingApprover:
         if not self.decisions:
             raise AssertionError(f"unexpected approval request: {request.label}")
         return self.decisions.pop(0)
+
+
+class ChoosingApprover:
+    """An Approver that allows every call once and answers the `tasks` apply dialog with `choose(request)`, the copy
+    ids to apply (none by default). Records the apply requests."""
+
+    def __init__(self, choose: Callable[[ApplyRequest], tuple[str, ...]] | None = None) -> None:
+        self.choose = choose or (lambda request: ())
+        self.apply_requests: list[ApplyRequest] = []
+        self.requests: list[ApprovalRequest] = []
+
+    async def ask(self, request: ApprovalRequest) -> Decision:
+        self.requests.append(request)
+        return Decision(Choice.ONCE)
+
+    async def choose_apply(self, request: ApplyRequest) -> ApplyDecision:
+        self.apply_requests.append(request)
+        return ApplyDecision(self.choose(request))
 
 
 class BlockingApprover:

@@ -43,7 +43,7 @@ class _Guard:
     def __init__(self, ctx: ToolContext) -> None:
         guard = guard_of(ctx)
         self._paths = guard.paths
-        self.env = guard.env.filter(child_environment())  # what git runs with: no secrets from the agent's own
+        self.env = {**guard.env.filter(child_environment()), **ctx.env_extra}  # what git runs with: no secrets from the agent's own
         self._folders: dict[Path, bool] = {}  # per-call cache of folder identity lookups
         self._parents: dict[Path, Path] = {}  # folder -> its resolved path: one lookup per folder, not per file
 

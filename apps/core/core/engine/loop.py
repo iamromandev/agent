@@ -76,6 +76,8 @@ from core.engine.provider.vision import VisionCheck
 from core.engine.session import NullRecorder, Recorder, ToolMeta
 from core.engine.session.records import compaction_notice
 from core.engine.task import TaskTool
+from core.engine.tasks.runner import TasksTool
+from core.engine.tasks.worktree import WorktreeStore
 from core.engine.text import escape
 from core.engine.todo import INTERRUPTED, NOT_COMPLETED, SKIPPED, TodoItem, active, current_todos, render_note
 from core.engine.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
@@ -258,8 +260,15 @@ class Agent:
         format: FormatHub | None = None,
         ledger: TurnLedger | None = None,
         owner: str = "",
+        confine: Path | None = None,
+        subagent_label: str = "",
+        tasks: WorktreeStore | None = None,
+        tasks_max_parallel: int = 4,
     ) -> None:
         self.provider = provider
+        # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
+        self.confine = confine
+        self.subagent_label = subagent_label  # what the approval dialog calls this child; default: `subagent`
         # Sessions of one daemon run turns at once: the ledger tells `/undo` and `/diff` which paths another session's
         # overlapping turn changed. Plain `agent`, `-p` and every child pass none.
         self.ledger = ledger if role == "main" and not subagent and undo is None else None
@@ -286,6 +295,8 @@ class Agent:
         self.tools = list(tools)
         if task_tools is not None and role == "main":
             self.tools.append(TaskTool(self, list(task_tools), task_max_steps, agents))
+        if tasks is not None and role == "main" and not subagent:
+            self.tools.append(TasksTool(self, tasks, tasks_max_parallel, task_max_steps, agents))
         self._extra_tools = extra_tools  # asked at every use: tools that come and go while the agent runs (MCP)
         self._granted_extra: dict[str, Tool] = {}  # "Always" given to an extra tool, to revoke it when that tool is gone
         self.approver = approver
@@ -1590,6 +1601,26 @@ class Agent:
             return False
         return links <= 1  # a hard-linked file may also be named inside one of the folders above: always ask
 
+    def _confined(self, tool: Tool, prepared: Prepared, mode: Mode) -> bool:
+        """A write or edit whose resolved target (`Prepared.target`) lies inside the folder this agent is confined to
+        (a `tasks` child's private copy) needs no dialog; an existing file with more than one hard link still asks."""
+        target = prepared.target
+        if self.confine is None or mode is Mode.PLAN or tool.name not in ACCEPTED_EDIT_TOOLS or target is None:
+            return False
+        try:
+            folder = self.confine.resolve()
+        except (OSError, RuntimeError):
+            return False
+        relative = _relative_parts(target, folder)
+        if relative is None or ".git" in relative or ".venv" in relative:  # as for the main agent: a hook, a program
+            return False
+        try:
+            return target.stat().st_nlink <= 1
+        except FileNotFoundError:
+            return True
+        except (OSError, ValueError):
+            return False
+
     def _protected_target(self, tool: Tool, call: ToolCall) -> Path | None:
         """The protected file a read, a glob with a wildcard-free pattern or a grep of one file names, as the file
         system sees it (symlinks, `~` and `..` resolved); None when the call names none, or it does not exist."""
@@ -1627,7 +1658,7 @@ class Agent:
             None,
             protected=True,
             protected_path=str(target),
-            subagent=self.subagent,
+            subagent=self.subagent_label or self.subagent,
         )
         self._phase(emit, "approval", call.name)
         decision = await self.approver.ask(request)
@@ -1652,6 +1683,7 @@ class Agent:
                 (mode is not Mode.PLAN and self.rules.allow(call.name, call.arguments, tool.grant_arg))
                 or self.grants.covers(call.name, call.arguments, mode, tool.grant_arg)
                 or self._accepts_edit(tool, prepared, mode)
+                or self._confined(tool, prepared, mode)
                 or (mode is not Mode.PLAN and self.preapproved is not None and self.preapproved(call))
             )
         ):
@@ -1663,7 +1695,7 @@ class Agent:
                 guard_of(self.ctx).redact_preview(prepared.preview),
                 allow_always,
                 save_rule,
-                subagent=self.subagent,
+                subagent=self.subagent_label or self.subagent,
             )
             self._phase(emit, "approval", call.name)
             decision = await self.approver.ask(request)

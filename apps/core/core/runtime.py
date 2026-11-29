@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from core.engine.provider.vision import VisionCheck
     from core.engine.session import Recorder, SessionStore
     from core.engine.skills.loader import Skills
+    from core.engine.tasks.worktree import WorktreeStore
     from core.engine.terminal.manager import TerminalManager
     from core.engine.tools.media import AssembleVideoTool, SpeakTool
     from core.engine.workflows.loader import Workflows
@@ -149,6 +150,7 @@ class Runtime:
     paste: PasteFolder
     images: ImagePuller | None = None  # the app only: `/images` and the tools' refusal while a warm-up runs
     format: FormatHub | None = None  # formatters after write/edit; None unless the settings turn them on
+    tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
@@ -160,6 +162,8 @@ class Runtime:
         if self.format is not None:
             self.format.kill_all()  # a formatter still running
         self.paste.remove()  # pasted images (idempotent)
+        if self.tasks is not None:
+            self.tasks.close()  # idempotent
         if self.checkpoints is not None:
             self.checkpoints.close()  # idempotent: the shadow folder is gone after the first call
         self.mcp.kill_all()  # a server still running means `close` never ran, and its loop is gone
@@ -170,6 +174,24 @@ class Runtime:
     def abort(self) -> None:
         """Close the web and search clients of a launch that failed before it could be closed (no loop is running)."""
         _abort(self.web, self.search)
+
+
+def _tasks_store(root: Path, guard: Guardrails, images: bool) -> WorktreeStore | None:
+    """The copies behind the `tasks` tool: the app's main agent only (`images`), in a git repository, with git found."""
+    from core.engine.checkpoints.git import MIN_GIT, find_git, git_version
+    from core.engine.mcp.trust import trust_store_path
+    from core.engine.tasks.worktree import WorktreeStore, prune_runs
+
+    if not images or not any((folder / ".git").exists() for folder in (root, *root.parents)):
+        return None
+    env = guard.env.filter(os.environ)
+    git = find_git(env, root.resolve())
+    found = git_version(git, env) if git is not None else None
+    if git is None or found is None or found < MIN_GIT:
+        return None
+    tasks_root = trust_store_path(os.environ, "tasks")
+    prune_runs(tasks_root)  # dead runs' folders (`<hash>-<pid>`), 7 days after their newest copy: kept for review
+    return WorktreeStore(root, tasks_root, guard, env, git)
 
 
 class _ListOnce:
@@ -412,6 +434,7 @@ def build_runtime(
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
+        tasks_store = _tasks_store(root, guard, images)
         run_catalog = catalog if catalog is not None else OllamaCatalog(client)
         vision = VisionCheck(run_catalog)  # the uncached catalog: the check keeps its own answers
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)
@@ -484,6 +507,8 @@ def build_runtime(
                 watch=config_watch,
                 lsp=lsp,
                 format=format_hub,
+                tasks=tasks_store,
+                tasks_max_parallel=settings.tasks_max_parallel,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs
@@ -507,6 +532,8 @@ def build_runtime(
                     await lsp.close()  # language servers: shutdown, then their process groups are killed
             if shadow is not None:
                 shadow.close()  # the run's shadow repository is deleted
+            if tasks_store is not None:
+                tasks_store.close()  # a git still running for a `tasks` copy
             try:
                 await mcp.close_all()  # no server process outlives the agent
             finally:
@@ -561,6 +588,7 @@ def build_runtime(
             close=close,
             paste=paste,
             images=puller,
+            tasks=tasks_store,
         )
     except BaseException:
         _abort(web, search)  # setup failed before anyone could close them (no loop is running here)

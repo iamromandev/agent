@@ -241,6 +241,14 @@ async def _from_checkpoints(
     return _finish(items, False, store, workspace, turn, foreign)
 
 
+async def diff_items(store: CheckpointStore, before: str, after: str) -> list[DiffItem]:
+    """The file list between two snapshots of `store`, sorted by path, counted as in `/diff`. Raises GitError (also
+    GitTimeout) when the entries cannot be read; a failed count leaves that part unknown."""
+    entries = await store.diff(before, after)
+    facts = await _facts(store, before, after, entries)
+    return sorted((_item_from_entry(e, facts) for e in entries), key=lambda i: i.path)
+
+
 async def _facts(store: CheckpointStore, before: str, after: str, entries: Sequence[DiffEntry]) -> _Facts:
     """Sizes, binary blobs and line counts for the list. Any git failure here (a timeout included) leaves that part
     unknown: the files are still listed, and a file is never given counts that were not checked for binary content."""

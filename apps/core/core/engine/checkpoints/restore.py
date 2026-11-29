@@ -211,6 +211,7 @@ def restore_checkpoint(
     large_before: frozenset[str] = frozenset(),
     exclude_changed: bool = False,
     skip: Mapping[str, str] | None = None,
+    forward: bool = False,
 ) -> UndoResult:
     """Undo `entries` (what changed between the turn's two snapshots) in `workspace`. Blocking; never raises.
 
@@ -220,14 +221,18 @@ def restore_checkpoint(
     `exclude_changed`: the turn changed the workspace's `.git/info/exclude`. A changed `.gitignore` (any folder) or
     exclude file means the diff cannot tell a file the turn created from one it stopped hiding: no added file is
     deleted then. `skip`: paths (and why) that another session's overlapping turn changed: never touched, named as
-    skipped (a changed `.gitignore` among them still counts for the rule above)."""
+    skipped (a changed `.gitignore` among them still counts for the rule above).
+    `forward`: the caller passes the entries swapped, so that their `after` side is a state the workspace is known to
+    hold (a `tasks` copy's base snapshot) and the `before` side is what to write: a file that is only in the `after`
+    side is deleted whenever it still equals it, with no birth-time, size-cap or ignore-rule test (those guard against
+    deleting what the turn did not create, which cannot be the question here)."""
     root = workspace.resolve()
     try:
         root_fd = os.open(root, DIR_FLAGS)
     except OSError as exc:
         return UndoResult([("skipped", e.path, _reason(exc)) for e in entries])
     try:
-        return _restore(entries, blobs, root_fd, before_time, large_before, exclude_changed, skip or {})
+        return _restore(entries, blobs, root_fd, before_time, large_before, exclude_changed, skip or {}, forward)
     finally:
         os.close(root_fd)
 
@@ -240,9 +245,12 @@ def _restore(
     large_before: frozenset[str],
     exclude_changed: bool,
     skip: Mapping[str, str],
+    forward: bool = False,
 ) -> UndoResult:
     done: list[tuple[Kind, str, str | None]] = []
-    ignore_changed = exclude_changed or any(e.path.rpartition("/")[2].lower() == ".gitignore" for e in entries)
+    ignore_changed = not forward and (
+        exclude_changed or any(e.path.rpartition("/")[2].lower() == ".gitignore" for e in entries)
+    )
     folded = {name.casefold(): reason for name, reason in skip.items()}  # the filesystem may be case-insensitive
     held = [e for e in entries if e.path.casefold() in folded]
     done.extend(("skipped", e.path, folded[e.path.casefold()]) for e in held)
@@ -251,7 +259,7 @@ def _restore(
     cleaned: set[str] = set()  # folders above a file that was deleted (checked, real folders)
     for entry in added:
         try:
-            reason = _remove(root_fd, entry, before_time, large_before, ignore_changed)
+            reason = _remove(root_fd, entry, before_time, large_before, ignore_changed, forward)
         except _Changed:
             done.append(("skipped", entry.path, CHANGED))
             continue
@@ -286,14 +294,19 @@ def _restore(
 
 
 def _remove(
-    root_fd: int, entry: DiffEntry, before_time: float | None, large_before: frozenset[str], ignore_changed: bool
+    root_fd: int,
+    entry: DiffEntry,
+    before_time: float | None,
+    large_before: frozenset[str],
+    ignore_changed: bool,
+    forward: bool = False,
 ) -> str | None:
     """Delete a file only the `after` snapshot has, when the turn made it; a skip reason, or None when deleted."""
     if not _safe_name(entry.path):
         return CHANGED
     if ignore_changed:
         return IGNORE_CHANGED
-    if entry.path in large_before:
+    if not forward and entry.path in large_before:
         return TOO_LARGE  # it was over the size cap before the turn: the turn shrank it, it did not create it
     parent = _open_parent(root_fd, entry.path, create=False)
     if parent is None:
@@ -302,12 +315,70 @@ def _remove(
         name = entry.path.rpartition("/")[2]
         if _state(parent, name) != _expected(entry):
             return CHANGED
-        if not _is_new(parent, name, os.lstat(name, dir_fd=parent), before_time):
+        if not forward and not _is_new(parent, name, os.lstat(name, dir_fd=parent), before_time):
             return EXISTED_BEFORE
         os.unlink(name, dir_fd=parent)
     finally:
         os.close(parent)
     return None
+
+
+def current_matches(workspace: Path, entries: list[DiffEntry]) -> set[str]:
+    """The paths of `entries` whose workspace file is, right now, exactly what the entry's `after` side says (absent
+    when it has no `after` blob): the test `restore_checkpoint` makes before it touches a path. A folder above the
+    path that is a symlink or not a folder, or anything unreadable, is no match. Blocking; never raises."""
+    try:
+        root_fd = os.open(workspace.resolve(), DIR_FLAGS)
+    except OSError:
+        return set()
+    found: set[str] = set()
+    try:
+        for entry in entries:
+            if not _safe_name(entry.path):
+                continue
+            try:
+                parent = _open_parent(root_fd, entry.path, create=False)
+                try:
+                    current = None if parent is None else _state(parent, entry.path.rpartition("/")[2])
+                finally:
+                    if parent is not None:
+                        os.close(parent)
+            except Exception:
+                continue
+            if current == _expected(entry):
+                found.add(entry.path)
+    finally:
+        os.close(root_fd)
+    return found
+
+
+def remove_empty_folders(workspace: Path, deleted: list[str]) -> None:
+    """Remove the folders above the `deleted` paths that the deletes left empty (deepest first, never through a
+    symlink); one that holds anything stays. For a forward restore, where no birth time says who made a folder.
+    Blocking; never raises."""
+    folders: set[str] = set()
+    for path in deleted:
+        folder = path.rpartition("/")[0]
+        while folder:
+            folders.add(folder)
+            folder = folder.rpartition("/")[0]
+    try:
+        root_fd = os.open(workspace.resolve(), DIR_FLAGS)
+    except OSError:
+        return
+    try:
+        for folder in sorted(folders, key=lambda f: f.count("/"), reverse=True):
+            with contextlib.suppress(Exception):
+                parent = _open_parent(root_fd, folder, create=False)
+                if parent is not None:
+                    try:
+                        name = folder.rpartition("/")[2]
+                        if stat.S_ISDIR(os.lstat(name, dir_fd=parent).st_mode):
+                            os.rmdir(name, dir_fd=parent)  # fails when something is in it
+                    finally:
+                        os.close(parent)
+    finally:
+        os.close(root_fd)
 
 
 def _remove_folder(root_fd: int, rel: str, before_time: float | None) -> None:

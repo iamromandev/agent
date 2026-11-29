@@ -41,6 +41,33 @@ class Approver(Protocol):
     async def ask(self, request: ApprovalRequest) -> Decision: ...
 
 
+@dataclass(frozen=True)
+class ApplyJob:
+    """One `tasks` job that changed files, as the apply dialog lists it (all text unescaped: the UI escapes it)."""
+
+    number: int  # 1-based, as in the tool result
+    id: str  # the copy's id
+    description: str
+    status: str  # done, step limit, failed: ...
+    files: tuple[str, ...]  # the changed files in `/diff` list format
+
+
+@dataclass(frozen=True)
+class ApplyRequest:
+    jobs: tuple[ApplyJob, ...]
+
+
+@dataclass(frozen=True)
+class ApplyDecision:
+    chosen: tuple[str, ...]  # copy ids; empty is Skip
+
+
+class ApplyChooser(Protocol):
+    """What an approver offers when it can ask the user which `tasks` jobs to apply (one that cannot just lacks it)."""
+
+    async def choose_apply(self, request: ApplyRequest) -> ApplyDecision: ...
+
+
 class Grants:
     """What the user allowed with "Always". Per launch, in memory."""
 

@@ -67,6 +67,7 @@ from core.host.events import (
 from core.host.queue import MessageQueue, Queued, merge
 
 WORKFLOW_RUNNING = "a workflow is running (Esc or /workflow cancel stops it)"
+TASKS_APPLY_RUNNING = "a /tasks apply is running"
 # Turns of different sessions run at once; only a model switch (the provider is shared) waits for the others.
 OTHER_SESSION = "busy — another session is running a turn; try again when it ends"
 OUTCOME_ACK_TIMEOUT = 2.0  # seconds the claim waits for a client to apply a turn's outcome (one that never does)
@@ -157,6 +158,7 @@ class SessionHost:
         self._switch_owner: str | None = None
         self.undoing = False  # /undo is running: an interrupt leaves it alone
         self.workflow_active = False  # a workflow (run by the client) holds the turn claim
+        self._job_refusal = WORKFLOW_RUNNING  # what a message is told while that job runs
         self.interrupted = False  # an interrupt landed while the job was active: the queue is not sent
         self.interrupted_by = ""  # the client whose interrupt that was
         self.job_status: str | None = None  # how the running turn or compaction ended, once known
@@ -298,7 +300,7 @@ class SessionHost:
         if not (self.turn_active or self.switching):
             return None
         if self.workflow_active:
-            return WORKFLOW_RUNNING
+            return self._job_refusal
         return f"busy — {'press Esc to interrupt' if self.turn_active else 'a session is loading'}"
 
     def _claim(self, kind: JobKind) -> None:
@@ -466,10 +468,12 @@ class SessionHost:
         finally:
             self._end_turn()
 
-    def begin_workflow(self) -> None:
-        """A workflow run by the client takes the turn claim; it ends with `end_turn`."""
+    def begin_workflow(self, refusal: str = WORKFLOW_RUNNING) -> None:
+        """A job run by the client (a workflow, a `/tasks apply`) takes the turn claim; it ends with `end_turn`.
+        `refusal` is what a message is told meanwhile."""
         self._claim("workflow")
         self.workflow_active = True
+        self._job_refusal = refusal
 
     def end_turn(self) -> None:
         self._end_turn()

@@ -24,5 +24,6 @@ BUILTINS: dict[str, str] = {
     "usage": "show the session's token totals",
     "images": "image models: status, pull, cancel",
     "workflow": "run a workflow: list, run, resume, cancel",
+    "tasks": "kept task copies: list, apply, discard",
     "quit": "exit",
 }

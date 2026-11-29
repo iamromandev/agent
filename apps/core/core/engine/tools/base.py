@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
@@ -36,6 +36,7 @@ class ToolContext:
     has_vision: Callable[[], Awaitable[bool]] | None = None  # set per call by the loop; asked only once `read` found an image; None: no
     model: str = ""  # set per call by the loop with `has_vision`: the model that gets the result
     pasted: tuple[Image, ...] = ()  # set per call by the loop for edit_image: the images the turn's message carried (clipboard:N)
+    env_extra: Mapping[str, str] = field(default_factory=dict)  # added to what `bash` and git-using tools run with: a `tasks` child's git ceiling
 
 
 @dataclass(frozen=True)

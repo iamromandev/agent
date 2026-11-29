@@ -217,11 +217,24 @@ class TrustAsk(Strict):
     accept: str = ""
 
 
+class ApplyJob(Strict):
+    number: int
+    id: str
+    description: str
+    status: str
+    files: list[str]
+
+
+class ApplyRequest(Strict):
+    kind: Literal["apply"] = "apply"
+    jobs: list[ApplyJob]
+
+
 class Ask(Message):
     type: Literal["ask"] = "ask"
     ask_id: str
-    kind: Literal["approval", "protected", "global_trust", "mcp_trust", "permission_trust"]
-    request: ApprovalRequest | TrustAsk
+    kind: Literal["approval", "protected", "apply", "global_trust", "mcp_trust", "permission_trust"]
+    request: ApprovalRequest | TrustAsk | ApplyRequest
 
     @model_validator(mode="after")
     def _kind_matches_request(self) -> Ask:
@@ -229,6 +242,9 @@ class Ask(Message):
         if isinstance(request, TrustAsk):
             if self.kind != request.kind:
                 raise ValueError("ask kind does not match the trust request")
+        elif isinstance(request, ApplyRequest):
+            if self.kind != "apply":
+                raise ValueError("ask kind does not match the apply request")
         elif self.kind not in ("approval", "protected") or (self.kind == "protected") != request.protected:
             raise ValueError("ask kind does not match the approval request")
         return self
@@ -247,7 +263,13 @@ class TrustAnswer(BaseModel):
     trust: bool
 
 
-Answer = DecisionAnswer | TrustAnswer
+class ApplyAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chosen: list[str]
+
+
+Answer = DecisionAnswer | TrustAnswer | ApplyAnswer
 
 
 class AskResolved(Message):

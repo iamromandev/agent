@@ -185,3 +185,13 @@ def test_lsp_settings_defaults_env_and_validation(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("AGENT_LSP_MAX_DIAGNOSTICS", "0")
     with pytest.raises(ValidationError):
         Settings()
+
+
+def test_tasks_max_parallel_defaults_to_four_and_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings(_env_file=None).tasks_max_parallel == 4
+    monkeypatch.setenv("AGENT_TASKS_MAX_PARALLEL", "8")
+    assert Settings(_env_file=None).tasks_max_parallel == 8
+    for bad in ("0", "9"):
+        monkeypatch.setenv("AGENT_TASKS_MAX_PARALLEL", bad)
+        with pytest.raises(ValidationError):
+            Settings(_env_file=None)
