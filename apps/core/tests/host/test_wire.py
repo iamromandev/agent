@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from core.engine.approval import ApprovalRequest, Choice, Decision
+from core.engine.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Choice, Decision
 from core.engine.events import Notice, WorkflowLine
 from core.engine.tools.base import Preview
 from core.host.asks import AskEvent, AskResolved
@@ -39,3 +39,10 @@ def test_an_engine_event_is_redacted_and_one_with_no_wire_form_is_none() -> None
     assert _round(Notice("info", "hunter2hunter2")) == Notice("info", "[redacted:env:X]")
     assert encode(WorkflowLine("info", "x"), session_id=None, seq=1, redact=mask) is None
     assert encode(object(), session_id=None, seq=1, redact=mask) is None
+
+
+def test_an_apply_ask_and_its_answer_round_trip() -> None:
+    ask = AskEvent("a3", "apply", ApplyRequest((ApplyJob(1, "ab12", "fix", "done", ("M a.py +1 \u22121",)),)))
+    assert _round(ask) == ask
+    resolved = AskResolved("a3", "B", ApplyDecision(("ab12",)))
+    assert _round(resolved) == resolved

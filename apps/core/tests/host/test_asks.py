@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from core.engine.approval import ApprovalRequest, Choice, Decision
+from core.engine.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Choice, Decision
 from core.host.asks import AskBroker, AskEvent, AskResolved, HostApprover
 from core.host.bus import EventBus
 
@@ -109,3 +109,17 @@ async def test_the_host_approver_asks_a_protected_read_as_its_own_kind() -> None
     assert broker.answer(pending.ask_id, Decision(Choice.ALWAYS), "a") == "invalid"
     broker.answer(pending.ask_id, Decision(Choice.ONCE), "a")
     assert await task == Decision(Choice.ONCE)
+
+
+async def test_an_apply_ask_is_its_own_kind_takes_only_ids_it_listed_and_is_answered_by_choose_apply() -> None:
+    broker = AskBroker(EventBus())
+    request = ApplyRequest((ApplyJob(1, "ab12", "fix", "done", ("M a.py +1",)), ApplyJob(2, "cd34", "doc", "done", ())))
+    task = asyncio.create_task(HostApprover(broker).choose_apply(request))
+    await asyncio.sleep(0)
+    (pending,) = broker.pending()
+
+    assert pending.kind == "apply"
+    assert broker.answer(pending.ask_id, Decision(Choice.ONCE), "a") == "invalid"  # not an apply answer
+    assert broker.answer(pending.ask_id, ApplyDecision(("zzzz",)), "a") == "invalid"  # an id the ask never listed
+    assert broker.answer(pending.ask_id, ApplyDecision(("cd34",)), "a") == "ok"
+    assert await task == ApplyDecision(("cd34",))

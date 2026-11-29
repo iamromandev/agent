@@ -28,6 +28,10 @@ class Settings(BaseSettings):
         int, Field(default=15, gt=0, description="Maximum model calls of one task subagent")
     ]
 
+    tasks_max_parallel: Annotated[
+        int, Field(default=4, ge=1, le=8, description="Most `tasks` children running at once")
+    ]
+
     sessions_dir: Annotated[
         str | None, Field(default=None, description="Where saved sessions live; unset means the XDG data folder")
     ]

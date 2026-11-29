@@ -121,10 +121,19 @@ class GitRunner:
         self._procs: set[asyncio.subprocess.Process] = set()
 
     async def _spawn(
-        self, args: Sequence[str], *, piped: bool, tree: bool, work: Path | None, options: Sequence[str]
+        self,
+        args: Sequence[str],
+        *,
+        piped: bool,
+        tree: bool,
+        work: Path | None,
+        options: Sequence[str],
+        index: Path | None = None,
     ) -> asyncio.subprocess.Process:
         folder = work or self._workspace
         env = {**self._env, "GIT_WORK_TREE": str(folder)} if tree else dict(self._env)
+        if index is not None:
+            env["GIT_INDEX_FILE"] = str(index)
         return await asyncio.create_subprocess_exec(
             self._git,
             *self._options,
@@ -146,10 +155,12 @@ class GitRunner:
         tree: bool = True,
         work: Path | None = None,
         options: Sequence[str] = (),
+        index: Path | None = None,
     ) -> bytes:
         """stdout of `git <args>`, with `work` (default: the workspace) as work tree and current folder. Raises
-        GitError on a non-zero exit and GitTimeout (group killed) past `timeout`."""
-        proc = await self._spawn(args, piped=stdin is not None, tree=tree, work=work, options=options)
+        GitError on a non-zero exit and GitTimeout (group killed) past `timeout`. `index`: an index file other than the
+        shadow repository's own."""
+        proc = await self._spawn(args, piped=stdin is not None, tree=tree, work=work, options=options, index=index)
         self._procs.add(proc)
         try:
             try:

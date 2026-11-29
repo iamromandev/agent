@@ -177,7 +177,7 @@ async def _run(command: str, ctx: ToolContext) -> ToolResult:
             stdout=PIPE,
             stderr=STDOUT,
             start_new_session=True,  # own session + process group, so we can kill the whole tree
-            env=guard.env.filter(child_environment()),
+            env={**guard.env.filter(child_environment()), **ctx.env_extra},
         )
     except OSError as exc:  # missing shell, missing or unreadable workspace
         return ToolResult(f"Could not start shell: {exc}", is_error=True, summary="failed to start")

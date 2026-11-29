@@ -566,6 +566,16 @@ def test_workflow_prompt_is_exit_2_like_other_builtins(ws: Path, capsys: pytest.
     assert provider.requests == []
 
 
+def test_tasks_prompt_is_exit_2_like_other_builtins(ws: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    provider = ScriptedProvider([say("x")])
+
+    code = go(ws, provider, prompt="/tasks")
+
+    assert code == EXIT_USAGE
+    assert "/tasks" in capsys.readouterr().err
+    assert provider.requests == []
+
+
 def test_images_prompt_is_exit_2_like_other_builtins(ws: Path, capsys: pytest.CaptureFixture[str]) -> None:
     provider = ScriptedProvider([say("x")])
 

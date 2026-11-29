@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from core.engine.checkpoints import restore as restore_module
-from core.engine.checkpoints.restore import git_blob_sha, restore_checkpoint, restore_unsnapshotted
+from core.engine.checkpoints.restore import current_matches, git_blob_sha, restore_checkpoint, restore_unsnapshotted
 from core.engine.checkpoints.store import CheckpointStore, DiffEntry
 from core.engine.guardrails.setup import Guardrails
 from core.engine.undo import CHANGED, CHANGED_BY_OTHER, UndoLog, UndoResult, UndoTurn
@@ -379,3 +379,89 @@ async def test_a_path_in_the_skip_map_is_left_alone_and_named_with_its_reason(st
         "shared.py": ("skipped", CHANGED_BY_OTHER),
         "added_by_both.py": ("skipped", CHANGED_BY_OTHER),
     }
+
+
+FILE = 0o100644
+
+
+def _entry(path: str, write: bytes | None, now: bytes | None) -> DiffEntry:
+    """A forward entry: `write` is what goes in (None: delete), `now` what the workspace must hold (None: absent)."""
+    return DiffEntry(
+        path,
+        FILE if write is not None else 0,
+        None if write is None else git_blob_sha(write),
+        FILE if now is not None else 0,
+        None if now is None else git_blob_sha(now),
+    )
+
+
+def _forward(ws: Path, entries: list[DiffEntry], *contents: bytes) -> UndoResult:
+    blobs = {git_blob_sha(c): c for c in contents}
+    return restore_checkpoint(entries, blobs, ws, forward=True)
+
+
+def test_forward_writes_adds_and_modifies_and_deletes_files_that_still_hold_the_base_state(ws: Path) -> None:
+    (ws / "m.txt").write_text("base")
+    (ws / "d.txt").write_text("base")
+    entries = [_entry("m.txt", b"new", b"base"), _entry("d.txt", None, b"base"), _entry("a.txt", b"added", None)]
+
+    result = _forward(ws, entries, b"new", b"added")
+
+    assert (ws / "m.txt").read_text() == "new" and (ws / "a.txt").read_text() == "added" and not (ws / "d.txt").exists()
+    assert kinds(result) == {"m.txt": ("restored", None), "d.txt": ("deleted", None), "a.txt": ("restored", None)}
+
+
+def test_forward_refuses_a_delete_and_a_write_when_the_workspace_differs_from_the_base(ws: Path) -> None:
+    (ws / "d.txt").write_text("edited")
+    (ws / "m.txt").write_text("edited")
+    entries = [_entry("d.txt", None, b"base"), _entry("m.txt", b"new", b"base")]
+
+    result = _forward(ws, entries, b"new")
+
+    assert (ws / "d.txt").read_text() == "edited" and (ws / "m.txt").read_text() == "edited"
+    assert kinds(result) == {"d.txt": ("skipped", CHANGED), "m.txt": ("skipped", CHANGED)}
+
+
+def test_forward_deletes_a_file_the_birth_time_and_ignore_rules_would_have_protected(ws: Path) -> None:
+    (ws / ".gitignore").write_text("x\n")  # an undo would refuse deletes when a .gitignore is in the diff
+    (ws / "d.txt").write_text("base")
+
+    result = _forward(ws, [_entry(".gitignore", b"y\n", b"x\n"), _entry("d.txt", None, b"base")], b"y\n")
+
+    assert kinds(result)["d.txt"] == ("deleted", None) and not (ws / "d.txt").exists()
+
+
+def test_forward_never_writes_or_deletes_through_a_symlinked_folder(ws: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "gone.txt").write_text("base")
+    (ws / "link").symlink_to(outside)
+    entries = [_entry("link/gone.txt", None, b"base"), _entry("link/new.txt", b"x", None)]
+
+    result = _forward(ws, entries, b"x")
+
+    assert (outside / "gone.txt").read_text() == "base" and not (outside / "new.txt").exists()
+    assert {name: kind for name, (kind, _) in kinds(result).items()} == {"link/gone.txt": "skipped", "link/new.txt": "skipped"}
+
+
+def test_current_matches_names_the_paths_that_hold_exactly_their_after_side(ws: Path, tmp_path: Path) -> None:
+    (ws / "same.txt").write_text("base")
+    (ws / "edited.txt").write_text("mine")
+    (ws / "sub").mkdir()
+    (ws / "sub" / "f.txt").write_text("f")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "o.txt").write_text("o")
+    (ws / "link").symlink_to(outside)
+    entries = [
+        _entry("same.txt", b"w", b"base"),
+        _entry("edited.txt", b"w", b"base"),
+        _entry("absent.txt", b"w", None),
+        _entry("sub/f.txt", None, b"f"),
+        _entry("present.txt", b"w", None),
+        _entry("link/o.txt", None, b"o"),
+        _entry("../escape.txt", b"w", None),
+    ]
+    (ws / "present.txt").write_text("it exists")
+
+    assert current_matches(ws, entries) == {"same.txt", "absent.txt", "sub/f.txt"}

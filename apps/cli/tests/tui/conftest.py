@@ -34,6 +34,7 @@ from core.engine.session import (
     workspace_dir,
 )
 from core.engine.skills.loader import Skills
+from core.engine.tasks.worktree import WorktreeStore
 from core.engine.terminal.manager import TerminalManager
 from core.engine.tools import default_tools, read_only_tools
 from core.engine.tools.base import Tool, ToolContext
@@ -136,6 +137,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         held: HeldGlobal | None = None,
         lsp: LspHub | None = None,
         format: FormatHub | None = None,
+        tasks: WorktreeStore | None = None,
     ) -> AgentApp:
         """Wired like `src.tui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -205,6 +207,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             held=held,
             lsp=lsp,
             format=format,
+            tasks=tasks,
         )
 
     return build

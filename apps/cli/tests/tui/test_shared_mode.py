@@ -100,9 +100,9 @@ async def test_terminals_workflows_images_and_custom_commands_are_refused(serve)
     async with app.run_test() as pilot:
         await _open(app, pilot)
         await pilot.press("ctrl+t")
-        for command in ("/workflow", "/images"):
+        for command in ("/workflow", "/images", "/tasks"):
             await type_and_send(pilot, command)
-        await until(pilot, lambda: sum(NOT_SHARED in t for t in notices(app)) == 3)
+        await until(pilot, lambda: sum(NOT_SHARED in t for t in notices(app)) == 4)
         await type_and_send(pilot, "hi")
         await until(pilot, lambda: bool(served.provider.requests))
     offered = set(served.provider.requests[0][1])

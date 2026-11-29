@@ -7,7 +7,7 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from core.engine.approval import ApprovalRequest, Decision
+from core.engine.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Decision
 from core.engine.session.ulid import new_ulid
 from core.engine.tools.base import Preview
 from core.host.bus import EventBus
@@ -15,8 +15,8 @@ from core.trust import TrustAsk
 from core.wire import models as wm
 from core.wire.codec import WireError, trust_from_wire, trust_to_wire, validate_answer
 
-AskKind = Literal["approval", "protected", "global_trust", "mcp_trust", "permission_trust"]
-Answer = Decision | bool  # a decision for an approval, trust yes/no for a trust prompt
+AskKind = Literal["approval", "protected", "apply", "global_trust", "mcp_trust", "permission_trust"]
+Answer = Decision | bool | ApplyDecision  # a decision for an approval, trust yes/no, the jobs chosen to apply
 AnswerResult = Literal["ok", "already_answered", "unknown", "invalid"]
 REMEMBERED = 256  # answered asks kept to tell a late second answer from an unknown id
 
@@ -27,7 +27,7 @@ class AskEvent:
 
     ask_id: str
     kind: AskKind
-    request: ApprovalRequest | TrustAsk
+    request: ApprovalRequest | TrustAsk | ApplyRequest
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,14 @@ def ask_to_wire(event: AskEvent, *, session_id: str | None = None, seq: int = 0)
     they approve."""
     request = event.request
     if isinstance(request, TrustAsk):
-        body: wm.ApprovalRequest | wm.TrustAsk = trust_to_wire(request)
+        body: wm.ApprovalRequest | wm.TrustAsk | wm.ApplyRequest = trust_to_wire(request)
+    elif isinstance(request, ApplyRequest):
+        body = wm.ApplyRequest(
+            jobs=[
+                wm.ApplyJob(number=j.number, id=j.id, description=j.description, status=j.status, files=list(j.files))
+                for j in request.jobs
+            ]
+        )
     else:
         preview = request.preview
         body = wm.ApprovalRequest(
@@ -67,6 +74,9 @@ def ask_from_wire(message: wm.Ask) -> AskEvent:
     request = message.request
     if isinstance(request, wm.TrustAsk):
         return AskEvent(message.ask_id, message.kind, trust_from_wire(request))
+    if isinstance(request, wm.ApplyRequest):
+        jobs = tuple(ApplyJob(j.number, j.id, j.description, j.status, tuple(j.files)) for j in request.jobs)
+        return AskEvent(message.ask_id, message.kind, ApplyRequest(jobs))
     preview = request.preview
     return AskEvent(
         message.ask_id,
@@ -87,12 +97,16 @@ def ask_from_wire(message: wm.Ask) -> AskEvent:
 def answer_to_wire(answer: Answer) -> wm.Answer:
     if isinstance(answer, bool):
         return wm.TrustAnswer(trust=answer)
+    if isinstance(answer, ApplyDecision):
+        return wm.ApplyAnswer(chosen=list(answer.chosen))
     return wm.DecisionAnswer(choice=answer.choice, note=answer.note)
 
 
 def answer_from_wire(answer: wm.Answer) -> Answer:
     if isinstance(answer, wm.TrustAnswer):
         return answer.trust
+    if isinstance(answer, wm.ApplyAnswer):
+        return ApplyDecision(tuple(answer.chosen))
     return Decision(answer.choice, answer.note)
 
 
@@ -121,7 +135,7 @@ class AskBroker:
     def _publish(self, event: object) -> None:
         self._bus.publish(event)
 
-    async def ask(self, kind: AskKind, request: ApprovalRequest | TrustAsk) -> Answer:
+    async def ask(self, kind: AskKind, request: ApprovalRequest | TrustAsk | ApplyRequest) -> Answer:
         """Publish the question and wait for the first valid answer. Cancelled: the ask is withdrawn."""
         event = AskEvent(new_ulid(), kind, request)
         future: asyncio.Future[Answer] = asyncio.get_running_loop().create_future()
@@ -170,4 +184,10 @@ class HostApprover:
     async def ask(self, request: ApprovalRequest) -> Decision:
         answer = await self.broker.ask("protected" if request.protected else "approval", request)
         assert isinstance(answer, Decision)
+        return answer
+
+    async def choose_apply(self, request: ApplyRequest) -> ApplyDecision:
+        """Which `tasks` jobs to apply: an ask like any other, answered by the first client that picks."""
+        answer = await self.broker.ask("apply", request)
+        assert isinstance(answer, ApplyDecision)
         return answer
