@@ -130,12 +130,17 @@ class FileIndex:
         self.guard = guard
         self.limit = limit
         self._buckets: dict[str, list[tuple[str, Suggestion]]] = {}
+        self._files: tuple[str, ...] = ()
         self._ready = False
         self._cancel = threading.Event()
 
     @property
     def ready(self) -> bool:
         return self._ready
+
+    def files(self) -> tuple[str, ...]:
+        """The files of the last finished build (workspace-relative, sorted, protected paths left out)."""
+        return self._files
 
     def cancel(self) -> None:
         """Ask a running (or later) `build` to stop: it returns without replacing the index. Final, for quitting."""
@@ -179,6 +184,7 @@ class FileIndex:
         for entries in buckets.values():
             entries.sort(key=lambda e: (not e[1].folder, e[0].lower(), e[0]))
         self._buckets = buckets
+        self._files = tuple(sorted(kept))
         self._ready = True
 
     def _real_root(self) -> Path:

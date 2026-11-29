@@ -48,6 +48,7 @@ def build_system_prompt(
     agents: str | None = None,
     paths: ProtectedPaths | None = None,
     memory: str | None = None,
+    repomap: str | None = None,
 ) -> str:
     parts = [
         _ROLE,
@@ -62,6 +63,8 @@ def build_system_prompt(
         parts.append(skills)
     if memory:
         parts.append(memory)
+    if repomap:
+        parts.append(repomap)
     if agents:
         parts.append(agents)
     if instructions is None:
