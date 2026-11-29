@@ -22,6 +22,7 @@ from core.engine.image_pull import ImagePuller
 from core.engine.imagegen import MfluxGenerator
 from core.engine.lsp.hub import LspHub
 from core.engine.mcp.hub import McpHub
+from core.engine.memory.store import MemoryStore
 from core.engine.mentions_index import FileIndex
 from core.engine.permissions.setup import Rules
 from core.engine.provider.base import Message, ProviderEvent
@@ -138,6 +139,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         lsp: LspHub | None = None,
         format: FormatHub | None = None,
         tasks: WorktreeStore | None = None,
+        memory: MemoryStore | None = None,
     ) -> AgentApp:
         """Wired like `src.tui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -173,6 +175,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
                 hooks=hooks,
                 checkpoints=checkpoints,
                 watch=watch,
+                memory=memory,
             )
 
         host = SessionHost(

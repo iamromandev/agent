@@ -20,6 +20,7 @@ from core.engine.checkpoints.birth import settle
 from core.engine.checkpoints.restore import restore_checkpoint, restore_unsnapshotted
 from core.engine.checkpoints.store import CheckpointStore, DiffEntry, Snapshot, exclude_signature, file_signature
 from core.engine.compaction import (
+    CHARS_PER_TOKEN,
     MIN_SUMMARY_GAIN,
     STOP_NOTE_PREFIX,
     SUMMARY_PREFIX,
@@ -57,6 +58,8 @@ from core.engine.image_inputs import image_dimensions
 from core.engine.instructions import Instructions, load_instructions
 from core.engine.ledger import Foreign, LedgerEntry, TurnLedger
 from core.engine.lsp.hub import LspHub
+from core.engine.memory.store import Memories, MemoryStore
+from core.engine.memory.tool import MemoryTool
 from core.engine.mode import Mode
 from core.engine.permissions.config import agent_config_files
 from core.engine.permissions.rules import RuleError, exact_rule_text, resolve_key
@@ -264,6 +267,8 @@ class Agent:
         subagent_label: str = "",
         tasks: WorktreeStore | None = None,
         tasks_max_parallel: int = 4,
+        memory: MemoryStore | None = None,
+        memory_share: float = 0.05,
     ) -> None:
         self.provider = provider
         # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
@@ -297,6 +302,14 @@ class Agent:
             self.tools.append(TaskTool(self, list(task_tools), task_max_steps, agents))
         if tasks is not None and role == "main" and not subagent:
             self.tools.append(TasksTool(self, tasks, tasks_max_parallel, task_max_steps, agents))
+        # Persistent memory: the main agent only. The index is read at the start of a session and after each save or
+        # delete (`refresh_memory`); entries a command changed behind our back are held out (`memory.held`).
+        self.memory = memory if role == "main" and not subagent and memory is not None and memory_share > 0 else None
+        self.memory_share = memory_share
+        self.memories = Memories((), ())
+        if self.memory is not None:
+            self.tools.append(MemoryTool(self.memory, lambda: self.memories, self.refresh_memory, lambda: self.watch))
+            self.refresh_memory()
         self._extra_tools = extra_tools  # asked at every use: tools that come and go while the agent runs (MCP)
         self._granted_extra: dict[str, Tool] = {}  # "Always" given to an extra tool, to revoke it when that tool is gone
         self.approver = approver
@@ -390,6 +403,7 @@ class Agent:
         self._save_error = None
         self._save_failing = False
         self._summary_failed = self._warned_full = False
+        self.refresh_memory(check=True)
         self._hook_notes.clear()  # context for the old session: the new one's SessionStart hook adds its own
         self._undo.clear()
         self._forget_ledger()
@@ -446,6 +460,20 @@ class Agent:
         note = self._todo_note()
         return total + message_tokens(note) if note is not None else total
 
+    def refresh_memory(self, *, check: bool = False) -> None:
+        """Read the memory folders again: the next request lists what is there now. `check` first looks for a change a
+        background process made, so that entry is held before it is indexed."""
+        if self.memory is not None:
+            if check:
+                self.watch.check(Cause.background())
+            self.memories = self.memory.load()
+
+    def _memory_section(self) -> str | None:
+        if self.memory is None:
+            return None
+        limit = int(self.memory_share * self.provider.context_window) * CHARS_PER_TOKEN
+        return self.memories.section(limit, self.memory.held_snapshot())
+
     def instructions(self) -> Instructions:
         """The AGENTS.md files as they are on disk now, fitted to this model's window; remembered for `estimate`."""
         budget = int(self.instructions_share * self.provider.context_window)
@@ -491,6 +519,7 @@ class Agent:
             instructions=loaded,
             todo=todo,
             skills=skills,
+            memory=self._memory_section(),
             agents=task_tool.agents.section() if task_tool is not None else None,
             paths=guard_of(self.ctx).paths,
         )
@@ -1246,11 +1275,11 @@ class Agent:
         try:
             if tool is None:
                 result = ToolResult(f"Unknown tool: {call.name}", True, "unknown tool")
-            elif (verdict := self.rules.deny(call.name, call.arguments, tool.grant_arg)) is not None:
+            elif (verdict := self.rules.deny(call.name, tool.key_args(call.arguments), tool.grant_arg)) is not None:
                 # Before everything else, in every mode, for every tool: a deny rule only ever refuses.
                 text = f"denied by rule {escape(verdict.rule.text)} ({verdict.source})"  # the text came from a file
                 result = ToolResult(text, True, "denied by rule")
-            elif mode is Mode.PLAN and self._plan_blocked(tool):
+            elif mode is Mode.PLAN and (self._plan_blocked(tool) or tool.is_mutating(call.arguments)):
                 result = ToolResult(f"refused: {call.name} is unavailable in plan mode", True, "refused: plan mode")
             elif (error := check_args(tool.parameters, call.arguments)) is not None:
                 result = ToolResult(f"{call.name}: {error}", True, "invalid arguments")
@@ -1486,7 +1515,7 @@ class Agent:
     def _rule_to_save(self, tool: Tool, call: ToolCall) -> str:
         """The exact rule for this call (what "Always here" saves). Raises `RuleError` when there is none."""
         key = resolve_key(call.name, tool.grant_arg)
-        value = call.arguments.get(key) if key is not None else None
+        value = tool.key_args(call.arguments).get(key) if key is not None else None
         if key is not None and not isinstance(value, str):
             raise RuleError("the call has no text value to build a rule from")
         return exact_rule_text(call.name, value)
@@ -1680,8 +1709,8 @@ class Agent:
         if tool.needs_approval and (
             guarded
             or not (
-                (mode is not Mode.PLAN and self.rules.allow(call.name, call.arguments, tool.grant_arg))
-                or self.grants.covers(call.name, call.arguments, mode, tool.grant_arg)
+                (mode is not Mode.PLAN and self.rules.allow(call.name, tool.key_args(call.arguments), tool.grant_arg))
+                or self.grants.covers(call.name, tool.key_args(call.arguments), mode, tool.grant_arg)
                 or self._accepts_edit(tool, prepared, mode)
                 or self._confined(tool, prepared, mode)
                 or (mode is not Mode.PLAN and self.preapproved is not None and self.preapproved(call))
@@ -1705,7 +1734,7 @@ class Agent:
             asked = True
             self._phase(emit, "running", call.name)
             if decision.choice in (Choice.ALWAYS, Choice.PROJECT) and allow_always:
-                self.grants.add(call.name, call.arguments, tool.grant_arg)  # for this run, even if saving fails
+                self.grants.add(call.name, tool.key_args(call.arguments), tool.grant_arg)  # for this run, even if saving fails
                 if not any(tool is t for t in self.tools):
                     self._granted_extra[call.name] = tool
                 if decision.choice is Choice.PROJECT:
@@ -1757,5 +1786,5 @@ class Agent:
             self.watch.accept([approved])
             return
         key = resolve_key(call.name, tool.grant_arg)
-        value = call.arguments.get(key) if key else None
+        value = tool.key_args(call.arguments).get(key) if key else None
         self.watch.check(Cause.tool(call.name, value if isinstance(value, str) else None))

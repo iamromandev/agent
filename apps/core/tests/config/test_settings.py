@@ -96,6 +96,18 @@ def test_env_example_lists_the_instructions_share() -> None:
     assert "AGENT_INSTRUCTIONS_SHARE=0.25" in example.splitlines()
 
 
+def test_memory_share_defaults_reads_env_and_rejects_out_of_range(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    assert Settings(_env_file=None).memory_share == 0.05
+    monkeypatch.setenv("AGENT_MEMORY_SHARE", "0")  # 0 turns memory off
+    assert Settings(_env_file=None).memory_share == 0
+    monkeypatch.setenv("AGENT_MEMORY_SHARE", "0.6")
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+    assert "AGENT_MEMORY_SHARE=0.05" in (Path(__file__).parents[2] / ".env.example").read_text().splitlines()
+
+
 def test_fetch_defaults_and_env(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings(_env_file=None)
     assert settings.fetch_timeout == 15.0

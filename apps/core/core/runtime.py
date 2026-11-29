@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from core.engine.mcp.contract import McpConnector
     from core.engine.mcp.hub import McpHub
     from core.engine.mcp.setup import McpSetup
+    from core.engine.memory.store import MemoryStore
     from core.engine.permissions.setup import PermissionSetup
     from core.engine.provider.base import SwitchableProvider
     from core.engine.provider.models import ModelCatalog, ModelInfo
@@ -151,6 +152,7 @@ class Runtime:
     images: ImagePuller | None = None  # the app only: `/images` and the tools' refusal while a warm-up runs
     format: FormatHub | None = None  # formatters after write/edit; None unless the settings turn them on
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
+    memory: MemoryStore | None = None  # persistent memory: the app's main agent only, when the share is above 0 and the store is usable
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
@@ -278,6 +280,7 @@ def build_runtime(
     from core.engine.mcp.setup import prepare
     from core.engine.mcp.trust import TrustStore, trust_store_path
     from core.engine.media import find_ffmpeg, find_speech
+    from core.engine.memory.store import MemoryStore
     from core.engine.permissions import setup as permission_setup
     from core.engine.permissions.config import global_settings_path, project_settings_path
     from core.engine.provider.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
@@ -293,8 +296,8 @@ def build_runtime(
     root = workspace.resolve()
     # The config watch's baseline comes first, before any loader reads a config file: a change between this and the
     # end of the build is reported by the first check. Its reaction object is bound once the rules and the hub exist.
-    config_watch = ConfigWatch(WatchedSet.for_run(root, os.environ, Path.home()))
     settings = get_settings()
+    config_watch = ConfigWatch(WatchedSet.for_run(root, os.environ, Path.home(), memory=images and settings.memory_share > 0))
     client = OllamaClient(settings.ollama_url)
     sessions = sessions_root(settings.sessions_dir)
     store = SessionStore(sessions, root)
@@ -435,6 +438,15 @@ def build_runtime(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
         tasks_store = _tasks_store(root, guard, images)
+        memory_store: MemoryStore | None = None
+        memory_warnings: tuple[str, ...] = ()
+        if images and settings.memory_share > 0:
+            memory_store = MemoryStore(root)
+            if memory_store.problem is not None:
+                memory_warnings = (f"memory is off: {memory_store.problem}",)
+                memory_store = None
+            else:
+                memory_warnings = memory_store.load().warnings
         run_catalog = catalog if catalog is not None else OllamaCatalog(client)
         vision = VisionCheck(run_catalog)  # the uncached catalog: the check keeps its own answers
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)
@@ -460,7 +472,7 @@ def build_runtime(
             untrusted=(frozenset() if trust_project_mcp else setup.untrusted)
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub, memory=memory_store)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         puller: ImagePuller | None = None
@@ -509,6 +521,8 @@ def build_runtime(
                 format=format_hub,
                 tasks=tasks_store,
                 tasks_max_parallel=settings.tasks_max_parallel,
+                memory=memory_store,
+                memory_share=settings.memory_share,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs
@@ -584,11 +598,12 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *format_setup.warnings, *shadow_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *format_setup.warnings, *shadow_warnings, *memory_warnings),
             close=close,
             paste=paste,
             images=puller,
             tasks=tasks_store,
+            memory=memory_store,
         )
     except BaseException:
         _abort(web, search)  # setup failed before anyone could close them (no loop is running here)

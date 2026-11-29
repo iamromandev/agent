@@ -22,6 +22,7 @@ from typing import Protocol
 from core.engine.configwatch import Change, ConfigWatch, TrustRevoked
 from core.engine.fileio import parse_json, read_regular
 from core.engine.mcp.trust import TrustStore, trust_store_path
+from core.engine.memory.store import MemoryStore
 from core.engine.permissions.setup import Rules
 from core.engine.text import escape
 
@@ -210,8 +211,10 @@ class ConfigGuard:
         home: Path | None = None,
         lsp: LspControl | None = None,
         format: LspControl | None = None,
+        memory: MemoryStore | None = None,
     ) -> None:
         self._workspace = workspace
+        self.memory = memory  # persistent memory: a changed entry is held out of the prompt (no trust, no marker)
         self.lsp = lsp
         self.format = format  # the formatter hub: the same two calls as the LSP hub
         self._rules = rules
@@ -343,11 +346,46 @@ class ConfigGuard:
             return
         later, self._depth.later = self._depth.later, []
         for seen, said in ((change, text), *later):
+            if not said:  # a change nothing here reacts to (memory without a store)
+                continue
             self.changes.append(seen)
             self._tell(said)
 
+    def _hold_memory(self, change: Change) -> str:
+        """Hold the entries a command changed out of the prompt for the rest of the run; the names for the warning."""
+        store = self.memory
+        names: list[str] = []
+        if store is None or self._watch is None:
+            return ""
+        for path in change.paths:
+            if self._watch.watched.area_of(path) != "memory":
+                continue
+            for scope in ("project", "global"):
+                folder = store.folder(scope)
+                if path.parent == folder and path.suffix == ".md" and not path.name.startswith("."):
+                    store.hold(scope, path.stem)
+                    names.append(f"{scope} {path.stem}")
+                elif path == folder:  # the folder itself came or went: everything in it is suspect
+                    with contextlib.suppress(Exception):
+                        for entry in store.load().entries:
+                            if entry.scope == scope:
+                                store.hold(scope, entry.name)
+                    names.append(f"{scope} folder")
+                elif path.parent == folder:
+                    names.append(f"{scope} {path.name}")
+        return ", ".join(dict.fromkeys(escape(n) for n in names)) or "memory folder"
+
     def _react(self, change: Change, *, nested: bool) -> str:
         areas = change.areas
+        memory = "memory" in areas and self.memory is not None
+        if "memory" in areas and self.memory is None:
+            areas = areas - {"memory"}
+            if not areas:
+                return ""
+        if memory:
+            held = self._hold_memory(change)
+            if areas == {"memory"}:
+                return f"memory changed by {change.cause.text}: {held}; changed memories are left out until the next launch"
         project = bool(areas & {"project", "trust"})
         changed_global = "global" in areas
         problems: list[str] = []
@@ -400,6 +438,8 @@ class ConfigGuard:
                 )
             else:
                 reactions.append("the global marker file was changed by a command")
+        if memory:
+            reactions.append("changed memories are left out until the next launch")
         if oauth:
             reactions.append("the MCP logins were changed by a command; the servers that use OAuth are stopped")
         reaction = "; ".join(reactions)

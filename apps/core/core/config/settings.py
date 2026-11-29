@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     instructions_share: Annotated[
         float, Field(default=0.25, gt=0, le=0.5, description="Fraction of num_ctx that AGENTS.md files may use")
     ]
+    memory_share: Annotated[
+        float,
+        Field(default=0.05, ge=0, le=0.5, description="Fraction of num_ctx that the memory index may use; 0 turns memory off"),
+    ]
     fetch_timeout: Annotated[
         float, Field(default=15.0, gt=0, description="Seconds before a web_fetch request gives up")
     ]
