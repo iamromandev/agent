@@ -67,7 +67,7 @@ curl http://localhost:8000/health/check
 
 ## CLI
 
-`agent` is a terminal coding agent (Textual TUI) that runs on a local Ollama model. It also has a headless mode (`-p`) for scripts and `agent health check` for the API. Every command below runs from the repo root unless a step says `cd`.
+`agent` is a terminal coding agent (Textual TUI) that runs on a local Ollama model. It also has `agent health check` for the API. Every command below runs from the repo root unless a step says `cd`.
 
 ### 1. Prerequisites
 
@@ -129,11 +129,7 @@ cp apps/cli/.env.example apps/cli/.env
 make cli-run ARGS="--version"
 ```
 
-```bash
-make cli-run ARGS='-p "say hello" < /dev/null'
-```
-
-The second command makes one real model call and prints the reply. The first call can take a minute or more while Ollama loads the model. It exits 1 if Ollama is not reachable or the model is not installed. To check the API too:
+To check the API too:
 
 ```bash
 make api-up
@@ -269,38 +265,7 @@ docker run -d -p 8888:8080 -v "$PWD/searxng:/etc/searxng" searxng/searxng
 
 Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]`, otherwise SearXNG answers 403), restart the container, then set `AGENT_SEARCH_URL=http://localhost:8888`.
 
-### 10. Headless mode
-
-One turn without the UI. The final reply goes to stdout; tool lines and warnings go to stderr.
-
-```bash
-agent -p "summarise the README"
-```
-
-```bash
-git diff | agent -p "review this diff"
-```
-
-```bash
-agent -p "run the tests and fix failures" --allow 'bash(make test)' --allow edit
-```
-
-```bash
-agent -p "list the TODOs" --output json < /dev/null
-```
-
-| Option (with `-p`) | What it does |
-| --- | --- |
-| `--allow '<rule>'` | Allow a call for this run (repeatable). Anything else that needs approval is refused |
-| `--output text\|json\|stream-json` | Plain reply, one JSON result, or one JSON line per event |
-| `--quiet` | Only warnings and errors on stderr |
-| `--continue`, `--resume <id>`, `--model <name>` | As in the app |
-| `--trust-project` | Trust the project's settings and `mcp.json` for this run (runs its hooks and servers) |
-
-- `-p` with no prompt reads the prompt from stdin. A piped stdin is added below the prompt, so use `< /dev/null` when there is none.
-- Exit codes: `0` done, `1` model or hook error or step limit, `2` usage error, `130`/`143` interrupted.
-
-### 11. Develop and test
+### 10. Develop and test
 
 | Command | What it does |
 | --- | --- |
@@ -310,7 +275,7 @@ agent -p "list the TODOs" --output json < /dev/null
 | `uv run --directory apps/cli pytest tests/path/test_file.py::test_name -q` | One test |
 | `make cli-eval` | Real-model smoke test (needs Ollama) |
 
-`make cli-eval` runs four fixed tasks (`find`, `rename`, `rules`, `command`) headlessly, each in a throwaway copy of `apps/cli/evals/fixtures/sample`. It prints pass counts and median steps, tokens and time, and writes `apps/cli/.eval/<UTC timestamp>.json`. Settings: `EVAL_RUNS` (default 3), `EVAL_TASKS=find,rename`, `EVAL_TIMEOUT` (seconds, default 300), `EVAL_KEEP=1` (keep the temp folders). Without Ollama it prints a skip line and exits 0. `bash` runs with your real environment, so the tasks allow only fixed commands. It is not part of `make test` or CI.
+`make cli-eval` runs four fixed tasks (`find`, `rename`, `rules`, `command`) without the UI, each in a throwaway copy of `apps/cli/evals/fixtures/sample`. It prints pass counts and median steps, tokens and time, and writes `apps/cli/.eval/<UTC timestamp>.json`. Settings: `EVAL_RUNS` (default 3), `EVAL_TASKS=find,rename`, `EVAL_TIMEOUT` (seconds, default 300), `EVAL_KEEP=1` (keep the temp folders). Without Ollama it prints a skip line and exits 0. `bash` runs with your real environment, so the tasks allow only fixed commands. It is not part of `make test` or CI.
 
 ## UI
 

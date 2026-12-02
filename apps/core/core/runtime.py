@@ -1,6 +1,6 @@
-"""The wiring of a run: settings, clients, rules, guardrails, hooks, tools and MCP, shared by the app and headless mode.
+"""The wiring of a run: settings, clients, rules, guardrails, hooks, tools and MCP, shared by the app and the daemon.
 
-UI-free (no Textual): `src.tui.run` builds the app from a `Runtime`, `src.headless` drives the agent with it."""
+UI-free (no Textual): `src.tui.run` builds the app from a `Runtime`."""
 
 from __future__ import annotations
 
@@ -141,7 +141,7 @@ class Runtime:
     agents: Agents
     workflows: Workflows
     catalog: ModelCatalog
-    vision: VisionCheck  # shared by the app, headless mode and the agents: one answer per model
+    vision: VisionCheck  # shared by the app, the daemon and the agents: one answer per model
     config_watch: ConfigWatch  # the agent's own config and trust files, checked around every command
     config_guard: ConfigGuard  # what happens on a change; its `listeners` hear the warning text
     global_held: bool  # the global marker was set at launch: global allow rules, hooks and servers wait for trust
@@ -241,7 +241,6 @@ def build_runtime(
     terminals: bool = True,
     provider: SwitchableProvider | None = None,
     connector: McpConnector | None = None,
-    trust_project_mcp: bool = False,
     checkpoints: bool = False,
     catalog: ModelCatalog | None = None,
     images: bool = False,
@@ -251,8 +250,7 @@ def build_runtime(
     `model` (`--model`) is the model for this launch only: it beats `AGENT_MODEL` and the project's `model` key.
     `builtins` are the slash commands a custom command may not shadow. With `terminals=False` there is no
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
-    (for tests), and so does `connector` for the MCP servers. `trust_project_mcp` treats the project's MCP file as
-    trusted for this run (nothing is remembered). `images=True` (the app) offers `generate_image` to the main agent when
+    (for tests), and so does `connector` for the MCP servers. `images=True` (the app) offers `generate_image` to the main agent when
     mflux is found. `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`."""
     from core.client import OllamaClient, SearxClient, WebClient
     from core.client.clipboard import PasteFolder
@@ -312,7 +310,7 @@ def build_runtime(
         permission_store = TrustStore(trust_store_path(name="permission-trust.json"))
         # An earlier run saw a command change the global config (the marker): until the user trusts it, its allow
         # rules, hooks and MCP servers are off, its keepEnv is ignored and its commands, skills, agents and workflows
-        # are not loaded (the app asks; headless mode only warns). Read before any loader. Deny rules always apply.
+        # are not loaded (the app asks). Read before any loader. Deny rules always apply.
         marker = GlobalMarker(marker_path())
         global_held = marker.active
 
@@ -473,7 +471,7 @@ def build_runtime(
             setup.warnings,
             start_timeout=settings.mcp_start_timeout,
             oauth=oauth_store,
-            untrusted=(frozenset() if trust_project_mcp else setup.untrusted)
+            untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
         config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub, memory=memory_store)

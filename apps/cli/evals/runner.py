@@ -1,4 +1,4 @@
-"""Run the eval tasks headlessly: isolation, one run, all runs, and the command-line entry."""
+"""Run the eval tasks without the UI: isolation, one run, all runs, and the command-line entry."""
 
 from __future__ import annotations
 

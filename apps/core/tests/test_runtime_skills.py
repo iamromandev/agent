@@ -1,4 +1,4 @@
-"""The runtime ships the built-in skills to the app and to headless mode."""
+"""The runtime ships the built-in skills to the app and the daemon."""
 
 from __future__ import annotations
 

@@ -25,7 +25,7 @@ def _runtime(tmp_path: Path, *, images: bool) -> Runtime:
     return build_runtime(ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), images=images)
 
 
-def test_the_app_gets_a_repo_map_and_headless_does_not(tmp_path: Path) -> None:
+def test_the_app_gets_a_repo_map_and_a_runtime_without_images_does_not(tmp_path: Path) -> None:
     rt = _runtime(tmp_path, images=True)
     assert rt.repomap is not None and rt.agent_factory(RecordingApprover()).repomap is rt.repomap
     assert _runtime(tmp_path, images=False).repomap is None

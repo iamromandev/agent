@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from core.engine.configwatch import TrustRevoked
 from core.engine.format.config import project_needs_trust as format_needs_trust
@@ -38,7 +38,7 @@ def _no_watch(paths: Sequence[Path]) -> AbstractContextManager[None]:
 @dataclass(frozen=True)
 class Verdict:
     rule: Rule
-    source: Source | Literal["run"]  # "run": a rule given for this run only (`--allow`)
+    source: Source
 
 
 class Rules:
@@ -72,7 +72,6 @@ class Rules:
         self._global = global_file
         self._project = project_file
         self._trusted = project_trusted
-        self._run_trusted = False  # trusted by `trust_for_run` only: the trust store is never written
         self._save = save
         self._save_key = save_key
         self._trust = trust
@@ -81,7 +80,6 @@ class Rules:
         self._project_format = project_format
         self._trust_without_file = trust_without_file  # trust is also recorded when there is no project file
         self._added: list[Rule] = []  # saved with "Always here" in this run: active at once
-        self._run: list[Rule] = []  # given for this run only (`--allow`): never saved
         self._deny: tuple[tuple[Rule, Source], ...] = (*((r, "global") for r in global_file.deny), *((r, "project") for r in project_file.deny))
         self._global_allow: tuple[Rule, ...] = global_file.allow
         self._global_active = True
@@ -115,12 +113,11 @@ class Rules:
 
     def revoke_project(self) -> None:
         """The agent's config was changed by a child process: the project file is untrusted for the rest of the run.
-        Its allow rules, the rules added with "Always here" in this run and a trust given for this run only all stop;
+        Its allow rules and the rules added with "Always here" in this run all stop;
         nothing can trust the project again or save to its file until the next launch. Deny rules still apply."""
         with self._lock:
             self._revoked = True
             self._trusted = False
-            self._run_trusted = False
             self._added.clear()
 
     @property
@@ -207,23 +204,7 @@ class Rules:
         for rule in project:
             if rule.matches(tool, args, key):
                 return Verdict(rule, "project")
-        for rule in self._run:
-            if rule.matches(tool, args, key):
-                return Verdict(rule, "run")
         return None
-
-    def add_run_allow(self, rules: Iterable[Rule]) -> None:
-        """Allow these rules for this run only: checked after the settings files' rules, never saved or remembered,
-        and deny rules still win."""
-        self._run.extend(rules)
-
-    def trust_for_run(self) -> None:
-        """Treat the project file as trusted for this run only: nothing is written to the trust store."""
-        with self._lock:
-            if self._revoked:
-                return  # a revoke during the run wins over a trust given at launch or late
-            self._trusted = True
-            self._run_trusted = True
 
     def trust_project(self) -> None:
         """The user trusted the project file: its allow rules are active now. Raises `OSError` if the choice cannot
@@ -282,7 +263,7 @@ class Rules:
 
     def _vouch(self, new: bytes | None, pending: bool) -> None:
         """Trust the bytes just written when they may be: see `save_project`. Never after a revoke."""
-        if new is not None and not pending and self._trust is not None and not self._run_trusted:
+        if new is not None and not pending and self._trust is not None:
             try:
                 with self._own_write(self._paths(self.store_path)):
                     if self._revoked:
@@ -310,7 +291,6 @@ class Rules:
             lines.extend(f"error ({source}): {escape(error)}" for error in file.list_errors)
             if file.error is not None:
                 lines.append(f"error ({source}): {escape(file.error)}")
-        lines.extend(f"allow {escape(r.text)} (run)" for r in self._run)
         if not lines:
             return []
         if self._project.error is not None:
@@ -353,21 +333,6 @@ def _rule_warnings(path: Path, file: RuleFile, *, project: bool, keys: Mapping[s
         if rule.tool == "web_fetch" and rule.prefix and rule.value is not None and _URL_HOST.match(rule.value):
             warnings.append(f"{path}: {rule.text}: a web_fetch prefix should end the host with a / (it also matches longer host names)")
     return warnings
-
-
-def run_rule_warnings(rules: Iterable[Rule], keys: Mapping[str, str | None], offered: Iterable[str] = ()) -> list[str]:
-    """Warnings for rules given for one run (`--allow`): a tool that is not offered (`keys` has the built-in tools,
-    `offered` more names, e.g. MCP tools) or a valued rule on a tool without a key argument. Never applies, so say so."""
-    names = {*keys, *offered}
-    warnings: list[str] = []
-    for rule in rules:
-        if rule.server_wildcard or rule.tool.startswith("mcp__"):
-            continue  # the servers start later: their tool names are not known yet
-        if rule.tool not in names:
-            warnings.append(f"--allow {rule.text}: no tool named {rule.tool}; this rule never applies")
-        elif rule.value is not None and _keyless(rule.tool, keys):
-            warnings.append(f"--allow {rule.text}: {rule.tool} has no argument to match; this rule never applies")
-    return [escape(w) for w in warnings]
 
 
 def _keyless(tool: str, keys: Mapping[str, str | None] | None) -> bool:

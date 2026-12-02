@@ -81,19 +81,6 @@ class HeldGlobal:
         return lines
 
 
-def held_warning(held: HeldGlobal) -> str:
-    """Headless mode's one warning when the marker is set at launch (it never asks): everything that is held."""
-    parts = ["global allow rules, hooks, MCP servers and language servers are off"]
-    if held.keep_env:
-        parts.append(f"global keepEnv is ignored ({_count(len(held.keep_env), 'name')})")
-    if kinds := held.kinds():
-        parts.append("not loaded: " + ", ".join(_count(len(names), "global " + kind) for kind, names in kinds))
-    return (
-        "global config was changed by a command in an earlier run; until you trust it in the app, "
-        + "; ".join(parts)
-    )
-
-
 def marker_path(env: Mapping[str, str] = os.environ) -> Path:
     """The marker file: next to the trust stores (`$XDG_DATA_HOME/agent`, else `~/.local/share/agent`)."""
     return trust_store_path(env, MARKER)

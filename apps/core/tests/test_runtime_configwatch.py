@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from core.engine.approval import Choice, Decision
 from core.engine.configwatch import Cause
+from core.engine.mcp.trust import TrustStore, trust_store_path
 from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from core.runtime import build_runtime
 from core.testing.fakes import FakeCatalog, Gate, RecordingApprover, ScriptedProvider
@@ -42,8 +43,8 @@ def test_a_command_that_rewrites_the_project_settings_revokes_trust_through_the_
     (ws / ".agent" / "settings.json").write_text(json.dumps({"permissions": {"allow": ["bash(echo ok*)"]}}))
     call: list[ProviderEvent | Gate] = [ToolCallEvent(ToolCall("b1", "bash", {"command": "echo '{}' > .agent/settings.json"})), Done(1, 1)]
     provider = ScriptedProvider([call, [TextDelta("done"), Done(1, 1)]])
-    rt = build_runtime(ws, set(), terminals=False, provider=provider, catalog=FakeCatalog(), trust_project_mcp=True)
-    rt.permissions.rules.trust_for_run()
+    rt = build_runtime(ws, set(), terminals=False, provider=provider, catalog=FakeCatalog())
+    rt.permissions.rules.trust_project()
     agent = rt.agent_factory(RecordingApprover([Decision(Choice.ONCE)]))
     seen: list[str] = []
     rt.config_guard.listeners.append(seen.append)
@@ -148,17 +149,19 @@ def test_a_marker_at_launch_holds_the_global_rules_hooks_and_servers(tmp_path: P
     _global_config(["bash(ls)"], {"g": {"command": "srv"}}, {"Stop": [{"command": "true"}]})
     _set_marker()
     ws = _workspace(tmp_path)
+    project_mcp = json.dumps({"servers": {"p": {"command": "psrv"}}}).encode()
+    (ws / ".agent" / "mcp.json").write_bytes(project_mcp)
+    if trust_project:
+        TrustStore(trust_store_path()).trust(ws, project_mcp)
 
-    rt = build_runtime(
-        ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog(), trust_project_mcp=trust_project
-    )
+    rt = build_runtime(ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog())
     asyncio.run(rt.close())
 
     assert rt.global_held is True
     assert rt.permissions.rules.global_active is False
     assert rt.permissions.rules.allow("bash", {"command": "ls"}, None) is None
     assert rt.hooks.has("Stop") is False
-    assert [s.name for s in rt.mcp.untrusted("global")] == ["g"]  # --trust-project trusts only the project's
+    assert [s.name for s in rt.mcp.untrusted("global")] == ["g"]  # trusting the project file does not trust the global servers
 
 
 def _global_extras(monkeypatch: pytest.MonkeyPatch) -> None:

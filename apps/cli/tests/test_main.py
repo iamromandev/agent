@@ -93,72 +93,16 @@ def test_model_before_a_subcommand_runs_the_subcommand_not_the_agent(opened: Ope
     assert opened.models == []
 
 
-class Headless(list):
-    """What `run_headless` was called with, as `(workspace, options)`; the TUI must not have been opened."""
-
-
-@pytest.fixture
-def headless(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, opened: list[tuple[Path, StartChoice]]) -> Headless:
-    import src.headless.run as headless_run
-    from src.headless import HeadlessOptions
-
-    calls = Headless()
-
-    def fake(workspace: Path, opts: HeadlessOptions, **_: object) -> int:
-        calls.append((workspace, opts))
-        return 0
-
-    monkeypatch.setattr(headless_run, "run_headless", fake)
-    return calls
-
-
-def _opts(headless: Headless):
-    (_, opts) = headless[-1]
-    return opts
-
-
-def test_the_prompt_may_come_after_the_other_flags(headless: Headless) -> None:
-    runner.invoke(app, ["-p", "--continue", "now add a test"])
-
-    opts = _opts(headless)
-    assert (opts.prompt, opts.start) == ("now add a test", StartChoice("continue"))
-
-
-def test_p_with_a_bare_resume_is_a_usage_error(headless: Headless) -> None:
-    result = runner.invoke(app, ["-p", "go", "--resume"])
+@pytest.mark.parametrize(
+    "args",
+    [["-p", "hi"], ["--print", "x"], ["--allow", "bash"], ["--quiet"], ["--trust-project"], ["--output", "json"]],
+)
+def test_the_removed_headless_options_are_unknown_options(opened: Opened, args: list[str]) -> None:
+    result = runner.invoke(app, args)
 
     assert result.exit_code == 2
-    assert headless == []
-
-
-def test_extra_words_after_the_prompt_are_a_usage_error_naming_the_problem(headless: Headless) -> None:
-    result = runner.invoke(app, ["-p", "summarise", "the", "code"])
-
-    assert result.exit_code == 2
-    assert "the" in result.output and "quote" in result.output
-    assert headless == []
-
-
-def test_a_prompt_after_double_dash_is_a_usage_error_naming_the_problem(headless: Headless) -> None:
-    result = runner.invoke(app, ["-p", "--", "x"])
-
-    assert result.exit_code == 2
-    assert "--" in result.output and "-p" in result.output and "prompt" in result.output
-    assert headless == []
-
-
-def test_an_unknown_output_value_is_a_usage_error(headless: Headless) -> None:
-    result = runner.invoke(app, ["-p", "go", "--output", "xml"])
-
-    assert result.exit_code == 2
-    assert headless == []
-
-
-def test_output_json_without_p_is_a_usage_error(headless: Headless, opened: list) -> None:
-    result = runner.invoke(app, ["--output", "json"])
-
-    assert result.exit_code == 2
-    assert opened == [] and headless == []
+    assert "No such option" in result.output
+    assert opened == []
 
 
 class DaemonCalls(list):
@@ -227,24 +171,12 @@ def test_stop_reports_an_unusable_run_folder_in_one_line_and_exits_1(
     assert result.output.strip() == "agent stop: /x/agent/run is not owned by the current user"
 
 
-@pytest.mark.parametrize("command", ["stop", "serve"])
-def test_p_before_a_daemon_command_is_a_usage_error(daemon_calls: DaemonCalls, headless: Headless, command: str) -> None:
-    result = runner.invoke(app, ["-p", "x", command])
-    assert result.exit_code == 2
-    assert daemon_calls == [] and headless == []
-
-
 def test_shared_opens_the_agent_on_the_daemon_with_the_start_choice(opened: Opened, tmp_path: Path) -> None:
     result = runner.invoke(app, ["--shared", "--continue", "--model", "m"])
     assert result.exit_code == 0
     assert opened == [(tmp_path, StartChoice("continue"))] and opened.shared == [True] and opened.models == ["m"]
     runner.invoke(app, [])
     assert opened.shared[-1] is False  # plain `agent` never touches the daemon
-
-
-def test_shared_with_p_is_a_usage_error(opened: Opened, headless: Headless) -> None:
-    result = runner.invoke(app, ["--shared", "-p", "x"])
-    assert result.exit_code == 2 and opened == [] and headless == []
 
 
 def test_run_shared_opens_the_app_on_the_daemon_and_says_why_when_it_cannot(
