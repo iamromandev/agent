@@ -167,7 +167,7 @@ def spread[T](items: Sequence[T], limit: int) -> list[T]:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    """A quick run (`AGENT_TEST_LIMIT=500`, `make test-quick`) keeps a fixed, even spread of the collected tests."""
+    """A quick run (`AGENT_TEST_LIMIT=200`, `make test-quick`) keeps a fixed, even spread of the collected tests."""
     limit = limit_from(os.environ)
     if limit is None or len(items) <= limit:
         return
