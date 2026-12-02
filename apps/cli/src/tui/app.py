@@ -64,7 +64,6 @@ from core.engine.provider.models import (
     ModelInfo,
     installed_name,
 )
-from core.engine.repomap.map import RepoMap
 from core.engine.session import (
     SessionError,
     SessionInfo,
@@ -122,7 +121,6 @@ from src.tui.screens.global_trust import GlobalTrustScreen
 from src.tui.screens.mcp_trust import McpTrustScreen
 from src.tui.screens.models import ModelPicker
 from src.tui.screens.permission_trust import PermissionTrustScreen
-from src.tui.screens.repomap import RepoMapScreen
 from src.tui.screens.sessions import SessionPicker
 from src.tui.screens.usage import UsageScreen
 from src.tui.widgets.attachment_panel import AttachmentPanel
@@ -136,7 +134,7 @@ from src.tui.widgets.terminal import TerminalPane, TerminalView
 from src.tui.widgets.todo_panel import TodoPanel
 from src.tui.widgets.transcript import Transcript
 
-DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, RepoMapScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
+DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
 KEY_GUARD = 0.5  # seconds an approval dialog that opens over a terminal ignores keys: they were meant for it
 
 
@@ -146,7 +144,7 @@ HELP = (
     "ctrl+\\ back to chat · ctrl+pageup / ctrl+pagedown switch terminal tab (these four work inside a terminal too) · "
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
     "/sessions switch session · /mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /format formatters · /skills loaded skills · /memory saved memories · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /repomap the repo map the model gets · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /format formatters · /skills loaded skills · /memory saved memories · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
@@ -215,7 +213,6 @@ class AgentApp(App[None]):
         paste: PasteFolder | None = None,
         images: ImagePuller | None = None,
         tasks: WorktreeStore | None = None,
-        repomap: RepoMap | None = None,
         workflows: Workflows | None = None,
         run_index: RunIndex | None = None,
         timings: TimingStore | None = None,
@@ -241,7 +238,6 @@ class AgentApp(App[None]):
         self.workflows = workflows if workflows is not None else Workflows()
         self._run_index = run_index
         self._timings = timings  # None: the machine's own file, made on the first workflow command
-        self.repomap = repomap  # the repo map: built after the `@` index, shown by `/repomap` (None: off in this run)
         self.tasks = tasks  # `/tasks`: the kept copies of the `tasks` tool (None: no such tool in this run)
         self.images = images  # `/images`: the models' state and the background warm-up (None: no image tools in this run)
         self._on_close = on_close
@@ -1015,8 +1011,6 @@ class AgentApp(App[None]):
         else:
             with contextlib.suppress(Exception):  # a failing check must not keep the cleanup below from running
                 self.agent.watch.check(Cause.background())  # first: the shell tab and background processes still run
-            if self.repomap is not None:
-                self.repomap.cancel()
             self.file_index.cancel()  # the build thread stops at its next check instead of walking on
             with contextlib.suppress(Exception):  # the host's job and asks go with the app, as its workers do
                 await self.port.close()
@@ -1452,7 +1446,7 @@ class AgentApp(App[None]):
                 await self._diff_command(rest)
             case "/usage":
                 await self._usage_command(rest)
-            case "/images" | "/workflow" | "/tasks" | "/memory" | "/repomap" if self.shared:
+            case "/images" | "/workflow" | "/tasks" | "/memory" if self.shared:
                 await self._refuse_shared()
             case "/images":
                 await self._images_command(rest)
@@ -1462,8 +1456,6 @@ class AgentApp(App[None]):
                 await self._tasks_command(rest)
             case "/memory":
                 await self._memory_command(rest)
-            case "/repomap":
-                await self._repomap_command(rest)
             case "/model":
                 if not rest.strip():
                     if (reason := self.port.refusal("/model")) is not None:
@@ -1525,25 +1517,12 @@ class AgentApp(App[None]):
                 await asyncio.to_thread(self.file_index.build)
                 if self._shutting_down:
                     return
-                await self._build_repomap()
-                if self._shutting_down:
-                    return
                 with contextlib.suppress(NoMatches, ScreenStackError):  # the app may be closing
                     self._update_suggestions(self.query_one(ChatInput))
                 if not self._reindex_pending:
                     return
         finally:
             self._indexing = False
-
-    async def _build_repomap(self) -> None:
-        """Chained after the file index: a failure is one warning and the previous map stays."""
-        if self.repomap is None:
-            return
-        try:
-            await asyncio.to_thread(self.repomap.build, self.file_index.files())
-        except Exception as exc:
-            with contextlib.suppress(NoMatches, ScreenStackError):
-                await self.query_one(Transcript).add_notice("warn", f"repo map build failed: {escape(str(exc))[:200]}")
 
     def _update_suggestions(self, box: ChatInput) -> None:
         """Command names for a bare `/prefix`, otherwise paths for the `@token` at the cursor; never both."""
@@ -2026,19 +2005,6 @@ class AgentApp(App[None]):
             estimated=status.estimated,
         )
         await self.push_screen(UsageScreen(data))
-
-    async def _repomap_command(self, rest: str) -> None:
-        """The map as the next request would carry it; nothing goes to the transcript or the session but a notice."""
-        transcript = self.query_one(Transcript)
-        if rest.strip():
-            await transcript.add_notice("warn", "/repomap takes no arguments")
-            return
-        agent = self.agent
-        status, text = info.repomap_summary(agent.repomap, agent.repomap_signals, agent.repomap_budget)
-        if text is None:
-            await transcript.add_notice("info", status)
-            return
-        await self.push_screen(RepoMapScreen(status, text))
 
     async def _images_command(self, rest: str) -> None:
         """Status, pull and cancel. Allowed at any time: a pull is its own background job and touches no history."""
