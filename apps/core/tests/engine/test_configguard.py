@@ -715,7 +715,7 @@ async def test_ac10_a_project_change_stops_the_project_lsp_servers_and_nothing_r
     await assert_all_gone(proj_pid)  # right after the reaction, not at close()
     os.kill(glob_pid, 0)  # the global server is still alive
 
-    assert ("proj", "project", "off", "config changed") in hub.listing()
+    assert ("proj", "project", "off", "config changed") in [row[:4] for row in hub.listing()]
     assert next(row for row in hub.listing() if row[0] == "glob")[2] == "running"
     assert env.warnings[0].endswith("project trust revoked — the next launch will ask; LSP servers stopped")
     await hub.block(env.workspace / "a.py", "z\n", lambda e: None, 10_000)
@@ -738,7 +738,7 @@ async def test_ac10_a_global_settings_change_stops_the_global_lsp_servers_only(
     await assert_all_gone(glob_pid)  # right after the reaction, not at close()
     os.kill(proj_pid, 0)  # the project server is still alive
 
-    states = {row[0]: row[2:] for row in hub.listing()}
+    states = {row[0]: row[2:4] for row in hub.listing()}
     assert states["glob"] == ("off", "config changed") and states["proj"][0] == "running"
     assert env.warnings[0].endswith("; LSP servers stopped")
     await hub.close()

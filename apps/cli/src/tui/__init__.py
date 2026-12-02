@@ -40,9 +40,12 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             permissions=rt.permissions.rules,
             hooks=rt.hooks,
         )
+        index = FileIndex(rt.root, rt.guard)
+        if rt.lsp is not None:  # `lsp symbols` starts an idle server only when the workspace has a file for it
+            rt.lsp.files = lambda: index.files() if index.ready else None
         # Closed by the app on unmount, inside the loop that owns the connections and the terminals' readers.
         app = AgentApp(
-            LocalPort(host, FileIndex(rt.root, rt.guard)),
+            LocalPort(host, index),
             start=start,
             on_close=rt.close,
             terminals=rt.terminals,

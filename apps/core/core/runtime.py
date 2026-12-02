@@ -522,6 +522,7 @@ def build_runtime(
                 vision=vision,
                 watch=config_watch,
                 lsp=lsp,
+                lsp_nav=images,
                 format=format_hub,
                 tasks=tasks_store,
                 tasks_max_parallel=settings.tasks_max_parallel,
