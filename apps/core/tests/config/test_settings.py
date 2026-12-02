@@ -209,13 +209,6 @@ def test_tasks_max_parallel_defaults_to_four_and_is_bounded(monkeypatch: pytest.
             Settings(_env_file=None)
 
 
-def test_repomap_share_defaults_reads_env_and_rejects_out_of_range(monkeypatch: pytest.MonkeyPatch) -> None:
-    from pathlib import Path
-
-    assert Settings(_env_file=None).repomap_share == 0.05
-    monkeypatch.setenv("AGENT_REPOMAP_SHARE", "0")
-    assert Settings(_env_file=None).repomap_share == 0
-    monkeypatch.setenv("AGENT_REPOMAP_SHARE", "0.6")
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None)
-    assert "AGENT_REPOMAP_SHARE=0.05" in (Path(__file__).parents[2] / ".env.example").read_text().splitlines()
+def test_old_repomap_share_env_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_REPOMAP_SHARE", "0.1")
+    assert not hasattr(Settings(_env_file=None), "repomap_share")

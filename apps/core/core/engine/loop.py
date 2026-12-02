@@ -76,7 +76,6 @@ from core.engine.provider.base import (
     ToolCallEvent,
 )
 from core.engine.provider.vision import VisionCheck
-from core.engine.repomap.map import RepoMap, Signals
 from core.engine.session import NullRecorder, Recorder, ToolMeta
 from core.engine.session.records import compaction_notice
 from core.engine.task import TaskTool
@@ -87,7 +86,6 @@ from core.engine.todo import INTERRUPTED, NOT_COMPLETED, SKIPPED, TodoItem, acti
 from core.engine.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
 from core.engine.tools.lsp import LspTool
 from core.engine.tools.paths import InvalidPath, resolve_path
-from core.engine.tools.repomap import RepoMapTool
 from core.engine.tools.skill import SkillTool
 from core.engine.tools.text import TOOL_OUTPUT_LIMIT, keep_sgr, truncate, truncate_ansi
 from core.engine.turn_diff import DiffItem, FileDiff, TurnDiff, build_diff, load_file
@@ -273,8 +271,6 @@ class Agent:
         tasks_max_parallel: int = 4,
         memory: MemoryStore | None = None,
         memory_share: float = 0.05,
-        repomap: RepoMap | None = None,
-        repomap_share: float = 0.05,
     ) -> None:
         self.provider = provider
         # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
@@ -316,16 +312,8 @@ class Agent:
         if self.memory is not None:
             self.tools.append(MemoryTool(self.memory, lambda: self.memories, self.refresh_memory, lambda: self.watch))
             self.refresh_memory()
-        # Repo map: the main agent only. Signals say what this session touched; the text is rendered once per turn.
-        self.repomap = repomap if role == "main" and not subagent and repomap is not None and repomap_share > 0 else None
-        self.repomap_share = repomap_share
-        if self.repomap is not None:
-            self.tools.append(RepoMapTool(self.repomap))
         if self.lsp is not None and lsp_nav:  # navigation (`lsp`): the app's main agent, where there is a hub
             self.tools.append(LspTool(self.lsp))
-        self._signals = Signals(set(), set())
-        self._repomap_text: str | None = None
-        self._repomap_key: tuple | None = None  # what the text was rendered from: while it is the same, the text is reused
         self._extra_tools = extra_tools  # asked at every use: tools that come and go while the agent runs (MCP)
         self._granted_extra: dict[str, Tool] = {}  # "Always" given to an extra tool, to revoke it when that tool is gone
         self.approver = approver
@@ -420,9 +408,6 @@ class Agent:
         self._save_failing = False
         self._summary_failed = self._warned_full = False
         self.refresh_memory(check=True)
-        self._signals = Signals(set(), set())
-        self._repomap_text = None
-        self._repomap_key = None
         self._hook_notes.clear()  # context for the old session: the new one's SessionStart hook adds its own
         self._undo.clear()
         self._forget_ledger()
@@ -493,51 +478,6 @@ class Agent:
         limit = int(self.memory_share * self.provider.context_window) * CHARS_PER_TOKEN
         return self.memories.section(limit, self.memory.held_snapshot())
 
-    @property
-    def repomap_signals(self) -> Signals:
-        return self._signals
-
-    @property
-    def repomap_budget(self) -> int:
-        """Tokens the repo map may use now (0 when the map is off)."""
-        return int(self.repomap_share * self.provider.context_window) if self.repomap is not None else 0
-
-    def _render_repomap(self, text: str) -> None:
-        """Start of a turn: fold the user's text into the signals and render the map once for every request of the turn.
-        The text is rendered again only when its inputs changed (the mentioned or touched files, a build that found other
-        content, the budget); otherwise the last text is reused as it is, so the prompt stays stable between turns."""
-        if self.repomap is None:
-            return
-        try:
-            mentioned = self._signals.mentioned | self.repomap.match_paths(text)
-            self._signals = Signals(mentioned, self._signals.touched)
-            key = (frozenset(mentioned), frozenset(self._signals.touched), self.repomap.version, self.repomap_budget)
-            if key != self._repomap_key:
-                self._repomap_text = self.repomap.render(self._signals, self.repomap_budget)
-                self._repomap_key = key
-        except Exception:  # the map is a hint: never cost the turn
-            self._repomap_text = None
-            self._repomap_key = None
-
-    def _note_repomap(self, call: ToolCall) -> None:
-        """After a tool call: its path argument counts as touched (read, edit, write), and files its arguments name as mentioned."""
-        if self.repomap is None:
-            return
-        try:
-            mentioned = set(self._signals.mentioned)
-            for value in call.arguments.values():
-                if isinstance(value, str):
-                    mentioned |= self.repomap.match_paths(value)
-            touched = set(self._signals.touched)
-            raw = call.arguments.get("path")
-            if call.name in ("read", "edit", "write") and isinstance(raw, str):
-                root = self.ctx.workspace
-                with contextlib.suppress(ValueError):  # outside the workspace
-                    touched.add(Path(os.path.normpath(root / raw)).relative_to(root).as_posix())
-            self._signals = Signals(mentioned, touched)
-        except Exception:  # outside the workspace, odd input
-            return
-
     def instructions(self) -> Instructions:
         """The AGENTS.md files as they are on disk now, fitted to this model's window; remembered for `estimate`."""
         budget = int(self.instructions_share * self.provider.context_window)
@@ -584,7 +524,6 @@ class Agent:
             todo=todo,
             skills=skills,
             memory=self._memory_section(),
-            repomap=self._repomap_text,
             agents=task_tool.agents.section() if task_tool is not None else None,
             paths=guard_of(self.ctx).paths,
         )
@@ -843,7 +782,6 @@ class Agent:
                 labels = ", ".join(_paste_label(n, image) for n, image in enumerate(self._pasted, 1))
                 content = f"{text}\n\n{PASTED_NOTE.format(labels=labels)}"
             self._record(Message("user", content, images=tuple(images)))
-            self._render_repomap(text)
             try:
                 await self._checkpoint(emit, end=False)
                 for notice in self._add_hook_context("UserPromptSubmit", context):
@@ -1412,7 +1350,6 @@ class Agent:
             ToolMeta(label, result.summary)
         )
         self._inflight = None
-        self._note_repomap(call)
         self._flush_save_error(emit)
         emit(ToolFinished(call.id, result, preview, applied))
         if call.name == "todo" and not result.is_error:

@@ -48,10 +48,6 @@ class Settings(BaseSettings):
         float,
         Field(default=0.05, ge=0, le=0.5, description="Fraction of num_ctx that the memory index may use; 0 turns memory off"),
     ]
-    repomap_share: Annotated[
-        float,
-        Field(default=0.05, ge=0, le=0.5, description="Fraction of num_ctx that the repo map may use; 0 turns it off"),
-    ]
     fetch_timeout: Annotated[
         float, Field(default=15.0, gt=0, description="Seconds before a web_fetch request gives up")
     ]

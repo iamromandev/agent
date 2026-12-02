@@ -4,7 +4,6 @@ the app and the daemon's `info` route show the same lines. Everything that came 
 from __future__ import annotations
 
 from core.engine.agents.loader import READ_ONLY_TOOLS, Agents
-from core.engine.compaction import CHARS_PER_TOKEN
 from core.engine.configguard import ConfigGuard
 from core.engine.format.runner import FormatHub
 from core.engine.guardrails.paths import (
@@ -22,7 +21,6 @@ from core.engine.mcp.hub import McpHub
 from core.engine.mcp.names import tool_name
 from core.engine.memory.store import Memories, MemoryStore
 from core.engine.permissions.setup import Rules
-from core.engine.repomap.map import RepoMap, Signals
 from core.engine.skills.loader import Skills
 from core.engine.text import escape, escape_display
 
@@ -34,7 +32,6 @@ __all__ = [
     "lsp_summary",
     "mcp_summary",
     "permissions_summary",
-    "repomap_summary",
     "skills_summary",
 ]
 
@@ -152,21 +149,3 @@ def memory_summary(store: MemoryStore | None, memories: Memories | None) -> str:
     lines.append(f"project folder: {escape(str(store.project_dir))}")
     lines.append(f"global folder: {escape(str(store.global_dir))}")
     return "\n".join(lines)
-
-
-def repomap_summary(repomap: RepoMap | None, signals: Signals, budget_tokens: int) -> tuple[str, str | None]:
-    """`/repomap`: (a status line, the text the model gets). The text is None when there is nothing to show: the map
-    is off, still building, or the budget leaves no room for a line."""
-    if repomap is None or budget_tokens <= 0:
-        return "repo map is off (AGENT_REPOMAP_SHARE=0)", None
-    if not repomap.ready:
-        return "repo map: building…", None
-    rendered = repomap.render_with_stats(signals, budget_tokens)
-    if rendered is None:
-        return "repo map: the budget is too small for any file", None
-    age = max(0.0, repomap.clock() - (repomap.built_at or 0.0))
-    status = (
-        f"~{len(rendered.text) // CHARS_PER_TOKEN} tokens of {budget_tokens} · {rendered.listed} of {repomap.indexed} files listed"
-        f" · built in {repomap.build_seconds or 0.0:.1f}s, {age:.0f}s ago"
-    )
-    return status, rendered.text

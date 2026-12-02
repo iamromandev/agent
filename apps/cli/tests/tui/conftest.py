@@ -26,7 +26,6 @@ from core.engine.memory.store import MemoryStore
 from core.engine.mentions_index import FileIndex
 from core.engine.permissions.setup import Rules
 from core.engine.provider.base import Message, ProviderEvent
-from core.engine.repomap.map import RepoMap
 from core.engine.session import (
     FileRecorder,
     Recorder,
@@ -141,7 +140,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         format: FormatHub | None = None,
         tasks: WorktreeStore | None = None,
         memory: MemoryStore | None = None,
-        repomap: RepoMap | None = None,
     ) -> AgentApp:
         """Wired like `src.tui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -178,7 +176,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
                 checkpoints=checkpoints,
                 watch=watch,
                 memory=memory,
-                repomap=repomap,
             )
 
         host = SessionHost(
@@ -214,7 +211,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             lsp=lsp,
             format=format,
             tasks=tasks,
-            repomap=repomap,
         )
 
     return build

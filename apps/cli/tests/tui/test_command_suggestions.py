@@ -48,7 +48,8 @@ async def test_enter_completes_without_sending(make_app: AppFactory) -> None:
     async with app.run_test() as pilot:
         await pilot.press(*"/re")
         await until(pilot, lambda: _popup(app).is_open)
-        await pilot.press("down", "down", "enter")  # refactor, the built-in repomap, review
+        assert not any("repomap" in row for row in prompts(_popup(app)))
+        await pilot.press("down", "enter")  # refactor, review
         await pilot.pause()
 
         assert app.query_one(ChatInput).text == "/review "
@@ -128,7 +129,7 @@ async def test_clicking_a_row_completes_it_like_tab(make_app: AppFactory) -> Non
     async with app.run_test() as pilot:
         await pilot.press(*"/re")
         await until(pilot, lambda: _popup(app).is_open)
-        await pilot.click(CommandSuggestions, offset=(2, 3))  # the third row: refactor, repomap, review
+        await pilot.click(CommandSuggestions, offset=(2, 2))  # the second row: refactor, review
         await pilot.pause()
 
         assert app.query_one(ChatInput).text == "/review "

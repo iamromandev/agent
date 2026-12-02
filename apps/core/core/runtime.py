@@ -41,7 +41,6 @@ if TYPE_CHECKING:
     from core.engine.provider.base import SwitchableProvider
     from core.engine.provider.models import ModelCatalog, ModelInfo
     from core.engine.provider.vision import VisionCheck
-    from core.engine.repomap.map import RepoMap
     from core.engine.session import Recorder, SessionStore
     from core.engine.skills.loader import Skills
     from core.engine.tasks.worktree import WorktreeStore
@@ -153,7 +152,6 @@ class Runtime:
     images: ImagePuller | None = None  # the app only: `/images` and the tools' refusal while a warm-up runs
     format: FormatHub | None = None  # formatters after write/edit; None unless the settings turn them on
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
-    repomap: RepoMap | None = None  # the repo map: the app's main agent only, when its share is above 0
     memory: MemoryStore | None = None  # persistent memory: the app's main agent only, when the share is above 0 and the store is usable
 
     def kill_all(self) -> None:
@@ -286,7 +284,6 @@ def build_runtime(
     from core.engine.provider.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
     from core.engine.provider.ollama import OllamaProvider
     from core.engine.provider.vision import VisionCheck
-    from core.engine.repomap.map import RepoMap
     from core.engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
     from core.engine.skills.loader import builtin_skills_dir, load_skills
     from core.engine.terminal.manager import TerminalManager
@@ -448,7 +445,6 @@ def build_runtime(
                 memory_store = None
             else:
                 memory_warnings = memory_store.load().warnings
-        repomap = RepoMap(root, guard) if images and settings.repomap_share > 0 else None
         run_catalog = catalog if catalog is not None else OllamaCatalog(client)
         vision = VisionCheck(run_catalog)  # the uncached catalog: the check keeps its own answers
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)
@@ -526,8 +522,6 @@ def build_runtime(
                 tasks_max_parallel=settings.tasks_max_parallel,
                 memory=memory_store,
                 memory_share=settings.memory_share,
-                repomap=repomap,
-                repomap_share=settings.repomap_share,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs
@@ -537,8 +531,6 @@ def build_runtime(
         _last_check(config_watch)
 
         async def close() -> None:
-            if repomap is not None:
-                repomap.cancel()  # the build thread stops at its next check
             with contextlib.suppress(Exception):  # a failing check must not keep the cleanup below from running
                 config_watch.check(Cause.background())  # first: a process that outlived the last turn, before anything is stopped
                 await config_guard.settle()  # the servers the reaction stops
@@ -611,7 +603,6 @@ def build_runtime(
             images=puller,
             tasks=tasks_store,
             memory=memory_store,
-            repomap=repomap,
         )
     except BaseException:
         _abort(web, search)  # setup failed before anyone could close them (no loop is running here)

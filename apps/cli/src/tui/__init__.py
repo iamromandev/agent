@@ -60,7 +60,6 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             paste=rt.paste,
             images=rt.images,
             tasks=rt.tasks,
-            repomap=rt.repomap,
             config_guard=rt.config_guard,
             held=rt.held,
             lsp=rt.lsp,
