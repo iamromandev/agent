@@ -16,7 +16,8 @@ from core.engine.lsp.config import LspSetup, ServerSpec
 from core.engine.lsp.hub import LspHub
 from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from core.engine.tools import default_tools
-from core.engine.tools.base import ToolContext
+from core.engine.tools.base import ToolContext, ToolResult
+from core.engine.tools.lsp import LspTool
 from core.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 
 
@@ -77,3 +78,23 @@ async def test_real_ruff_warnings_appear_only_when_asked_for(tmp_path: Path) -> 
     (loud,) = await run_edits(tmp_path / "loud", spec, "x = 1\n", change, warnings=True)
     assert "[diagnostics" not in quiet
     assert re.search(r"a\.py:1:\d+ warning: .*F401", loud)
+
+
+async def test_real_ty_navigation_finds_a_definition_and_a_class(tmp_path: Path) -> None:
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.py").write_text("def helper():\n    return 1\n\n\nclass Widget:\n    pass\n\n\nvalue = helper()\n")
+    hub = LspHub(LspSetup(True, False, (ServerSpec("ty", str(binary("ty")), ("server",), frozenset({".py"}), {}, "global"),), ()), ws.resolve(), dict(os.environ), wait=15, start_wait=20, max_lines=20)
+    ctx = ToolContext(ws.resolve(), 5.0, guard=prepare_guard(ws.resolve(), None, None, {}, home=tmp_path / "home"))
+    tool = LspTool(hub)
+    try:
+        found = await tool.prepare({"action": "definition", "path": "a.py", "symbol": "helper", "line": 9}, ctx)
+        assert isinstance(found, ToolResult) and not found.is_error and "a.py:1:5  def helper():" in found.output
+        asked = await tool.prepare({"action": "symbols", "query": "Widget"}, ctx)
+        assert isinstance(asked, ToolResult)
+        if "ty" in {row[0] for row in hub.listing() if row[4] and "symbols" in row[4]}:
+            assert "class Widget" in asked.output
+        else:
+            pytest.skip("this ty does not advertise workspaceSymbolProvider")
+    finally:
+        await hub.close()

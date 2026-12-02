@@ -123,8 +123,8 @@ def lsp_summary(lsp: LspHub | None) -> str:
     if lsp is None:
         return 'LSP is off (set "lsp": true in settings)'
     lines = []
-    for name, source, state, reason in lsp.listing():
-        line = f"{escape_display(name)} ({source}) {state}"
+    for name, source, state, reason, caps in lsp.listing():
+        line = f"{escape_display(name)} ({source}) {state}" + (f" ({caps})" if caps else "")
         lines.append(f"{line}: {escape_display(reason)}" if reason else line)
     lines.extend(lsp.warnings)
     return "\n".join(lines) if lines else "No language servers found."

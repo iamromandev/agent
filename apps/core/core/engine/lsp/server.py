@@ -9,10 +9,10 @@ import asyncio
 import contextlib
 import os
 import signal
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, TypeVar
 from urllib.parse import unquote, urlparse
 
 from core.engine.lsp.config import ServerSpec, changed_since_launch
@@ -37,6 +37,16 @@ class Diagnostic:
     severity: int  # 1 error, 2 warning, 3 information, 4 hint
     message: str
     code: str | None
+
+
+_T = TypeVar("_T")
+
+
+@dataclass(frozen=True)
+class NavFail:
+    """Why a navigation request has no answer (already escaped)."""
+
+    reason: str
 
 
 class _Gone(Exception):
@@ -101,6 +111,7 @@ class LspServer:
         self._next_id = 0
         self._pending: dict[int, asyncio.Future[object]] = {}
         self._pull = False
+        self.caps: frozenset[str] = frozenset()  # navigation: "def", "refs", "symbols", known once initialized
         self._versions: dict[str, int] = {}
         # resolved path of a file this server was sent -> (version, diagnostics, arrival number)
         self._published: dict[str, tuple[object, list[Diagnostic], int]] = {}
@@ -164,8 +175,10 @@ class LspServer:
                         "textDocument": {
                             "publishDiagnostics": {"versionSupport": True},
                             "diagnostic": {"dynamicRegistration": False},
+                            "definition": {"linkSupport": True},
+                            "references": {},
                         },
-                        "workspace": {"configuration": True},
+                        "workspace": {"configuration": True, "symbol": {}},
                         "window": {"workDoneProgress": True},
                     },
                 },
@@ -175,6 +188,9 @@ class LspServer:
             return
         caps = result.get("capabilities") if isinstance(result, dict) else None
         self._pull = isinstance(caps, dict) and bool(caps.get("diagnosticProvider"))
+        if isinstance(caps, dict):
+            names = (("definitionProvider", "def"), ("referencesProvider", "refs"), ("workspaceSymbolProvider", "symbols"))
+            self.caps = frozenset(short for key, short in names if caps.get(key))
         if self._dead():
             return
         self._notify("initialized", {})
@@ -284,8 +300,37 @@ class LspServer:
     # -- diagnostics --------------------------------------------------------------------------------------------
 
     async def diagnostics(self, path: Path, text: str, *, wait: float, start_wait: float) -> list[Diagnostic] | None:
+        found = await self._attempt(lambda: self._collect(path, text), wait, start_wait)
+        return None if isinstance(found, NavFail) else found
+
+    async def navigate(
+        self, path: Path, text: str, method: str, params: Mapping[str, object], *, wait: float, start_wait: float
+    ) -> object | NavFail:
+        """The raw result of one navigation request for `path` (its current `text` is synced first), or why there is
+        none. Never raises but for a cancel."""
+        return await self._attempt(lambda: self._navigate(path, text, method, params), wait, start_wait)
+
+    async def request(self, method: str, params: Mapping[str, object], *, wait: float, start_wait: float) -> object | NavFail:
+        """A request that belongs to no file (`workspace/symbol`): the raw result, or why there is none."""
+        return await self._attempt(lambda: self._request(method, params), wait, start_wait)
+
+    async def ensure(self, *, wait: float, start_wait: float) -> NavFail | None:
+        """Start the server when idle (so `caps` is known); why it is unusable, or None."""
+        found = await self._attempt(self._nothing, wait, start_wait)
+        return found if isinstance(found, NavFail) else None
+
+    async def _nothing(self) -> None:
+        return None
+
+    async def _navigate(self, path: Path, text: str, method: str, params: Mapping[str, object]) -> object:
+        self._sync(path, text)
+        return await self._request(method, params)
+
+    async def _attempt(self, work: Callable[[], Awaitable[_T]], wait: float, start_wait: float) -> _T | NavFail:
+        """Start the server when idle, run `work` within `wait` seconds (a call that starts it shares one deadline of
+        `start_wait` for both) and turn every failure into a state of the server and a `NavFail`."""
         if self._dead():
-            return None
+            return NavFail(self._unavailable())
         starting = False
         try:
             deadline: float | None = None  # a call that starts the server has one deadline for the start and the wait
@@ -297,26 +342,28 @@ class LspServer:
                         await asyncio.wait_for(self._start(), start_wait)
                     except TimeoutError:
                         self._fail(f"did not answer within {start_wait:g} s")  # not tried again
-                        return None
+                        return NavFail(f"did not answer within {start_wait:g} s")
                     starting = False
             if self._dead() or self.state == "starting":
-                return None
+                return NavFail(self._unavailable())
             limit, shown = wait, wait
             if deadline is not None and (left := deadline - asyncio.get_running_loop().time()) < wait:
                 limit, shown = max(left, 0.0), start_wait
             try:
-                found = await asyncio.wait_for(self._collect(path, text), limit)
+                found = await asyncio.wait_for(work(), limit)
             except TimeoutError:
                 if not self._dead():
                     self.state, self.reason = "timed out", f"did not answer within {shown:g} s"
-                return None
+                return NavFail(f"did not answer within {shown:g} s")
             if self._dead():  # withdrawn (or ended) while it answered: nothing from it is shown
-                return None
+                return NavFail(self._unavailable())
             if self.state == "timed out":
                 self.state, self.reason = "running", None
             return found
-        except (_Gone, _RpcError):
-            return None
+        except _Gone:
+            return NavFail(self._unavailable())
+        except _RpcError as exc:
+            return NavFail(f"answered with an error: {escape(str(exc))}")
         except asyncio.CancelledError:
             if starting:  # Esc while it started: it never answered, so it is not tried again
                 self._fail("start interrupted")
@@ -325,13 +372,16 @@ class LspServer:
             if not self._dead():
                 self.state, self.reason = "exited", "exited (code -1); diagnostics off for this run"
                 self.kill()
-            return None
+            return NavFail(self._unavailable())
 
-    async def _collect(self, path: Path, text: str) -> list[Diagnostic] | None:
+    def _unavailable(self) -> str:
+        return f"is not available: {self.reason or self.state}"
+
+    def _sync(self, path: Path, text: str) -> tuple[str, str, int]:
+        """Send `text` as the file's new content (didOpen the first time, didChange after): (key, uri, version)."""
         key = _key(path)
         uri = Path(key).as_uri()
         self._uris[uri] = key
-        seen = self._seq
         version = self._versions.get(key, 0) + 1
         self._versions[key] = version
         if version == 1:
@@ -344,6 +394,11 @@ class LspServer:
                 "textDocument/didChange",
                 {"textDocument": {"uri": uri, "version": version}, "contentChanges": [{"text": text}]},
             )
+        return key, uri, version
+
+    async def _collect(self, path: Path, text: str) -> list[Diagnostic] | None:
+        seen = self._seq
+        key, uri, version = self._sync(path, text)
         if self._pull:
             result = await self._request("textDocument/diagnostic", {"textDocument": {"uri": uri}})
             if isinstance(result, dict) and result.get("kind") == "full":

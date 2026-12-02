@@ -6,11 +6,12 @@ import asyncio
 import contextlib
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Literal
 
 from core.engine.events import EventSink, Notice
 from core.engine.lsp.config import LspSetup, ServerSpec
 from core.engine.lsp.render import Rendered, fit, render
-from core.engine.lsp.server import LspServer
+from core.engine.lsp.server import LspServer, NavFail
 from core.engine.text import escape_display
 
 
@@ -38,6 +39,9 @@ class LspHub:
         self._servers: dict[str, LspServer] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._withdrawn: dict[str, str] = {}
+        # The workspace's file names (None while not known): `symbols` starts an idle server only when one has a file
+        # of its extensions. Set by the app from its `FileIndex`; unset, an idle server is started anyway.
+        self.files: Callable[[], Sequence[str] | None] | None = None
         self._told: set[tuple[str, str]] = set()  # (server, reason): each warning once per run
 
     def _active(self, spec: ServerSpec) -> bool:
@@ -74,6 +78,75 @@ class LspHub:
                     blocks.append(block)
         return fit(blocks, budget)
 
+    async def navigate(
+        self,
+        action: Literal["def", "refs", "symbols"],
+        path: Path | None,
+        text: str | None,
+        method: str,
+        params: Mapping[str, object],
+        emit: EventSink,
+    ) -> tuple[str, object] | str:
+        """The raw answer of the first server (table order) for `path`'s extension that has the `action` capability,
+        as (server name, result), or the error text. Idle servers are started to learn their capabilities; an inactive
+        one is never started. Never raises but for a cancel."""
+        if path is None:  # `symbols`: every server is a candidate, the request names no file
+            suffix, shown, candidates = "", "symbols", list(self._setup.servers)
+            if not candidates:
+                return "no language server supports symbols"
+        else:
+            suffix = path.suffix.lower()
+            shown = suffix or "this file"
+            candidates = [s for s in self._setup.servers if suffix in s.extensions]
+            if not candidates:
+                return f"no language server for {shown}"
+        failures: list[str] = []
+        lacking = False
+        for spec in candidates:
+            name = escape_display(spec.name)
+            if not self._active(spec):
+                reason = self._withdrawn.get(spec.name, "untrusted")
+                failures.append(f"{name} is not available: {escape_display(reason)}")
+                continue
+            server = self._servers.get(spec.name)
+            if server is None:
+                server = self._servers[spec.name] = LspServer(spec, self._workspace, self._env)
+            lock = self._locks.setdefault(spec.name, asyncio.Lock())
+            async with lock:
+                if not self._active(spec):
+                    failures.append(f"{name} is not available: {escape_display(self._withdrawn.get(spec.name, 'untrusted'))}")
+                    continue
+                if path is None and server.state == "idle" and not self._has_files(spec):
+                    lacking = True  # nothing for it to index: it is not started for this
+                    continue
+                fail = await server.ensure(wait=self._wait, start_wait=self._start_wait)
+                if fail is None and action in server.caps:
+                    if path is None or text is None:
+                        found = await server.request(method, params, wait=self._wait, start_wait=self._start_wait)
+                    else:
+                        found = await server.navigate(path, text, method, params, wait=self._wait, start_wait=self._start_wait)
+                    fail = found if isinstance(found, NavFail) else None
+                    if fail is None:
+                        self._tell(spec.name, server, emit)
+                        return name, found
+                elif fail is None:
+                    lacking = True
+            self._tell(spec.name, server, emit)
+            if fail is not None:
+                failures.append(f"{name} {fail.reason}")
+                if action in server.caps:
+                    return failures[-1]
+        if lacking:
+            words = {"def": "definition", "refs": "references", "symbols": "symbols"}[action]
+            return "no language server supports symbols" if path is None else f"no language server for {shown} supports {words}"
+        return failures[0]
+
+    def _has_files(self, spec: ServerSpec) -> bool:
+        names = self.files() if self.files is not None else None
+        if names is None:
+            return True
+        return any(Path(name).suffix.lower() in spec.extensions for name in names)
+
     def _tell(self, name: str, server: LspServer, emit: EventSink) -> None:
         if server.state in ("exited", "timed out") and server.reason and (name, server.reason) not in self._told:
             self._told.add((name, server.reason))
@@ -84,18 +157,20 @@ class LspHub:
         """The launch warnings of the setup (already escaped)."""
         return self._setup.warnings_text
 
-    def listing(self) -> list[tuple[str, str, str, str | None]]:
-        rows: list[tuple[str, str, str, str | None]] = []
+    def listing(self) -> list[tuple[str, str, str, str | None, str | None]]:
+        """(name, source, state, reason, navigation capabilities such as `def, refs` of a running server)."""
+        rows: list[tuple[str, str, str, str | None, str | None]] = []
         for spec in self._setup.servers:
             server = self._servers.get(spec.name)
             if spec.name in self._withdrawn:
-                rows.append((spec.name, spec.source, "off", self._withdrawn[spec.name]))
+                rows.append((spec.name, spec.source, "off", self._withdrawn[spec.name], None))
             elif not self._trusted(spec):
-                rows.append((spec.name, spec.source, "untrusted", "untrusted"))
+                rows.append((spec.name, spec.source, "untrusted", "untrusted", None))
             elif server is None:
-                rows.append((spec.name, spec.source, "idle", None))
+                rows.append((spec.name, spec.source, "idle", None, None))
             else:
-                rows.append((spec.name, spec.source, server.state, server.reason))
+                caps = ", ".join(c for c in ("def", "refs", "symbols") if c in server.caps) if server.state == "running" else ""
+                rows.append((spec.name, spec.source, server.state, server.reason, caps or None))
         return rows
 
     def _trusted(self, spec: ServerSpec) -> bool:

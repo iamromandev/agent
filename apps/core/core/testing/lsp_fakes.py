@@ -7,6 +7,10 @@ workspace first), `late` (pull, answers after `FAKE_LSP_DELAY` seconds, default 
 with a JSON-RPC error), `slowinit` (answers `initialize` after `FAKE_LSP_DELAY` seconds), `spray` (push; first 5,000
 publications for other files), `nover` (push, publishes without a `version`), `eof` (closes stdout after `initialize`
 but keeps running).
+Navigation: `initialize` advertises `definitionProvider`, `referencesProvider` and `workspaceSymbolProvider` unless
+`FAKE_LSP_NONAV` (comma list of `def`, `refs`, `symbols`) removes some; `textDocument/definition`,
+`textDocument/references` and `workspace/symbol` answer the JSON in the file `FAKE_LSP_NAV` (else `[]`); mode `navslow`
+(pull) sleeps `FAKE_LSP_DELAY` seconds (default 30) on those requests; `FAKE_LSP_NAVERR` makes them an RPC error.
 `FAKE_LSP_REPORT` is a JSON list of `{line, character, severity, message, code}` (0-based position, as on the wire) or
 `{"repeat": N, "item": {...}}`; the default is one error and one warning. `FAKE_LSP_DUMP` is a file that gets one
 `{pid, cwd, pgid, method, params}` JSON line per message received (and a `start` line)."""
@@ -78,7 +82,7 @@ def report():
 
 
 note("start")
-pull = mode in ("pull", "late")
+pull = mode in ("pull", "late", "navslow")
 current = {}  # uri -> version
 waiting = []  # pull requests held until workspace/configuration is answered
 configured = False
@@ -90,6 +94,7 @@ while True:
     if method is not None:
         note(method, "params" in msg)
     if method == "initialize":
+        note("init", msg["params"]["capabilities"])
         if mode == "crash":
             sys.exit(3)
         if mode == "initerror":
@@ -100,6 +105,10 @@ while True:
         caps = {"textDocumentSync": 1}
         if pull:
             caps["diagnosticProvider"] = {"interFileDependencies": False, "workspaceDiagnostics": False}
+        removed = os.environ.get("FAKE_LSP_NONAV", "").split(",")
+        for short, key in (("def", "definitionProvider"), ("refs", "referencesProvider"), ("symbols", "workspaceSymbolProvider")):
+            if short not in removed:
+                caps[key] = True
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"capabilities": caps}})
         if mode == "garbage":
             out.write(b"Content-Length: 5\r\n\r\nnope!")
@@ -116,6 +125,7 @@ while True:
         params = msg["params"]
         doc = params["textDocument"]
         uri, version = doc["uri"], doc["version"]
+        note("doc:" + method, {"uri": uri, "version": version, "text": doc.get("text", (params.get("contentChanges") or [{}])[0].get("text"))})
         current[uri] = version
         if mode in ("push", "hostile", "spray", "nover"):
             if mode == "spray":
@@ -136,6 +146,15 @@ while True:
             send({"jsonrpc": "2.0", "id": msg["id"], "result": {"kind": "full", "items": report()}})
         else:
             waiting.append(msg["id"])
+    elif method in ("textDocument/definition", "textDocument/references", "workspace/symbol"):
+        note("nav:" + method, msg["params"])
+        if mode == "navslow":
+            time.sleep(float(os.environ.get("FAKE_LSP_DELAY", "30")))
+        if os.environ.get("FAKE_LSP_NAVERR"):
+            send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32603, "message": "nav boom"}})
+            continue
+        nav = os.environ.get("FAKE_LSP_NAV")
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": json.load(open(nav)) if nav else []})
     elif method == "shutdown":
         send({"jsonrpc": "2.0", "id": msg["id"], "result": None})
     elif method == "exit":

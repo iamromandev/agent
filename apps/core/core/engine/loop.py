@@ -85,6 +85,7 @@ from core.engine.tasks.worktree import WorktreeStore
 from core.engine.text import escape
 from core.engine.todo import INTERRUPTED, NOT_COMPLETED, SKIPPED, TodoItem, active, current_todos, render_note
 from core.engine.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from core.engine.tools.lsp import LspTool
 from core.engine.tools.paths import InvalidPath, resolve_path
 from core.engine.tools.repomap import RepoMapTool
 from core.engine.tools.skill import SkillTool
@@ -262,6 +263,7 @@ class Agent:
         preapproved: Callable[[ToolCall], bool] | None = None,
         watch: Watch | None = None,
         lsp: LspHub | None = None,
+        lsp_nav: bool = False,
         format: FormatHub | None = None,
         ledger: TurnLedger | None = None,
         owner: str = "",
@@ -319,6 +321,8 @@ class Agent:
         self.repomap_share = repomap_share
         if self.repomap is not None:
             self.tools.append(RepoMapTool(self.repomap))
+        if self.lsp is not None and lsp_nav:  # navigation (`lsp`): the app's main agent, where there is a hub
+            self.tools.append(LspTool(self.lsp))
         self._signals = Signals(set(), set())
         self._repomap_text: str | None = None
         self._repomap_key: tuple | None = None  # what the text was rendered from: while it is the same, the text is reused
@@ -1353,7 +1357,7 @@ class Agent:
                 # `gate` is True when the user allowed this call to read a protected file: the tool's own check of
                 # the file it opens (a symlink may have changed since the path check) lets that one through.
                 call_ctx = dataclasses.replace(
-                    self.ctx, progress=lambda event: emit(TaskProgress(call.id, event)), protected_ok=gate
+                    self.ctx, progress=lambda event: emit(TaskProgress(call.id, event)), notify=emit, protected_ok=gate
                 )
                 if call.name == "read":  # asked only when `read` has found an image, about the model that gets it
                     model = self.provider.model

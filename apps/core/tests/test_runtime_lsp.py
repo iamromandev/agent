@@ -113,7 +113,7 @@ async def test_a_held_global_marker_keeps_global_servers_off_until_trust(ws: Pat
     GlobalMarker(marker_path()).write(["~/.config/agent/settings.json"])
     settings(True)
     rt = build(ws, ScriptedProvider(write_script("x = 2\n") + write_script("x = 3\n")))
-    assert rt.lsp is not None and rt.lsp.listing()[0][2:] == ("untrusted", "untrusted")
+    assert rt.lsp is not None and rt.lsp.listing()[0][2:4] == ("untrusted", "untrusted")
     agent = rt.agent_factory(RecordingApprover([Decision(Choice.ONCE)] * 2))
     await agent.run_turn("go", lambda e: None)
     assert pids(tmp_path) == set()  # held: nothing started, no block

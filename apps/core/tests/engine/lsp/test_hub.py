@@ -162,7 +162,7 @@ async def test_inactive_sources_are_skipped_and_withdraw_stops_a_server(tmp_path
     assert await hub.block(workspace / "a.py", "x\n", lambda e: None, 10_000) != ""
     hub.withdraw(["ty"], "config changed")
     assert await hub.block(workspace / "a.py", "y\n", lambda e: None, 10_000) == ""
-    assert hub.listing() == [("ty", "global", "off", "config changed")]
+    assert hub.listing() == [("ty", "global", "off", "config changed", None)]
     assert hub.sources() == {"ty": "global"} and hub.untrusted() == []
     await hub.close()
 
@@ -199,7 +199,7 @@ async def test_ac9_an_untrusted_project_server_never_starts_is_listed_untrusted_
     assert await hub.block(workspace / "a.py", "x\n", events.append, 10_000) == ""
     assert pids(tmp_path) == set() and events == []
     assert hub.untrusted() == [spec]
-    assert hub.listing() == [("mine", "project", "untrusted", "untrusted")]
+    assert hub.listing() == [("mine", "project", "untrusted", "untrusted", None)]
 
     trusted[0] = True  # the user trusted the file: the next edit starts it, no restart of anything
     assert await hub.block(workspace / "a.py", "x\n", events.append, 10_000) != ""
@@ -230,7 +230,7 @@ async def test_withdraw_while_a_block_is_starting_the_server_returns_nothing_and
     server = hub._servers["ty"]
     assert server._proc is not None
     await assert_all_gone(server._proc.pid)  # right after: not only at close()
-    assert notices == [] and hub.listing() == [("ty", "project", "off", "config changed")]
+    assert notices == [] and hub.listing() == [("ty", "project", "off", "config changed", None)]
     await hub.close()
 
 
