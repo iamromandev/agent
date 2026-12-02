@@ -23,7 +23,7 @@ check: # Lint + typecheck every stack
 test: # Run the API, core and CLI test suites
 	$(MOON) run api:test core:test cli:test
 
-test-quick: # Run at most 500 tests each of core and CLI (an even fixed spread)
+test-quick: # Run at most 200 tests each of core and CLI (an even fixed spread)
 	$(MOON) run core:test-quick cli:test-quick
 
 setup: # Run API migrations (containers must be up)
@@ -110,7 +110,7 @@ core-check-ci: # Lint + typecheck core without fixing anything (what CI runs)
 core-test: # Run the core test suite
 	$(MOON) run core:test
 
-core-test-quick: # Run at most 500 core tests
+core-test-quick: # Run at most 200 core tests
 	$(MOON) run core:test-quick
 
 ## cli — delegates to apps/cli/moon.yml
@@ -129,7 +129,7 @@ cli-check-ci: # Lint + typecheck the CLI without fixing anything (what CI runs)
 cli-test: # Run the CLI test suite
 	$(MOON) run cli:test
 
-cli-test-quick: # Run at most 500 CLI tests
+cli-test-quick: # Run at most 200 CLI tests
 	$(MOON) run cli:test-quick
 
 cli-run: # Run the CLI, e.g. make cli-run ARGS="health check"

@@ -34,7 +34,7 @@ def _names(agent: Agent) -> list[str]:
     return [t.name for t in agent.all_tools()]
 
 
-def test_the_app_gets_memory_and_headless_does_not(tmp_path: Path) -> None:
+def test_the_app_gets_memory_and_a_runtime_without_images_does_not(tmp_path: Path) -> None:
     assert "memory" in _names(_agent(tmp_path, images=True)[0])
     assert "memory" not in _names(_agent(tmp_path, images=False)[0])
 

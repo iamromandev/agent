@@ -8,9 +8,7 @@ from pathlib import Path
 
 import pytest
 from core.engine.mcp.trust import TrustStore
-from core.engine.permissions import setup as permission_setup
 from core.engine.permissions.config import project_settings_path
-from core.engine.permissions.rules import parse_rule
 from core.engine.permissions.setup import Rules, prepare
 
 
@@ -249,37 +247,6 @@ def test_a_valued_rule_for_a_tool_without_a_key_argument_warns_that_it_never_app
 
 
 HOOKS = {"hooks": {"PreToolUse": [{"command": "echo hi"}]}}
-
-
-def test_a_run_allow_rule_is_active_but_never_saved_or_remembered(launch: Launch) -> None:
-    rules = launch.prepare().rules
-
-    rules.add_run_allow([parse_rule("bash(make test)")])
-
-    assert _allow(rules, "bash", command="make test") == "bash(make test)"
-    assert _allow(rules, "bash", command="rm x") is None
-    assert not launch.project_path.exists()
-    assert rules.allow("bash", {"command": "make test"}, "command").source == "run"
-
-
-def test_the_listing_shows_run_rules_as_run(launch: Launch) -> None:
-    launch.write(launch.global_path, allow=["bash(ls)"])
-    rules = launch.prepare().rules
-    rules.add_run_allow([parse_rule("edit")])
-
-    assert rules.listing() == ["allow bash(ls) (global)", "allow edit (run)", "project file: none"]
-
-
-def test_run_rule_warnings_name_unknown_tools_and_valued_rules_on_keyless_tools() -> None:
-    keys = {"bash": "command", "read": None, "write": None}
-    rules = [parse_rule(t) for t in ("bash(ls)", "read(x)", "nosuch", "mcp__gh__*", "write")]
-
-    warnings = permission_setup.run_rule_warnings(rules, keys)
-
-    assert warnings == [
-        "--allow read(x): read has no argument to match; this rule never applies",
-        "--allow nosuch: no tool named nosuch; this rule never applies",
-    ]
 
 
 def test_ac9_a_project_lsp_value_waits_for_trust_and_always_here_does_not_vouch_for_it(launch: Launch) -> None:

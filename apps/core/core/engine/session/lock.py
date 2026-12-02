@@ -1,5 +1,5 @@
 """The session lock: `<sessions>/<id>.lock`, an `flock` held by whichever process has the session's recorder open, so a
-session open in one agent process (the app, headless mode or the daemon) is refused by another.
+session open in one agent process (the app or the daemon) is refused by another.
 
 flock locks belong to an open file, so a second open in the same process would conflict with the first: locks this
 process holds are kept in a registry and shared (counted), and `held_elsewhere` leaves them out. The lock file is

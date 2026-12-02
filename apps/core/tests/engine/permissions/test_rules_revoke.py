@@ -68,22 +68,11 @@ def test_revoke_project_also_stops_rules_added_with_always_here_in_this_run(laun
     assert not _allowed(rules, "make")
 
 
-def test_revoke_project_clears_a_trust_given_for_the_run_only(launch: Launch) -> None:
-    launch.write(launch.project_path, allow=["bash(ls)"])
-    rules = launch.rules()
-    rules.trust_for_run()
-
-    rules.revoke_project()
-
-    assert not _allowed(rules, "ls") and rules.project_trusted is False
-
-
 def test_a_revoked_run_cannot_be_trusted_again_by_a_late_trust_call(launch: Launch) -> None:
     launch.write(launch.project_path, allow=["bash(ls)"])
     rules = launch.rules()
     rules.revoke_project()
 
-    rules.trust_for_run()
     with pytest.raises(TrustRevoked):
         rules.trust_project()
 

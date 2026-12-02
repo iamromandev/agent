@@ -1,4 +1,4 @@
-"""The approver of a headless run: decides by the task's policy, never asks anyone."""
+"""The approver of an eval run: decides by the task's policy, never asks anyone."""
 
 from __future__ import annotations
 

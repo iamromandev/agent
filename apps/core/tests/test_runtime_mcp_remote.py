@@ -1,5 +1,5 @@
 """The real runtime with a remote MCP server in the global mcp.json: stored logins connect it, without them it
-needs a login, and no browser opens either way (AC12: headless and the daemon build the same runtime)."""
+needs a login, and no browser opens either way (AC12: the daemon builds the same runtime)."""
 
 from __future__ import annotations
 
