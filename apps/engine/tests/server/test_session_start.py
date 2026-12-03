@@ -8,7 +8,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from engine.provider.base import Done, TextDelta
+from src.provider.base import Done, TextDelta
 
 REPLY = [TextDelta("ok"), Done(1, 1)]
 

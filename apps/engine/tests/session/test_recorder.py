@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.provider.base import Message
-from engine.session.paths import workspace_dir
-from engine.session.recorder import FileRecorder, SessionWriteError
+from src.provider.base import Message
+from src.session.paths import workspace_dir
+from src.session.recorder import FileRecorder, SessionWriteError
 
 NOW = datetime(2026, 11, 12, 15, 3, 18, tzinfo=UTC)
 AC3_TEXT = "  Add   a --verbose\nflag to health check and also update the docs please  "

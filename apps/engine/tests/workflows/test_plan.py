@@ -4,12 +4,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.permissions.setup import Rules
-from engine.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak, make_workspace, tools_by_name
-from engine.tools.base import Tool, ToolContext
-from engine.workflows.model import Step, Workflow
-from engine.workflows.plan import PlanError, plan_calls
-from engine.workflows.template import Scope
+from src.permissions.setup import Rules
+from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak, make_workspace, tools_by_name
+from src.tools.base import Tool, ToolContext
+from src.workflows.model import Step, Workflow
+from src.workflows.plan import PlanError, plan_calls
+from src.workflows.template import Scope
 
 FOLDER = "workflows/reel/r1"
 

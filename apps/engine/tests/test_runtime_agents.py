@@ -7,9 +7,9 @@ import builtins
 from pathlib import Path
 
 import pytest
-from engine.provider.models import ModelInfo
-from engine.runtime import Runtime, build_runtime
-from engine.testing.fakes import FakeCatalog, ScriptedProvider
+from src.provider.models import ModelInfo
+from src.runtime import Runtime, build_runtime
+from src.testing.fakes import FakeCatalog, ScriptedProvider
 
 
 class CountingCatalog(FakeCatalog):

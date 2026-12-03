@@ -5,9 +5,9 @@ from __future__ import annotations
 import struct
 
 import pytest
-from engine import media
-from engine.media import sniff_audio
-from engine.testing.media_fakes import mp4_bytes
+from src import media
+from src.media import sniff_audio
+from src.testing.media_fakes import mp4_bytes
 
 
 def wav(

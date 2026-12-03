@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import asyncio
 
-from engine.provider.models import ModelInfo
-from engine.testing.fakes import FakeCatalog
-from src.tui.screens.models import ModelPicker
-from src.tui.widgets.status import StatusBar
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.screens.models import ModelPicker
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry
+from src.provider.models import ModelInfo
+from src.testing.fakes import FakeCatalog
 from textual.screen import ModalScreen
 from textual.widgets import OptionList
 
@@ -66,7 +66,7 @@ class _Slow(FakeCatalog):
 
 
 async def test_a_lookup_timeout_shows_a_question_mark_and_a_warning(make_app: AppFactory, monkeypatch) -> None:
-    import src.tui.app as app_module
+    import cli.tui.app as app_module
 
     monkeypatch.setattr(app_module, "SHOW_TIMEOUT", 0.05)
     catalog = _Slow(["fake", "other"])

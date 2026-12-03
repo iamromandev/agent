@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from engine.session.records import RecordError
-from engine.usage import UsageRecord, UsageTotals, summary, usage_from_obj
+from src.session.records import RecordError
+from src.usage import UsageRecord, UsageTotals, summary, usage_from_obj
 
 
 def rec(model="m", i=100, o=20, ms=1000, compaction=False) -> UsageRecord:

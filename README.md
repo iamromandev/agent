@@ -38,7 +38,11 @@ agent/
 │   │   ├── docker-compose.yml
 │   │   └── pyproject.toml
 │   ├── cli/                # Python Typer CLI (`agent`) that talks to the API
-│   │   ├── src/            # main.py, command/, client/, config/
+│   │   ├── cli/            # main.py, command/, client/, config/, tui/
+│   │   ├── tests/
+│   │   └── pyproject.toml
+│   ├── engine/             # Python agent engine (package `src`), used by the CLI
+│   │   ├── src/
 │   │   ├── tests/
 │   │   └── pyproject.toml
 │   └── ui/                 # TypeScript React frontend (Bun workspace)

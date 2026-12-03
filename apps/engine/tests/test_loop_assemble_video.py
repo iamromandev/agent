@@ -8,20 +8,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.approval import Choice, Decision
-from engine.guardrails.setup import Guardrails
-from engine.loop import Agent
-from engine.mcp.trust import TrustStore
-from engine.mode import Mode
-from engine.permissions.setup import Rules, prepare
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.testing.image_fakes import png
-from engine.testing.media_fakes import fake_ffmpeg, fake_media, wav_bytes
-from engine.tools import default_tools
-from engine.tools import media as tools_media
-from engine.tools.base import ToolContext
-from engine.tools.media import AssembleVideoTool
+from src.approval import Choice, Decision
+from src.guardrails.setup import Guardrails
+from src.loop import Agent
+from src.mcp.trust import TrustStore
+from src.mode import Mode
+from src.permissions.setup import Rules, prepare
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.testing.image_fakes import png
+from src.testing.media_fakes import fake_ffmpeg, fake_media, wav_bytes
+from src.tools import default_tools
+from src.tools import media as tools_media
+from src.tools.base import ToolContext
+from src.tools.media import AssembleVideoTool
 
 ONCE = Decision(Choice.ONCE)
 CALL: dict[str, Any] = {

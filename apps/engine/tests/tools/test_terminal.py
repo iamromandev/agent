@@ -3,10 +3,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from engine.terminal import manager as manager_module
-from engine.terminal.manager import Terminal, TerminalManager
-from engine.tools.base import Prepared, Tool, ToolContext, ToolResult
-from engine.tools.terminal import TermRead, TermStart, TermStop
+from src.terminal import manager as manager_module
+from src.terminal.manager import Terminal, TerminalManager
+from src.tools.base import Prepared, Tool, ToolContext, ToolResult
+from src.tools.terminal import TermRead, TermStart, TermStop
 
 
 async def _prepare(tool: Tool, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:

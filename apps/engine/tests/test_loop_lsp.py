@@ -9,20 +9,20 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from engine.agents.loader import AgentDef, Agents
-from engine.approval import Choice, Decision
-from engine.events import AgentEvent, TurnEnded
-from engine.guardrails.setup import prepare as prepare_guard
-from engine.loop import INTERRUPTED, Agent
-from engine.lsp import server as server_module
-from engine.lsp.config import LspSetup, ServerSpec
-from engine.lsp.hub import LspHub
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.testing.helpers import wait_until
-from engine.testing.lsp_fakes import fake_lsp
-from engine.tools import default_tools, read_only_tools
-from engine.tools.base import ToolContext
+from src.agents.loader import AgentDef, Agents
+from src.approval import Choice, Decision
+from src.events import AgentEvent, TurnEnded
+from src.guardrails.setup import prepare as prepare_guard
+from src.loop import INTERRUPTED, Agent
+from src.lsp import server as server_module
+from src.lsp.config import LspSetup, ServerSpec
+from src.lsp.hub import LspHub
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.testing.helpers import wait_until
+from src.testing.lsp_fakes import fake_lsp
+from src.tools import default_tools, read_only_tools
+from src.tools.base import ToolContext
 
 ONCE = Decision(Choice.ONCE)
 Script = list[list[ProviderEvent | Gate]]

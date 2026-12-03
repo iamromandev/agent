@@ -13,8 +13,6 @@ dependencies = [
     "tortoise-orm[asyncpg, accel]==1.1.8",
     ### others ###
     "httpx==0.28.1",
-    ### engine ###
-    "agent-engine",
 ]
 
 [dependency-groups]
@@ -25,9 +23,6 @@ dev = [
     "pytest==9.1.1",
     "pytest-asyncio==1.4.0",
 ]
-
-[tool.uv.sources]
-agent-engine = { path = "../engine" }
 
 [tool.tortoise]
 tortoise_orm = "src.data.db.DB_CONFIG"

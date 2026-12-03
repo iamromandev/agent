@@ -3,7 +3,7 @@ language: "python"
 layer: "library"
 
 fileGroups:
-  sources: ["engine/**/*"]
+  sources: ["src/**/*"]
   configs: ["pyproject.toml", "ruff.toml", ".python-version"]
 
 # Apple Silicon Macs also get the `image` and `media` extras (mflux, mlx-audio, ...); elsewhere they are not installed.

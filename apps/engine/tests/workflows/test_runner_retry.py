@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.testing.workflow_data import answer, scenes, scenes_with, workflow
-from engine.workflows.manifest import load, save
-from engine.workflows.model import Workflow
+from src.testing.workflow_data import answer, scenes, scenes_with, workflow
+from src.workflows.manifest import load, save
+from src.workflows.model import Workflow
 
 from tests.workflows.test_runner import (
     FOLDER,
@@ -62,7 +62,7 @@ async def test_resume_asks_only_the_story_with_prompt_answer_and_error(tmp_path:
 
 
 async def test_esc_in_the_reask_after_a_declined_redo_leaves_the_manifest_alone(tmp_path: Path) -> None:
-    from engine.testing.fakes import Gate
+    from src.testing.fakes import Gate
 
     gate = Gate()
     env, wf = await invalid_run(tmp_path, scenes(4))

@@ -4,11 +4,11 @@ from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 import pytest
-from engine.terminal.manager import TerminalManager
-from engine.testing.helpers import assert_all_gone
-from engine.tools.base import ToolContext
+from src.terminal.manager import TerminalManager
+from src.testing.helpers import assert_all_gone
+from src.tools.base import ToolContext
 
-pytest_plugins = ["engine.testing.plugin"]
+pytest_plugins = ["src.testing.plugin"]
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

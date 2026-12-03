@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from src.tui.widgets.chat_input import PROMPT, ChatInput, InputRow
+from cli.tui.widgets.chat_input import PROMPT, ChatInput, InputRow
 from textual.color import Color
 from textual.widget import Widget
 

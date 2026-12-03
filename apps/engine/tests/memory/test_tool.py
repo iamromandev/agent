@@ -6,16 +6,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.approval import Decision
-from engine.loop import Agent
-from engine.memory.store import MemoryStore
-from engine.mode import Mode
-from engine.permissions.config import RuleFile
-from engine.permissions.rules import parse_rule
-from engine.permissions.setup import Rules
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.tools.base import ToolContext
+from src.approval import Decision
+from src.loop import Agent
+from src.memory.store import MemoryStore
+from src.mode import Mode
+from src.permissions.config import RuleFile
+from src.permissions.rules import parse_rule
+from src.permissions.setup import Rules
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.tools.base import ToolContext
 
 
 @pytest.fixture

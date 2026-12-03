@@ -6,7 +6,7 @@ import os
 import stat
 from pathlib import Path
 
-from engine.server.paths import log_path, pid_path, run_dir, socket_path
+from src.server.paths import log_path, pid_path, run_dir, socket_path
 
 
 def _mode(path: Path) -> int:

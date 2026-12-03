@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from engine.mcp.config import (
+from src.mcp.config import (
     ServerConfig,
     load_file,
 )
@@ -18,7 +18,7 @@ def write(path: Path, content: object) -> Path:
 # --- remote entries (R1-R3) ---
 
 import pytest  # noqa: E402
-from engine.mcp.config import check_url  # noqa: E402
+from src.mcp.config import check_url  # noqa: E402
 
 
 def load_one(tmp_path: Path, entry: object) -> tuple[list[ServerConfig], list[str]]:

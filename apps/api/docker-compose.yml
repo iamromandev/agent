@@ -27,8 +27,8 @@ services:
     container_name: server-agent-api
     restart: unless-stopped
     build:
-      context: ../..
-      dockerfile: apps/api/dockerfile
+      context: .
+      dockerfile: dockerfile
       target: local
       args:
         ENV: local

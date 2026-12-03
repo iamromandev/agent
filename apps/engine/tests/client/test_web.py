@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import httpx
-from engine.client import WebClient
+from src.client import WebClient
 
 URL = "http://site.test/page"
 

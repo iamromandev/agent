@@ -6,13 +6,13 @@ from typing import Any
 
 import httpx
 import pytest
-from engine.client import OllamaClient
-from engine.provider.base import (
+from src.client import OllamaClient
+from src.provider.base import (
     Message,
     ToolCall,
     ToolCallEvent,
 )
-from engine.provider.ollama import OllamaProvider
+from src.provider.ollama import OllamaProvider
 
 URL = "http://ollama.test"
 

@@ -10,16 +10,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from engine.configguard import ConfigGuard, GlobalMarker
-from engine.configwatch import Cause, ConfigWatch, WatchedSet
-from engine.format.runner import FormatHub
-from engine.lsp.config import LspSetup, ServerSpec
-from engine.lsp.hub import LspHub
-from engine.mcp.trust import TrustStore
-from engine.permissions.config import project_settings_path
-from engine.permissions.setup import Rules, prepare
-from engine.testing.helpers import assert_all_gone
-from engine.testing.lsp_fakes import fake_lsp
+from src.configguard import ConfigGuard, GlobalMarker
+from src.configwatch import Cause, ConfigWatch, WatchedSet
+from src.format.runner import FormatHub
+from src.lsp.config import LspSetup, ServerSpec
+from src.lsp.hub import LspHub
+from src.mcp.trust import TrustStore
+from src.permissions.config import project_settings_path
+from src.permissions.setup import Rules, prepare
+from src.testing.helpers import assert_all_gone
+from src.testing.lsp_fakes import fake_lsp
 
 
 class FakeMcp:

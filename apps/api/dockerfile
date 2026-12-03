@@ -42,10 +42,7 @@ RUN pip install --upgrade pip
 RUN pip install uv
 
 WORKDIR $INSTALL_DIR
-# The API's pyproject names agent-engine by the path ../engine, which from $INSTALL_DIR is the folder below.
-COPY apps/engine/pyproject.toml $INSTALL_DIR/../engine/pyproject.toml
-COPY apps/engine/engine $INSTALL_DIR/../engine/engine
-COPY apps/api/pyproject.toml $INSTALL_DIR
+COPY pyproject.toml $INSTALL_DIR
 
 RUN uv venv
 RUN uv pip install -r $INSTALL_DIR/pyproject.toml
@@ -66,14 +63,14 @@ ENV PW_DIR=$PW_DIR
 WORKDIR $WORK_DIR
 
 COPY --from=builder $INSTALL_DIR $INSTALL_DIR
-COPY apps/api $WORK_DIR
+COPY . $WORK_DIR
 
 
 ### prod image ###
 # Build with the target and the same build args the builder stage needs (it has no defaults):
 #   docker buildx build --platform linux/arm64 --target prod \
 #     --build-arg ENV=prod --build-arg WORK_DIR=/workdir --build-arg INSTALL_DIR=/opt/install \
-#     --build-arg PW_DIR=/pwdir -f apps/api/dockerfile -t <repository>:<tag> .   (from the repo root)
+#     --build-arg PW_DIR=/pwdir -t <repository>:<tag> api
 # Built on the shared base stage (the slim Python image), with dependencies copied from builder.
 # Only pyproject.toml, src and scripts are copied: no tests, docs or developer .env. It runs as a
 # non-root user and its default command serves without --reload. Migrations are a separate step:
@@ -95,9 +92,9 @@ RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin user
 WORKDIR $WORK_DIR
 
 COPY --from=builder $INSTALL_DIR $INSTALL_DIR
-COPY --chown=user:user apps/api/pyproject.toml $WORK_DIR/
-COPY --chown=user:user apps/api/src $WORK_DIR/src
-COPY --chown=user:user apps/api/scripts $WORK_DIR/scripts
+COPY --chown=user:user pyproject.toml $WORK_DIR/
+COPY --chown=user:user src $WORK_DIR/src
+COPY --chown=user:user scripts $WORK_DIR/scripts
 
 USER user
 

@@ -3,10 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from engine.search_web import SearchHit
-from engine.testing.fakes import FakeSearcher
-from engine.tools.base import Prepared, ToolContext, ToolResult
-from engine.tools.web_search import WebSearch
+from src.search_web import SearchHit
+from src.testing.fakes import FakeSearcher
+from src.tools.base import Prepared, ToolContext, ToolResult
+from src.tools.web_search import WebSearch
 
 
 @pytest.fixture

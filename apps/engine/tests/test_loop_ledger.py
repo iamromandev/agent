@@ -9,16 +9,16 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from engine.approval import Choice, Decision
-from engine.checkpoints.store import CheckpointStore
-from engine.events import AgentEvent, Notice
-from engine.guardrails.setup import Guardrails
-from engine.ledger import TurnLedger
-from engine.loop import Agent
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.tools import default_tools
-from engine.tools.base import ToolContext
+from src.approval import Choice, Decision
+from src.checkpoints.store import CheckpointStore
+from src.events import AgentEvent, Notice
+from src.guardrails.setup import Guardrails
+from src.ledger import TurnLedger
+from src.loop import Agent
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.tools import default_tools
+from src.tools.base import ToolContext
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

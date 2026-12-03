@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.events import AgentEvent, Notice
-from engine.loop import Agent
-from engine.provider.base import Done, Message, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.session import ToolMeta
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.tools.base import Tool, ToolContext
+from src.events import AgentEvent, Notice
+from src.loop import Agent
+from src.provider.base import Done, Message, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.session import ToolMeta
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.tools.base import Tool, ToolContext
 
 TODAY = date(2026, 11, 12)
 WINDOW = 1000  # limit 800; the system prompt alone is about 140 tokens, the default tool specs about 780 more

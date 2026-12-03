@@ -8,10 +8,10 @@ import shutil
 from pathlib import Path
 
 import pytest
-from engine.checkpoints.store import CheckpointStore
-from engine.guardrails.setup import Guardrails
-from engine.ledger import TurnLedger
-from engine.undo import CHANGED_BY_OTHER, FileChange, UndoTurn
+from src.checkpoints.store import CheckpointStore
+from src.guardrails.setup import Guardrails
+from src.ledger import TurnLedger
+from src.undo import CHANGED_BY_OTHER, FileChange, UndoTurn
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

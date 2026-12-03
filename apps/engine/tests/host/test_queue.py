@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from engine.host.queue import Queued, merge
+from src.host.queue import Queued, merge
 
 
 def _q(text: str) -> Queued:

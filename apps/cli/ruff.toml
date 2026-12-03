@@ -1,6 +1,6 @@
 target-version = "py315"
 line-length = 120
-src = ["src"]
+src = ["cli"]
 
 [lint]
 select = [
@@ -19,5 +19,5 @@ ignore = [
 
 [lint.per-file-ignores]
 # Typer declares options via default callables.
-"src/command/**/*.py" = ["B008"]
-"src/main.py" = ["B008"]
+"cli/command/**/*.py" = ["B008"]
+"cli/main.py" = ["B008"]

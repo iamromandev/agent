@@ -7,11 +7,11 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from engine.terminal.manager import Terminal, TerminalManager
-from engine.testing.helpers import assert_all_gone, wait_for_pids
-from src.tui.app import AgentApp
-from src.tui.widgets.terminal import TerminalPane, TerminalView
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.app import AgentApp
+from cli.tui.widgets.terminal import TerminalPane, TerminalView
+from cli.tui.widgets.transcript import NoticeEntry
+from src.terminal.manager import Terminal, TerminalManager
+from src.testing.helpers import assert_all_gone, wait_for_pids
 from textual.pilot import Pilot
 
 from tests.tui.conftest import AppFactory, type_and_send, until

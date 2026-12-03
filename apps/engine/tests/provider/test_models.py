@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import pytest
-from engine.provider.models import launch_model, pick_launch_model
-from engine.testing.fakes import FakeCatalog
+from src.provider.models import launch_model, pick_launch_model
+from src.testing.fakes import FakeCatalog
 
 
 @pytest.mark.parametrize("bad", [{"a": 1}])

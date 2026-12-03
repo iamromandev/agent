@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.instructions import (
+from src.instructions import (
     load_instructions,
 )
 

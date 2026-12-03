@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from src.tui.keys import encode
+from cli.tui.keys import encode
 
 
 @pytest.mark.parametrize(

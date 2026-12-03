@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from engine.approval import Grants
-from engine.mode import Mode
+from src.approval import Grants
+from src.mode import Mode
 
 
 def test_a_keyed_grant_is_not_covered_in_plan_mode() -> None:

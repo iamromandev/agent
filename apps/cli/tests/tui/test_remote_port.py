@@ -10,13 +10,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import cli.tui.remote as remote
 import pytest
-import src.tui.remote as remote
-from engine import Notice
-from engine.provider.base import Done, TextDelta
-from engine.testing.daemon import data_home, serve
-from engine.testing.helpers import wait_until
-from src.tui.remote import UNSAVED_LOST, DaemonGone, Reconnected, RemotePort
+from cli.tui.remote import UNSAVED_LOST, DaemonGone, Reconnected, RemotePort
+from src import Notice
+from src.provider.base import Done, TextDelta
+from src.testing.daemon import data_home, serve
+from src.testing.helpers import wait_until
 
 __all__ = ["data_home", "serve"]
 

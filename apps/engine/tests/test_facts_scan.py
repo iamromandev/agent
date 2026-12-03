@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.facts import scan
+from src.facts import scan
 
 # makefile (R2, AC1)
 

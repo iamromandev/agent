@@ -6,9 +6,9 @@ import asyncio
 import json
 from pathlib import Path
 
-from engine.configwatch import Cause
-from engine.runtime import build_runtime
-from engine.testing.fakes import FakeCatalog, ScriptedProvider
+from src.configwatch import Cause
+from src.runtime import build_runtime
+from src.testing.fakes import FakeCatalog, ScriptedProvider
 
 
 def _workspace(tmp_path: Path) -> Path:

@@ -6,13 +6,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.provider.base import Message, ToolCall
-from engine.todo import (
+from src.provider.base import Message, ToolCall
+from src.todo import (
     TodoItem,
     current_todos,
 )
-from engine.tools.base import ToolContext, ToolResult
-from engine.tools.todo import TodoTool
+from src.tools.base import ToolContext, ToolResult
+from src.tools.todo import TodoTool
 
 
 def item(content: str = "x", status: str = "pending") -> dict[str, str]:

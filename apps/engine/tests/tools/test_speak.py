@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.guardrails.setup import Guardrails
-from engine.testing.helpers import assert_all_gone, wait_until
-from engine.testing.media_fakes import fake_speech
-from engine.tools import media as tools_media
-from engine.tools.base import Prepared, ToolContext, ToolResult
-from engine.tools.media import SpeakTool
+from src.guardrails.setup import Guardrails
+from src.testing.helpers import assert_all_gone, wait_until
+from src.testing.media_fakes import fake_speech
+from src.tools import media as tools_media
+from src.tools.base import Prepared, ToolContext, ToolResult
+from src.tools.media import SpeakTool
 
 TEXT = "Every morning, Mia climbed the hill."
 

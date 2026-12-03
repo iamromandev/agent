@@ -7,19 +7,19 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from engine.approval import Decision
-from engine.events import AgentEvent, TurnEnded
-from engine.guardrails.setup import prepare as prepare_guard
-from engine.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
-from engine.hooks.runner import HookRun
-from engine.hooks.setup import Hooks
-from engine.loop import Agent
-from engine.permissions.rules import Source
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.session import Recorder
-from engine.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.tools import default_tools, read_only_tools
-from engine.tools.base import ToolContext
+from src.approval import Decision
+from src.events import AgentEvent, TurnEnded
+from src.guardrails.setup import prepare as prepare_guard
+from src.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
+from src.hooks.runner import HookRun
+from src.hooks.setup import Hooks
+from src.loop import Agent
+from src.permissions.rules import Source
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.session import Recorder
+from src.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.tools import default_tools, read_only_tools
+from src.tools.base import ToolContext
 
 Script = list[list[ProviderEvent | Gate]]
 GITHUB = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"

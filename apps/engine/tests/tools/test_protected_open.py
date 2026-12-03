@@ -7,10 +7,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from engine.guardrails.setup import prepare
-from engine.tools import fs
-from engine.tools.base import Prepared, ToolContext, ToolResult
-from engine.tools.fs import ReadTool
+from src.guardrails.setup import prepare
+from src.tools import fs
+from src.tools.base import Prepared, ToolContext, ToolResult
+from src.tools.fs import ReadTool
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def swap_on_open(monkeypatch: pytest.MonkeyPatch, link: Path) -> Callable[[Path]
         monkeypatch.setattr(os, "open", hooked)
         # `resolve_path` would resolve the link to the harmless file at check time and the open would never see it
         monkeypatch.setattr(fs, "resolve_path", lambda ctx, raw: link)
-        monkeypatch.setattr("engine.tools.search.resolve_path", lambda ctx, raw: link)
+        monkeypatch.setattr("src.tools.search.resolve_path", lambda ctx, raw: link)
 
     return arm
 

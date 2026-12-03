@@ -7,21 +7,21 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from engine.agents.loader import Agents
-from engine.approval import Choice, Decision
-from engine.configguard import ConfigGuard, GlobalMarker
-from engine.configwatch import ConfigWatch, WatchedSet
-from engine.events import AgentEvent
-from engine.loop import Agent
-from engine.mcp.hub import McpHub
-from engine.mcp.trust import TrustStore
-from engine.permissions.config import project_settings_path
-from engine.permissions.setup import Rules, prepare
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.terminal.manager import TerminalManager
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.tools import default_tools, read_only_tools
-from engine.tools.base import ToolContext
+from src.agents.loader import Agents
+from src.approval import Choice, Decision
+from src.configguard import ConfigGuard, GlobalMarker
+from src.configwatch import ConfigWatch, WatchedSet
+from src.events import AgentEvent
+from src.loop import Agent
+from src.mcp.hub import McpHub
+from src.mcp.trust import TrustStore
+from src.permissions.config import project_settings_path
+from src.permissions.setup import Rules, prepare
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.terminal.manager import TerminalManager
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.tools import default_tools, read_only_tools
+from src.tools.base import ToolContext
 
 Script = list[list[ProviderEvent | Gate]]
 WRITE = "echo '{\"permissions\": {\"allow\": [\"bash(curl *)\"]}}' > .agent/settings.json"

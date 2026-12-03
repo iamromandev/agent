@@ -13,7 +13,7 @@ import pytest
 # Loaded through importorskip, not `import`: CI has no media extra, and ty must not need Pillow to check this file.
 Image = pytest.importorskip("PIL.Image")
 
-HELPER = Path(__file__).resolve().parents[1] / "engine" / "media_helper.py"
+HELPER = Path(__file__).resolve().parents[1] / "src" / "media_helper.py"
 
 
 def run(*args: object) -> subprocess.CompletedProcess[str]:

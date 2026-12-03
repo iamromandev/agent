@@ -5,10 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from engine.provider.base import Done, TextDelta
-from src.tui.app import AgentApp
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.path_suggestions import PathSuggestions
+from cli.tui.app import AgentApp
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.path_suggestions import PathSuggestions
+from src.provider.base import Done, TextDelta
 from textual.pilot import Pilot
 
 from tests.tui.conftest import AppFactory, scripted, settled, until

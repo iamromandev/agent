@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.guardrails.setup import Guardrails
-from engine.imagegen import EDIT_COMMAND, EDIT_EXTRA, UPSCALE_COMMAND, UPSCALE_EXTRA, MfluxGenerator
-from engine.testing.image_fakes import fake_composite, fake_mflux, png
-from engine.tools.base import Prepared, ToolContext, ToolResult
-from engine.tools.image import EditImageTool
+from src.guardrails.setup import Guardrails
+from src.imagegen import EDIT_COMMAND, EDIT_EXTRA, UPSCALE_COMMAND, UPSCALE_EXTRA, MfluxGenerator
+from src.testing.image_fakes import fake_composite, fake_mflux, png
+from src.tools.base import Prepared, ToolContext, ToolResult
+from src.tools.image import EditImageTool
 
 REGION = [{"shape": "rect", "x": 0, "y": 0, "w": 100, "h": 100}]
 
@@ -31,7 +31,7 @@ def env(tmp_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch) -> dic
     monkeypatch.setenv("FAKE_MFLUX_DUMP", str(tmp_path / "edit.json"))
     monkeypatch.setenv("FAKE_UPSCALE_DUMP", str(tmp_path / "up.json"))
     helper = fake_composite(folder)
-    monkeypatch.setattr("engine.tools.image.COMPOSITE_HELPER", helper)
+    monkeypatch.setattr("src.tools.image.COMPOSITE_HELPER", helper)
     return {
         "edit": fake_mflux(folder, EDIT_COMMAND),
         "up": fake_mflux(folder, UPSCALE_COMMAND, "FAKE_UPSCALE"),

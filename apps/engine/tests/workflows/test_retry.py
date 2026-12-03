@@ -4,8 +4,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from engine.workflows.model import PlannedCall, Step, Workflow
-from engine.workflows.retry import merge_calls, redo_targets
+from src.workflows.model import PlannedCall, Step, Workflow
+from src.workflows.retry import merge_calls, redo_targets
 
 
 def wf(*steps: Step) -> Workflow:

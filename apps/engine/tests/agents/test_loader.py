@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from engine.agents.loader import load_agents
+from src.agents.loader import load_agents
 
 GOOD = "---\ndescription: Reviews code\n---\nYou review.\n"
 

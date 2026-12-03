@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.tools.base import Prepared, Tool, ToolContext, ToolResult
-from engine.tools.fs import EditTool, WriteTool
+from src.tools.base import Prepared, Tool, ToolContext, ToolResult
+from src.tools.fs import EditTool, WriteTool
 
 
 async def _prepare(tool: Tool, ctx: ToolContext, **args: Any) -> Prepared | ToolResult:

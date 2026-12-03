@@ -7,11 +7,11 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from engine.config.settings import get_settings
-from engine.imagegen import COMMAND, EDIT_COMMAND, UPSCALE_COMMAND
-from engine.runtime import Runtime, build_runtime
-from engine.testing.fakes import FakeCatalog, ScriptedProvider
-from engine.testing.image_fakes import fake_mflux
+from src.config.settings import get_settings
+from src.imagegen import COMMAND, EDIT_COMMAND, UPSCALE_COMMAND
+from src.runtime import Runtime, build_runtime
+from src.testing.fakes import FakeCatalog, ScriptedProvider
+from src.testing.image_fakes import fake_mflux
 
 
 @pytest.fixture(autouse=True)
@@ -53,7 +53,7 @@ def _finder(generate: Path | None, edit: Path | str | None = "same", upscale: Pa
 def test_close_cancels_a_running_pull_and_kill_all_reaches_the_puller(
     ws: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("engine.imagegen.find_mflux", _finder(fake_mflux(tmp_path)))
+    monkeypatch.setattr("src.imagegen.find_mflux", _finder(fake_mflux(tmp_path)))
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
     monkeypatch.setenv("FAKE_MFLUX_MODE", "sleep")
     monkeypatch.setenv("FAKE_MFLUX_PIDS", str(tmp_path / "pids"))

@@ -5,7 +5,7 @@ layer: "application"
 dependsOn: ["engine"]
 
 fileGroups:
-  sources: ["src/**/*", "evals/**/*", "/apps/engine/engine/**/*"]
+  sources: ["cli/**/*", "evals/**/*", "/apps/engine/src/**/*"]
   configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/engine/pyproject.toml"]
 
 # Apple Silicon Macs also get the `image` extra (mflux, for the generate_image tool) and the `media` extra (mlx-audio,

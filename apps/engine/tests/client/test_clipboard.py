@@ -9,8 +9,8 @@ import time
 from pathlib import Path
 
 import pytest
-from engine.client import clipboard
-from engine.client.clipboard import ClipboardUnsupported, read_clipboard_image
+from src.client import clipboard
+from src.client.clipboard import ClipboardUnsupported, read_clipboard_image
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
 

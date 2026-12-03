@@ -3,10 +3,10 @@ from __future__ import annotations
 import os
 
 import pytest
-from engine.provider.base import Done, TextDelta
-from engine.testing.fakes import Gate
-from src.tui.widgets.status import StatusBar
-from src.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
+from src.provider.base import Done, TextDelta
+from src.testing.fakes import Gate
 
 from tests.tui.conftest import AppFactory, reached, settled, type_and_send, until
 

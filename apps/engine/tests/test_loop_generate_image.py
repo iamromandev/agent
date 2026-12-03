@@ -7,20 +7,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.approval import Choice, Decision
-from engine.checkpoints.store import CheckpointStore
-from engine.events import AgentEvent
-from engine.guardrails.setup import Guardrails
-from engine.imagegen import MfluxGenerator
-from engine.loop import Agent
-from engine.mcp.trust import TrustStore
-from engine.mode import Mode
-from engine.permissions.setup import Rules, prepare
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.testing.image_fakes import fake_mflux
-from engine.tools import default_tools
-from engine.tools.base import ToolContext
+from src.approval import Choice, Decision
+from src.checkpoints.store import CheckpointStore
+from src.events import AgentEvent
+from src.guardrails.setup import Guardrails
+from src.imagegen import MfluxGenerator
+from src.loop import Agent
+from src.mcp.trust import TrustStore
+from src.mode import Mode
+from src.permissions.setup import Rules, prepare
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.testing.image_fakes import fake_mflux
+from src.tools import default_tools
+from src.tools.base import ToolContext
 
 ONCE = Decision(Choice.ONCE)
 CALL: dict[str, Any] = {"prompt": "a plane", "path": "icon.png", "width": 256, "height": 256, "seed": 1}
@@ -58,7 +58,7 @@ def _agent(
     script: list[list[ProviderEvent | Gate]] | None = None,
     checkpoints: CheckpointStore | None = None,
 ) -> tuple[Agent, ScriptedProvider, RecordingApprover]:
-    from engine.tools.image import GenerateImageTool
+    from src.tools.image import GenerateImageTool
 
     folder = tmp_path / "bin"
     folder.mkdir(exist_ok=True)

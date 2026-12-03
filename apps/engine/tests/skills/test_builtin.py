@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
-from engine.skills.loader import FILE, builtin_skills_dir, parse_skill
+from src.skills.loader import FILE, builtin_skills_dir, parse_skill
 
 NAMES = ["commit", "debug", "tdd"]
 

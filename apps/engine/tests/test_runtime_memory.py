@@ -7,10 +7,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from engine.config.settings import get_settings
-from engine.loop import Agent
-from engine.runtime import build_runtime
-from engine.testing.fakes import FakeCatalog, RecordingApprover, ScriptedProvider
+from src.config.settings import get_settings
+from src.loop import Agent
+from src.runtime import build_runtime
+from src.testing.fakes import FakeCatalog, RecordingApprover, ScriptedProvider
 
 
 @pytest.fixture(autouse=True)

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.guardrails.setup import Guardrails
-from engine.image_pull import ImagePuller, Role, free_space, model_status
-from engine.imagegen import EDIT_EXTRA, UPSCALE_EXTRA, MfluxGenerator
-from engine.testing.image_fakes import fake_mflux
+from src.guardrails.setup import Guardrails
+from src.image_pull import ImagePuller, Role, free_space, model_status
+from src.imagegen import EDIT_EXTRA, UPSCALE_EXTRA, MfluxGenerator
+from src.testing.image_fakes import fake_mflux
 
 FILES = ("seedvr2_ema_3b_fp16.safetensors", "ema_vae_fp16.safetensors")
 REPO_DIR = "models--numz--SeedVR2_comfyUI"

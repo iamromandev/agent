@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 
 import pytest
-from engine.configwatch import TrustRevoked
-from engine.mcp.trust import TrustStore
-from engine.permissions.config import project_settings_path
-from engine.permissions.setup import Rules, prepare
+from src.configwatch import TrustRevoked
+from src.mcp.trust import TrustStore
+from src.permissions.config import project_settings_path
+from src.permissions.setup import Rules, prepare
 
 
 class Launch:

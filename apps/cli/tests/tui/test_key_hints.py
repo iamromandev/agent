@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from engine.provider.base import Done, TextDelta
-from engine.testing.fakes import Gate
-from src.tui import StartChoice
-from src.tui.widgets.chat_input import ChatInput, InputRow
-from src.tui.widgets.key_hints import KeyHints
-from src.tui.widgets.status import StatusBar
+from cli.tui import StartChoice
+from cli.tui.widgets.chat_input import ChatInput, InputRow
+from cli.tui.widgets.key_hints import KeyHints
+from cli.tui.widgets.status import StatusBar
+from src.provider.base import Done, TextDelta
+from src.testing.fakes import Gate
 from textual.color import Color
 from textual.widget import Widget
 

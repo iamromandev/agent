@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from engine.imagegen import ImageProgress, ProgressParser
+from src.imagegen import ImageProgress, ProgressParser
 
 S3 = b" 33%|\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x8e      | 3/9 [01:14<02:26, 24.35s/it]\r"
 

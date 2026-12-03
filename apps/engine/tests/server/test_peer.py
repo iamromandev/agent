@@ -1,7 +1,7 @@
 import socket
 
 import pytest
-from engine.server.peer import peer_uid
+from src.server.peer import peer_uid
 
 
 def test_a_non_unix_socket_is_refused() -> None:

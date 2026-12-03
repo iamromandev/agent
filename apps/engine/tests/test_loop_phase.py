@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from datetime import date
 
-from engine.approval import Decision
-from engine.events import AgentEvent, Phase
-from engine.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
-from engine.hooks.setup import Hooks
-from engine.loop import Agent
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.tools import default_tools, read_only_tools
-from engine.tools.base import ToolContext
+from src.approval import Decision
+from src.events import AgentEvent, Phase
+from src.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
+from src.hooks.setup import Hooks
+from src.loop import Agent
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.tools import default_tools, read_only_tools
+from src.tools.base import ToolContext
 
 Script = list[list[ProviderEvent | Gate]]
 

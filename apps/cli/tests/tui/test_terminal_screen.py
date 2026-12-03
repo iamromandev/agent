@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pyte
-from src.tui.terminal_screen import TerminalScreen
+from cli.tui.terminal_screen import TerminalScreen
 
 
 def feed(screen: pyte.Screen, text: str) -> None:

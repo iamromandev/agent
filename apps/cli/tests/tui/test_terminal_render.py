@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pyte
-from src.tui.terminal_render import line_strip, screen_strips
-from src.tui.terminal_screen import TerminalScreen
+from cli.tui.terminal_render import line_strip, screen_strips
+from cli.tui.terminal_screen import TerminalScreen
 from textual.strip import Strip
 
 

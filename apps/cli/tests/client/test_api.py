@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import httpx
-from src.client import ApiClient
+from cli.client import ApiClient
 
 
 def _client(handler) -> ApiClient:

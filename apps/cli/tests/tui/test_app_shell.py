@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from engine.mode import Mode
-from engine.provider.base import Done, TextDelta
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.status import StatusBar
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.status import StatusBar
+from src.mode import Mode
+from src.provider.base import Done, TextDelta
 
 from tests.tui.conftest import AppFactory, scripted, settled
 

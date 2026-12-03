@@ -10,11 +10,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from engine.checkpoints.git import find_git
-from engine.guardrails.setup import Guardrails
-from engine.tasks.apply import ApplyReport, ChosenJob, apply_jobs
-from engine.tasks.worktree import WorktreeStore
-from engine.undo import UndoLog
+from src.checkpoints.git import find_git
+from src.guardrails.setup import Guardrails
+from src.tasks.apply import ApplyReport, ChosenJob, apply_jobs
+from src.tasks.worktree import WorktreeStore
+from src.undo import UndoLog
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

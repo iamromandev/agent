@@ -6,7 +6,7 @@ import importlib.util
 from dataclasses import dataclass
 from types import ModuleType
 
-from engine.media import SPEECH_HELPER
+from src.media import SPEECH_HELPER
 
 
 def load_helper() -> ModuleType:

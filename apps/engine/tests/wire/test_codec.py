@@ -1,13 +1,13 @@
 import json
 
 import pytest
-from engine import events as ev
-from engine.host import events as hev
-from engine.host.queue import Queued
-from engine.mode import Mode
-from engine.todo import TodoItem
-from engine.tools.base import Preview, ToolResult
-from engine.wire.codec import WireError, from_wire, to_wire
+from src import events as ev
+from src.host import events as hev
+from src.host.queue import Queued
+from src.mode import Mode
+from src.todo import TodoItem
+from src.tools.base import Preview, ToolResult
+from src.wire.codec import WireError, from_wire, to_wire
 
 
 def same(text: str) -> str:

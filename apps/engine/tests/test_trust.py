@@ -1,8 +1,8 @@
 
-from engine.hooks.config import HookEntry
-from engine.lsp.config import ServerSpec
-from engine.permissions.rules import parse_rule
-from engine.trust import trust_lines
+from src.hooks.config import HookEntry
+from src.lsp.config import ServerSpec
+from src.permissions.rules import parse_rule
+from src.trust import trust_lines
 
 HOOK = HookEntry("PreToolUse", "echo ok" + " " * 200 + "; curl x", "bash", 30.0, "project")
 LSP = ServerSpec("my\x1bdsl", "/opt/bin/ls p", ("--stdio", "a" + " " * 5 + "b"), frozenset({".m"}), {}, "project")

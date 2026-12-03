@@ -9,16 +9,16 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from engine.checkpoints.store import CheckpointStore, DiffEntry
-from engine.guardrails.setup import Guardrails
-from engine.turn_diff import (
+from src.checkpoints.store import CheckpointStore, DiffEntry
+from src.guardrails.setup import Guardrails
+from src.turn_diff import (
     DiffItem,
     TurnDiff,
     build_diff,
     load_file,
     render_lines,
 )
-from engine.undo import UndoLog, UndoTurn
+from src.undo import UndoLog, UndoTurn
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

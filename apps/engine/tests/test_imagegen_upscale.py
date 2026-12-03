@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.guardrails.setup import Guardrails
-from engine.imagegen import (
+from src.guardrails.setup import Guardrails
+from src.imagegen import (
     DEFAULT_UPSCALE_MODEL,
     MAX_UPSCALE_SIDE,
     UPSCALE_COMMAND,

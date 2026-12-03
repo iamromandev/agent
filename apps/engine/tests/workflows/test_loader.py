@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.workflows.loader import FORBIDDEN_TOOLS, load_workflows
+from src.workflows.loader import FORBIDDEN_TOOLS, load_workflows
 
 
 def reel(**over: Any) -> dict[str, Any]:

@@ -4,9 +4,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from engine.guardrails.setup import Guardrails, prepare
-from engine.tools.base import Prepared, ToolContext, ToolResult
-from engine.tools.search import GlobTool, GrepTool
+from src.guardrails.setup import Guardrails, prepare
+from src.tools.base import Prepared, ToolContext, ToolResult
+from src.tools.search import GlobTool, GrepTool
 
 
 def prepare_guard(home: Path) -> Guardrails:

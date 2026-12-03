@@ -7,21 +7,21 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from engine.approval import Choice, Decision
-from engine.events import AgentEvent, EventSink
-from engine.format.config import FormatSetup, FormatterSpec
-from engine.format.runner import FormatHub
-from engine.guardrails.setup import prepare as prepare_guard
-from engine.loop import Agent
-from engine.lsp import server as server_module
-from engine.lsp.config import LspSetup, ServerSpec
-from engine.lsp.hub import LspHub
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.testing.format_fakes import fake_formatter
-from engine.testing.lsp_fakes import fake_lsp
-from engine.tools import default_tools
-from engine.tools.base import ToolContext
+from src.approval import Choice, Decision
+from src.events import AgentEvent, EventSink
+from src.format.config import FormatSetup, FormatterSpec
+from src.format.runner import FormatHub
+from src.guardrails.setup import prepare as prepare_guard
+from src.loop import Agent
+from src.lsp import server as server_module
+from src.lsp.config import LspSetup, ServerSpec
+from src.lsp.hub import LspHub
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.testing.format_fakes import fake_formatter
+from src.testing.lsp_fakes import fake_lsp
+from src.tools import default_tools
+from src.tools.base import ToolContext
 
 ONCE = Decision(Choice.ONCE)
 Script = list[list[ProviderEvent | Gate]]

@@ -6,19 +6,19 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from engine.events import AgentEvent, WorkflowLine, WorkflowProgress
-from engine.loop import Agent
-from engine.permissions.setup import Rules
-from engine.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.testing.workflow_data import answer, reel_data, scenes, workflow
-from engine.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak
-from engine.tools.base import Tool, ToolContext
-from engine.workflows.loader import parse_workflow
-from engine.workflows.manifest import load
-from engine.workflows.model import PlanSummary, RunResult, Workflow
-from engine.workflows.runner import WorkflowRunner
-from engine.workflows.runs import RunIndex
-from engine.workflows.timings import TimingStore
+from src.events import AgentEvent, WorkflowLine, WorkflowProgress
+from src.loop import Agent
+from src.permissions.setup import Rules
+from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.testing.workflow_data import answer, reel_data, scenes, workflow
+from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak
+from src.tools.base import Tool, ToolContext
+from src.workflows.loader import parse_workflow
+from src.workflows.manifest import load
+from src.workflows.model import PlanSummary, RunResult, Workflow
+from src.workflows.runner import WorkflowRunner
+from src.workflows.runs import RunIndex
+from src.workflows.timings import TimingStore
 
 NOW = datetime(2026, 11, 20, 10, 30, tzinfo=UTC)
 RUN = "20261120-1030-cats"

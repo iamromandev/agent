@@ -7,8 +7,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from engine.terminal.pty import PtyProcess
-from engine.testing.helpers import gone
+from src.terminal.pty import PtyProcess
+from src.testing.helpers import gone
 
 SpawnFn = Callable[..., PtyProcess]
 

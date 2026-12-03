@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
-from engine.config import Settings, get_settings
 from pydantic import ValidationError
+from src.config import Settings, get_settings
 
 
 @pytest.fixture(autouse=True)

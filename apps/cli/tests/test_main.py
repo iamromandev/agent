@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import cli.tui
 import pytest
-import src.tui
 import typer.rich_utils
-from src.main import app
-from src.tui import StartChoice
+from cli.main import app
+from cli.tui import StartChoice
 from typer.testing import CliRunner
 
 runner = CliRunner()
@@ -20,7 +20,7 @@ def plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class Opened(list):
-    """What `src.tui.run` was called with: `(workspace, start)` items, and the `--model` values in `models`."""
+    """What `cli.tui.run` was called with: `(workspace, start)` items, and the `--model` values in `models`."""
 
     models: list[str | None]
     shared: list[bool]
@@ -28,7 +28,7 @@ class Opened(list):
 
 @pytest.fixture
 def opened(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[Path, StartChoice]]:
-    """What `src.tui.run` was called with."""
+    """What `cli.tui.run` was called with."""
     calls = Opened()
     calls.models = []
     calls.shared = []
@@ -38,7 +38,7 @@ def opened(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[Path, 
         calls.models.append(model)
         calls.shared.append(shared)
 
-    monkeypatch.setattr(src.tui, "run", fake_run)
+    monkeypatch.setattr(cli.tui, "run", fake_run)
     monkeypatch.chdir(tmp_path)
     return calls
 
@@ -69,7 +69,7 @@ def test_the_removed_headless_options_are_unknown_options(opened: Opened, args: 
 
 
 class DaemonCalls(list):
-    """What `engine.server.serve.serve` and `stop` were called with, as `(name, workspace)`; `running` is what `stop`
+    """What `src.server.serve.serve` and `stop` were called with, as `(name, workspace)`; `running` is what `stop`
     answers."""
 
     running = True
@@ -77,7 +77,7 @@ class DaemonCalls(list):
 
 @pytest.fixture
 def daemon_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> DaemonCalls:
-    import engine.server.serve as served
+    import src.server.serve as served
 
     calls = DaemonCalls()
 
@@ -110,8 +110,8 @@ def test_serve_runs_the_daemon_for_this_folder_and_passes_its_exit_code(
 def test_stop_reports_an_unusable_run_folder_in_one_line_and_exits_1(
     daemon_calls: DaemonCalls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import engine.server.serve as served
-    from engine.server.paths import RunDirError
+    import src.server.serve as served
+    from src.server.paths import RunDirError
 
     def refused(workspace: Path) -> bool:
         raise RunDirError("/x/agent/run is not owned by the current user")

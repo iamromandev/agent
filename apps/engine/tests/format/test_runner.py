@@ -6,11 +6,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from engine.format.config import FormatSetup, FormatterSpec
-from engine.format.runner import FormatHub
-from engine.guardrails.setup import Guardrails
-from engine.lsp.config import Source, take_fingerprint
-from engine.testing.format_fakes import fake_formatter
+from src.format.config import FormatSetup, FormatterSpec
+from src.format.runner import FormatHub
+from src.guardrails.setup import Guardrails
+from src.lsp.config import Source, take_fingerprint
+from src.testing.format_fakes import fake_formatter
 
 EXTS = frozenset({".txt", ".pem"})
 

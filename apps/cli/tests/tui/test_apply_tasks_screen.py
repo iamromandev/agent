@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from engine.approval import ApplyJob, ApplyRequest
+from cli.tui.screens.apply_tasks import ApplyTasksScreen
 from rich.text import Text
-from src.tui.screens.apply_tasks import ApplyTasksScreen
+from src.approval import ApplyJob, ApplyRequest
 from textual.app import App, ComposeResult
 from textual.widgets import Checkbox, Static
 
@@ -47,6 +47,6 @@ async def test_descriptions_and_file_names_are_shown_as_plain_escaped_text_never
 
 
 def test_the_apply_dialog_is_one_of_the_screens_that_keep_the_apps_own_keys_out() -> None:
-    from src.tui.app import DIALOGS
+    from cli.tui.app import DIALOGS
 
     assert ApplyTasksScreen in DIALOGS

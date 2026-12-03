@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from engine.undo import CHANGED, UndoLog, UndoTurn, restore_turn
+from src.undo import CHANGED, UndoLog, UndoTurn, restore_turn
 
 
 @pytest.fixture

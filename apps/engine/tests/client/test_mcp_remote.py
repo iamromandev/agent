@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
-from engine.client.mcp import SdkConnector
-from engine.guardrails.env import EnvFilter
-from engine.guardrails.setup import Guardrails
-from engine.mcp.config import ServerConfig
-from engine.mcp.contract import McpError
+from src.client.mcp import SdkConnector
+from src.guardrails.env import EnvFilter
+from src.guardrails.setup import Guardrails
+from src.mcp.config import ServerConfig
+from src.mcp.contract import McpError
 
 from tests.fixtures.http_mcp import serve_mcp
 

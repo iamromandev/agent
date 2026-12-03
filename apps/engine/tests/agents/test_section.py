@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.agents.loader import SECTION_CHARS, AgentDef, Agents
+from src.agents.loader import SECTION_CHARS, AgentDef, Agents
 
 
 def agent(name: str, description: str) -> AgentDef:

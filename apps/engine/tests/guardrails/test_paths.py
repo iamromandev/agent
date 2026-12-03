@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
-from engine.guardrails.paths import ProtectedPaths
+from src.guardrails.paths import ProtectedPaths
 
 
 @pytest.fixture

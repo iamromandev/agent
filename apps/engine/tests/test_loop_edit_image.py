@@ -9,20 +9,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.approval import Choice, Decision
-from engine.checkpoints.store import CheckpointStore
-from engine.guardrails.setup import Guardrails
-from engine.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
-from engine.loop import Agent
-from engine.mcp.trust import TrustStore
-from engine.mode import Mode
-from engine.permissions.setup import Rules, prepare
-from engine.provider.base import Done, Image, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from engine.testing.image_fakes import fake_mflux, png
-from engine.tools import default_tools
-from engine.tools.base import ToolContext
-from engine.tools.image import EditImageTool
+from src.approval import Choice, Decision
+from src.checkpoints.store import CheckpointStore
+from src.guardrails.setup import Guardrails
+from src.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
+from src.loop import Agent
+from src.mcp.trust import TrustStore
+from src.mode import Mode
+from src.permissions.setup import Rules, prepare
+from src.provider.base import Done, Image, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.testing.image_fakes import fake_mflux, png
+from src.tools import default_tools
+from src.tools.base import ToolContext
+from src.tools.image import EditImageTool
 
 ONCE = Decision(Choice.ONCE)
 PASTE = Image("png", png(40, 30) + b"pasted", "clipboard")

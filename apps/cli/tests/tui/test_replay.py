@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from engine.session import TranscriptItem
-from src.tui.styles import ICONS
-from src.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
+from cli.tui.styles import ICONS
+from cli.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
+from src.session import TranscriptItem
 
 from tests.tui.conftest import AppFactory
 

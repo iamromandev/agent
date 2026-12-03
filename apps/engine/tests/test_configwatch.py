@@ -7,8 +7,8 @@ import os
 from pathlib import Path
 
 import pytest
-from engine import configwatch
-from engine.configwatch import (
+from src import configwatch
+from src.configwatch import (
     Cause,
     Change,
     ConfigWatch,

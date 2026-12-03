@@ -4,7 +4,7 @@ import json
 
 import httpx
 import pytest
-from engine.client import OllamaClient, OllamaError, OllamaUnreachable
+from src.client import OllamaClient, OllamaError, OllamaUnreachable
 
 URL = "http://ollama.test"
 
@@ -38,7 +38,7 @@ async def test_models_read_timeout_is_not_unreachable() -> None:
     [({"general.architecture": "qwen2", "qwen2.context_length": 32768, "llama.context_length": 1}, 32768)],
 )
 async def test_catalog_reads_the_context_length(info: dict, expected: int | None) -> None:
-    from engine.client.ollama import OllamaCatalog
+    from src.client.ollama import OllamaCatalog
 
     async def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"model_info": info})

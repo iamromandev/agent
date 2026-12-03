@@ -7,10 +7,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from engine.session import SessionStore, sessions_root
-from src.tui import StartChoice
-from src.tui.styles import ICONS
-from src.tui.widgets.transcript import NoticeEntry, UserEntry
+from cli.tui import StartChoice
+from cli.tui.styles import ICONS
+from cli.tui.widgets.transcript import NoticeEntry, UserEntry
+from src.session import SessionStore, sessions_root
 
 from tests.tui.conftest import AppFactory, chat, settled, type_and_send, until
 

@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.approval import Choice, Decision
-from engine.events import AgentEvent, Notice
-from engine.loop import Agent
-from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from engine.testing.fakes import Gate, MemoryRecorder, RecordedUndo, RecordingApprover, ScriptedProvider
-from engine.tools import default_tools
-from engine.tools.base import ToolContext
+from src.approval import Choice, Decision
+from src.events import AgentEvent, Notice
+from src.loop import Agent
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordedUndo, RecordingApprover, ScriptedProvider
+from src.tools import default_tools
+from src.tools.base import ToolContext
 
 ONCE = Decision(Choice.ONCE)
 
@@ -103,7 +103,7 @@ async def test_a_cancel_during_undo_still_cuts_the_history_and_records_it(
             assert release.wait(5.0)
         real(path)
 
-    monkeypatch.setattr("engine.undo.os.unlink", slow_unlink)
+    monkeypatch.setattr("src.undo.os.unlink", slow_unlink)
     task = asyncio.create_task(agent.undo(Events()))
     assert await asyncio.to_thread(started.wait, 5.0)
 

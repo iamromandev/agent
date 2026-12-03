@@ -16,7 +16,7 @@ Image = pytest.importorskip("PIL.Image")
 ImageOps = pytest.importorskip("PIL.ImageOps")
 np = pytest.importorskip("numpy")
 
-HELPER = Path(__file__).resolve().parents[1] / "engine" / "composite_helper.py"
+HELPER = Path(__file__).resolve().parents[1] / "src" / "composite_helper.py"
 
 
 def run(*args: object) -> subprocess.CompletedProcess[str]:

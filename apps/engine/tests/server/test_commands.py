@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from engine.provider.base import Done, TextDelta
+from src.provider.base import Done, TextDelta
 
 REPLY = [TextDelta("ok"), Done(1, 1)]
 

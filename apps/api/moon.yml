@@ -55,7 +55,7 @@ tasks:
       cache: false
   build-prod:
     # The prod image (arm64). TAG=<repository>:<tag> optional, default agent-api:prod
-    script: "docker buildx build --platform linux/arm64 --target prod --build-arg ENV=prod --build-arg WORK_DIR=/workdir --build-arg INSTALL_DIR=/opt/install --build-arg PW_DIR=/pwdir -f dockerfile -t \"${TAG:-agent-api:prod}\" --load ../.."
+    script: "docker buildx build --platform linux/arm64 --target prod --build-arg ENV=prod --build-arg WORK_DIR=/workdir --build-arg INSTALL_DIR=/opt/install --build-arg PW_DIR=/pwdir -t \"${TAG:-agent-api:prod}\" --load ."
     options:
       cache: false
   up:

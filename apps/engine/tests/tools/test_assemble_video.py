@@ -8,14 +8,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from engine.guardrails.setup import Guardrails
-from engine.provider.base import Image
-from engine.testing.helpers import assert_all_gone, wait_until
-from engine.testing.image_fakes import png
-from engine.testing.media_fakes import fake_ffmpeg, fake_media, wav_bytes
-from engine.tools import media as tools_media
-from engine.tools.base import Prepared, ToolContext, ToolResult
-from engine.tools.media import AssembleVideoTool
+from src.guardrails.setup import Guardrails
+from src.provider.base import Image
+from src.testing.helpers import assert_all_gone, wait_until
+from src.testing.image_fakes import png
+from src.testing.media_fakes import fake_ffmpeg, fake_media, wav_bytes
+from src.tools import media as tools_media
+from src.tools.base import Prepared, ToolContext, ToolResult
+from src.tools.media import AssembleVideoTool
 
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\0" * 64
 
@@ -93,7 +93,7 @@ def _runs(path: Path) -> list[dict[str, Any]]:
 
 
 def _guard(workspace: Path, tmp_path: Path) -> Guardrails:
-    from engine.guardrails.setup import prepare
+    from src.guardrails.setup import prepare
 
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)

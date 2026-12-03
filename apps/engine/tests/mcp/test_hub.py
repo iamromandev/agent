@@ -3,11 +3,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from engine.mcp.config import ServerConfig
-from engine.mcp.contract import ToolInfo
-from engine.mcp.hub import HubEvent, McpHub
-from engine.testing.fakes import FakeConnection, FakeConnector
-from engine.testing.helpers import wait_until
+from src.mcp.config import ServerConfig
+from src.mcp.contract import ToolInfo
+from src.mcp.hub import HubEvent, McpHub
+from src.testing.fakes import FakeConnection, FakeConnector
+from src.testing.helpers import wait_until
 
 SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
 

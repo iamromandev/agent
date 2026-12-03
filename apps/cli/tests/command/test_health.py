@@ -3,9 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from src.client import ApiError
-from src.command import health
-from src.main import app
+from cli.client import ApiError
+from cli.command import health
+from cli.main import app
 from typer.testing import CliRunner
 
 runner = CliRunner()

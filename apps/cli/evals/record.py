@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from engine.events import (
+from src.events import (
     AgentEvent,
     AssistantText,
     EventSink,

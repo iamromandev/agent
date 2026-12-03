@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.mcp.trust import TrustStore, trust_store_path
-from engine.permissions.setup import prepare
-from engine.provider.base import Done, TextDelta
-from engine.testing.fakes import FakeCatalog, Gate
-from src.tui.screens.permission_trust import PermissionTrustScreen
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.screens.permission_trust import PermissionTrustScreen
+from cli.tui.widgets.transcript import NoticeEntry
+from src.mcp.trust import TrustStore, trust_store_path
+from src.permissions.setup import prepare
+from src.provider.base import Done, TextDelta
+from src.testing.fakes import FakeCatalog, Gate
 
 from tests.tui.conftest import AppFactory, reached, scripted, settled, type_and_send
 
@@ -23,7 +23,7 @@ def _reply(text: str = "ok"):
 
 
 def _rules(tmp_path: Path):
-    """The rules `src.tui.run` builds for the folder: the only ones that can save to its project file."""
+    """The rules `cli.tui.run` builds for the folder: the only ones that can save to its project file."""
     store = TrustStore(trust_store_path(name="permission-trust.json"))
     return prepare(tmp_path.resolve(), tmp_path / "none.json", store).rules
 

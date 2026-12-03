@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from engine.guardrails.redact import Redactor
+from src.guardrails.redact import Redactor
 
 NONE = Redactor({})
 

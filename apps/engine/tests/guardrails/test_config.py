@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from engine.guardrails.config import GuardConfig, read_guardrails
+from src.guardrails.config import GuardConfig, read_guardrails
 
 GLOBAL = Path("/cfg/settings.json")
 PROJECT = Path("/ws/.agent/settings.json")

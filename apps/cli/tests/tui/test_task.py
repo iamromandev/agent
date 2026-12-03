@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from src.tui.widgets.transcript import AssistantEntry, ToolEntry
+from cli.tui.widgets.transcript import AssistantEntry, ToolEntry
+from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from textual.widgets import Collapsible, Static
 
 from tests.tui.conftest import AppFactory, settled, type_and_send

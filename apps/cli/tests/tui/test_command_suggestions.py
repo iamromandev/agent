@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from engine.commands.loader import Command, Commands
-from engine.mode import Mode
-from engine.provider.base import Done, TextDelta
-from engine.testing.fakes import Gate
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.command_suggestions import CommandSuggestions
-from src.tui.widgets.status import StatusBar
-from src.tui.widgets.transcript import NoticeEntry, UserEntry
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.command_suggestions import CommandSuggestions
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry, UserEntry
+from src.commands.loader import Command, Commands
+from src.mode import Mode
+from src.provider.base import Done, TextDelta
+from src.testing.fakes import Gate
 from textual.app import App, ComposeResult
 
 from tests.tui.conftest import AppFactory, reached, settled, until

@@ -8,12 +8,12 @@ import shutil
 from pathlib import Path
 
 import pytest
-from engine.checkpoints.store import CheckpointStore
-from engine.guardrails.setup import Guardrails
-from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from src.tui.screens.diff import DiffScreen
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.screens.diff import DiffScreen
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.transcript import NoticeEntry
+from src.checkpoints.store import CheckpointStore
+from src.guardrails.setup import Guardrails
+from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
 

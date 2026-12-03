@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from engine.skills.loader import load_skills
+from src.skills.loader import load_skills
 
 
 @pytest.fixture

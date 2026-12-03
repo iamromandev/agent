@@ -8,27 +8,29 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
 
 import pytest
-from engine import Agent
-from engine.agents.loader import Agents
-from engine.approval import Approver
-from engine.checkpoints.store import CheckpointStore
-from engine.commands.loader import Commands
-from engine.configguard import ConfigGuard, HeldGlobal
-from engine.configwatch import Watch
-from engine.format.runner import FormatHub
-from engine.guardrails.setup import Guardrails
-from engine.hooks.setup import Hooks
-from engine.host.port import LocalPort
-from engine.host.session import SessionHost
-from engine.image_pull import ImagePuller
-from engine.imagegen import MfluxGenerator
-from engine.lsp.hub import LspHub
-from engine.mcp.hub import McpHub
-from engine.memory.store import MemoryStore
-from engine.mentions_index import FileIndex
-from engine.permissions.setup import Rules
-from engine.provider.base import Message, ProviderEvent
-from engine.session import (
+from cli.tui import NEW, StartChoice
+from cli.tui.app import AgentApp
+from src import Agent
+from src.agents.loader import Agents
+from src.approval import Approver
+from src.checkpoints.store import CheckpointStore
+from src.commands.loader import Commands
+from src.configguard import ConfigGuard, HeldGlobal
+from src.configwatch import Watch
+from src.format.runner import FormatHub
+from src.guardrails.setup import Guardrails
+from src.hooks.setup import Hooks
+from src.host.port import LocalPort
+from src.host.session import SessionHost
+from src.image_pull import ImagePuller
+from src.imagegen import MfluxGenerator
+from src.lsp.hub import LspHub
+from src.mcp.hub import McpHub
+from src.memory.store import MemoryStore
+from src.mentions_index import FileIndex
+from src.permissions.setup import Rules
+from src.provider.base import Message, ProviderEvent
+from src.session import (
     FileRecorder,
     Recorder,
     SessionStore,
@@ -36,19 +38,17 @@ from engine.session import (
     sessions_root,
     workspace_dir,
 )
-from engine.skills.loader import Skills
-from engine.tasks.worktree import WorktreeStore
-from engine.terminal.manager import TerminalManager
-from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider
-from engine.testing.helpers import assert_all_gone
-from engine.tools import default_tools, read_only_tools
-from engine.tools.base import Tool, ToolContext
-from engine.web import Fetcher
-from engine.workflows.loader import Workflows
-from engine.workflows.runs import RunIndex
-from engine.workflows.timings import TimingStore
-from src.tui import NEW, StartChoice
-from src.tui.app import AgentApp
+from src.skills.loader import Skills
+from src.tasks.worktree import WorktreeStore
+from src.terminal.manager import TerminalManager
+from src.testing.fakes import FakeCatalog, Gate, ScriptedProvider
+from src.testing.helpers import assert_all_gone
+from src.tools import default_tools, read_only_tools
+from src.tools.base import Tool, ToolContext
+from src.web import Fetcher
+from src.workflows.loader import Workflows
+from src.workflows.runs import RunIndex
+from src.workflows.timings import TimingStore
 from textual.pilot import Pilot
 
 WAIT = 5.0  # no test waits longer than this for the app; a regression fails instead of hanging
@@ -141,7 +141,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         tasks: WorktreeStore | None = None,
         memory: MemoryStore | None = None,
     ) -> AgentApp:
-        """Wired like `src.tui.run`: sessions are saved under the test's own sessions folder."""
+        """Wired like `cli.tui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
         provider = ScriptedProvider(
             script or [], delay=delay, model=model, context_window=context_window, check_result=check_result
@@ -268,7 +268,7 @@ def scripted(app: AgentApp) -> ScriptedProvider:
 def dialog_ready(app: AgentApp) -> bool:
     """The approval dialog is on top and ready for keys: mounted, its options mounted and focused. `push_screen` makes
     it `app.screen` before it is composed, so a key pressed earlier may land elsewhere."""
-    from src.tui.screens.approval import ApprovalScreen
+    from cli.tui.screens.approval import ApprovalScreen
     from textual.widgets import OptionList
 
     screen = app.screen
@@ -287,7 +287,7 @@ async def dialog(pilot: Pilot) -> None:
 
 async def choose(pilot: Pilot, option_id: str) -> None:
     """Pick an approval option without depending on where the highlight starts, then press Enter."""
-    from src.tui.screens.approval import ApprovalScreen
+    from cli.tui.screens.approval import ApprovalScreen
     from textual.widgets import OptionList
 
     await dialog(pilot)
