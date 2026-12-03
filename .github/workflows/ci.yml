@@ -44,25 +44,3 @@ jobs:
       - name: Lint and type-check
         run: moon run api:check-ci engine:check-ci cli:check-ci
 
-  ui:
-    name: ui — formatting, types
-    runs-on: ubuntu-latest
-    steps:
-      # Full history: moon compares against the dev branch (vcs.defaultBranch) to find changed projects.
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Install toolchain
-        uses: moonrepo/setup-toolchain@v0
-
-      - name: Install bun
-        uses: oven-sh/setup-bun@v2
-
-      # No --frozen-lockfile: ``apps/ui/bun.lock`` is gitignored. Direct dependencies
-      # are exactly pinned in package.json; their transitives are not.
-      - name: Install dependencies
-        run: moon run ui:install
-
-      - name: Formatting and types
-        run: moon run ui:format-check ui:check

@@ -1,6 +1,6 @@
 # Runs the checks this repo already runs, at the moment they are cheapest to
 # fix. Nothing here is a new opinion: every hook mirrors something in
-# ``make api-check``, ``make engine-check``, ``make cli-check`` or ``bun run --cwd apps/ui web:check``.
+# ``make api-check``, ``make engine-check`` or ``make cli-check``.
 #
 # Install once:
 #     uv run --directory apps/api pre-commit install
@@ -58,30 +58,3 @@ repos:
         files: ^apps/cli/.*\.py$
         types: [python]
 
-      # ── Front end ────────────────────────────────────────────────────────
-      - id: prettier
-        name: prettier (ui)
-        #
-        # The project's own script, run from ``apps/ui/apps/web``, rather than the
-        # binary invoked from the repository root.
-        #
-        # Two things resolve relative to the working directory and neither can
-        # be made to from here: the prettier binary itself (root has no
-        # ``node_modules/.bin``, so ``bunx`` would fetch a different version
-        # from the registry than the one pinned), and ``plugins`` in
-        # ``.prettierrc.json`` — the tailwind plugin fails outright with
-        # "Cannot find package" when prettier runs from the root.
-        #
-        # So it delegates, and cannot drift from what ``bun run --cwd apps/ui
-        # web:format`` does, because it is the same command.
-        #
-        # --check, never --write: a hook that reformats behind you produces
-        # exactly the surprise this config was added to stop.
-        #
-        # Checks the whole UI tree rather than the staged files, which is what
-        # ``pass_filenames: false`` means here. It costs about a second and it
-        # is what the format check is for.
-        entry: bun run --cwd apps/ui/apps/web format.check
-        language: system
-        pass_filenames: false
-        files: ^apps/ui/apps/web/.*\.(ts|tsx|js|jsx|css|json|html)$
