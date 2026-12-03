@@ -72,7 +72,7 @@ def _agent(
     video = AssembleVideoTool(tmp_path / "bin" / "ffmpeg-fake", 20, Guardrails.off(ctx.workspace))
     agent = Agent(
         provider,
-        default_tools(video=video),
+        default_tools(extra=[video]),
         approver,
         ctx,
         25,

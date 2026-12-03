@@ -313,7 +313,7 @@ class PermissionSetup:
 _URL_HOST = re.compile(r"[a-z][a-z0-9+.-]*://[^/]*$", re.IGNORECASE)
 
 
-def tool_keys(tools: Iterable[Tool]) -> dict[str, str | None]:
+def tool_keys(tools: Iterable[Tool | type[Tool]]) -> dict[str, str | None]:
     """`{tool name: its key argument}` for `prepare`: what a valued rule for that tool is compared with."""
     return {tool.name: resolve_key(tool.name, tool.grant_arg) for tool in tools}
 

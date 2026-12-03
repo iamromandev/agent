@@ -502,6 +502,8 @@ class Daemon:
                 return info.mcp_summary(rt.mcp)
             case "lsp":
                 return info.lsp_summary(rt.lsp)
+            case "plugins":
+                return info.plugins_summary(rt.plugins, offered=False)
             case "format":
                 return info.format_summary(rt.format)
             case "guardrails":

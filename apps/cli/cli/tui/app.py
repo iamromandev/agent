@@ -71,6 +71,7 @@ from src.memory.store import NAME, MemoryRefused, Scope
 from src.mentions_index import FileIndex
 from src.mode import Mode
 from src.permissions.setup import Rules
+from src.plugins import Plugins
 from src.provider.base import Image, SwitchableProvider
 from src.provider.images import MAX_IMAGES, ImageError, read_image_fd, size_text, sniff
 from src.provider.models import (
@@ -144,7 +145,7 @@ HELP = (
     "ctrl+\\ back to chat · ctrl+pageup / ctrl+pagedown switch terminal tab (these four work inside a terminal too) · "
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
     "/sessions switch session · /mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /format formatters · /skills loaded skills · /memory saved memories · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /plugins installed plugins · /format formatters · /skills loaded skills · /memory saved memories · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /images image models (status, pull, cancel) · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
@@ -164,7 +165,7 @@ def open_browser(url: str) -> bool:
     return True
 
 
-SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/lsp", "/format", "/skills", "/agents"})  # the daemon's
+SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/lsp", "/plugins", "/format", "/skills", "/agents"})  # the daemon's
 MEMORY_USAGE = "usage: /memory [delete [global:]<name>]"
 TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
@@ -219,6 +220,7 @@ class AgentApp(App[None]):
         config_guard: ConfigGuard | None = None,
         held: HeldGlobal | None = None,
         lsp: LspHub | None = None,
+        plugins: Plugins | None = None,
         format: FormatHub | None = None,
         model: str | None = None,
     ) -> None:
@@ -229,6 +231,7 @@ class AgentApp(App[None]):
         # What the marker holds until the next launch besides the allow rules, hooks and servers (shown and asked about
         # with them): the global keepEnv and the global commands, skills, agents and workflows.
         self._held = held if held is not None else HeldGlobal()
+        self.plugins = plugins if plugins is not None else Plugins.empty()  # `/plugins`
         self.lsp = lsp  # language servers: its project-sourced ones wait for the same trust as the rules and hooks
         self.format = format  # formatters: the same
         # The config watch's reaction object: its warnings go to the transcript, `/guardrails` lists its changes, and
@@ -1368,6 +1371,8 @@ class AgentApp(App[None]):
                 await transcript.add_notice("info", info.hooks_summary(self.hooks))
             case "/lsp":
                 await transcript.add_notice("info", info.lsp_summary(self.lsp))
+            case "/plugins":
+                await transcript.add_notice("info", info.plugins_summary(self.plugins))
             case "/format":
                 await transcript.add_notice("info", info.format_summary(self.format))
             case "/skills":
