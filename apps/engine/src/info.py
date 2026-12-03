@@ -21,6 +21,7 @@ from src.mcp.hub import McpHub
 from src.mcp.names import tool_name
 from src.memory.store import Memories, MemoryStore
 from src.permissions.setup import Rules
+from src.plugins import Plugins
 from src.skills.loader import Skills
 from src.text import escape, escape_display
 
@@ -32,6 +33,7 @@ __all__ = [
     "lsp_summary",
     "mcp_summary",
     "permissions_summary",
+    "plugins_summary",
     "skills_summary",
 ]
 
@@ -125,6 +127,19 @@ def lsp_summary(lsp: LspHub | None) -> str:
         lines.append(f"{line}: {escape_display(reason)}" if reason else line)
     lines.extend(lsp.warnings)
     return "\n".join(lines) if lines else "No language servers found."
+
+
+def plugins_summary(plugins: Plugins, *, offered: bool = True) -> str:
+    """`<name> (<source>) <state>` per plugin with its tool names, then the warnings. The daemon (`offered=False`) has
+    no plugin tools: they belong to the app's main agent."""
+    if not offered:
+        return "plugin tools are not offered in --shared mode (the app's main agent only)"
+    lines: list[str] = []
+    for row in plugins.rows:
+        lines.append(f"{escape_display(row.name)} ({row.source}) {escape_display(row.state)}")
+        lines.extend(f"  {escape_display(tool)}" for tool in row.tools)
+    lines.extend(escape_display(w) for w in plugins.warnings)
+    return "\n".join(lines) if lines else "No plugins."
 
 
 def format_summary(fmt: FormatHub | None) -> str:

@@ -24,7 +24,7 @@ def _env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
 def _agent(tmp_path: Path, *, images: bool) -> tuple[Agent, list[str]]:
     ws = tmp_path / "ws"
     ws.mkdir(exist_ok=True)
-    rt = build_runtime(ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), images=images)
+    rt = build_runtime(ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), images=images, plugins_found=[])
     agent = rt.agent_factory(RecordingApprover())
     asyncio.run(rt.close())
     return agent, list(rt.warnings)

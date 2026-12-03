@@ -7,13 +7,16 @@ from __future__ import annotations
 import asyncio
 import builtins
 import contextlib
+import dataclasses
 import os
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+from src.plugins import Plugins
 
 if TYPE_CHECKING:
     from src import Agent
@@ -45,7 +48,6 @@ if TYPE_CHECKING:
     from src.skills.loader import Skills
     from src.tasks.worktree import WorktreeStore
     from src.terminal.manager import TerminalManager
-    from src.tools.media import AssembleVideoTool, SpeakTool
     from src.workflows.loader import Workflows
 
 
@@ -69,22 +71,22 @@ def _last_check(watch: ConfigWatch) -> None:
         watch.check(Cause.background())
 
 
-def _speaker(found: Path | None, settings: Settings, guard: Guardrails) -> SpeakTool | None:
-    """The speak tool for the main agent; None when the speech engine is not installed."""
-    from src.tools.media import SpeakTool
+# every built-in tool name, the conditionally built ones included: a plugin may not take any of them
+_BUILTIN_TOOLS = frozenset(
+    {
+        "read", "glob", "grep", "write", "edit", "bash", "todo", "term_start", "term_read", "term_stop",
+        "web_fetch", "web_search", "skill", "generate_image", "edit_image", "upscale_image",
+        "task", "tasks", "memory", "lsp",
+    }
+)  # fmt: skip
 
-    return None if found is None else SpeakTool(settings.speech_model, settings.speech_timeout, guard)
 
-
-def _video(found: Path | None, settings: Settings, guard: Guardrails) -> AssembleVideoTool | None:
-    """The assemble_video tool for the main agent; None when ffmpeg or the media helper is not there."""
-    from src import media
-    from src.tools.media import AssembleVideoTool
-
-    helper = media.MEDIA_HELPER
-    if found is None or helper is None or not helper.is_file():
-        return None
-    return AssembleVideoTool(found, settings.video_timeout, guard)
+def _tool_types(plugin: Any) -> list[Any]:
+    """A plugin's tool classes for the rules probe; a plugin that raises here is reported when it loads."""
+    try:
+        return list(plugin.tool_types())
+    except Exception:
+        return []
 
 
 def _image_generators(
@@ -153,6 +155,7 @@ class Runtime:
     format: FormatHub | None = None  # formatters after write/edit; None unless the settings turn them on
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
     memory: MemoryStore | None = None  # persistent memory: the app's main agent only, when the share is above 0 and the store is usable
+    plugins: Plugins = field(default_factory=Plugins.empty)  # installed plugins (the app only): rows, tools, warnings
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
@@ -242,6 +245,7 @@ def build_runtime(
     checkpoints: bool = False,
     catalog: ModelCatalog | None = None,
     images: bool = False,
+    plugins_found: list[Any] | None = None,
 ) -> Runtime:
     """Read the settings files once and wire the run for `workspace` (a folder).
 
@@ -277,10 +281,10 @@ def build_runtime(
     from src.mcp.oauth import OAuthStore, oauth_store_path
     from src.mcp.setup import prepare
     from src.mcp.trust import TrustStore, trust_store_path
-    from src.media import find_ffmpeg, find_speech
     from src.memory.store import MemoryStore
     from src.permissions import setup as permission_setup
     from src.permissions.config import global_settings_path, project_settings_path
+    from src.plugins import PluginContext, discover, load_plugins, read_switches
     from src.provider.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
     from src.provider.ollama import OllamaProvider
     from src.provider.vision import VisionCheck
@@ -318,8 +322,9 @@ def build_runtime(
             if images
             else (None, None, None)
         )
-        speech_found = find_speech() if images else None  # same for the speak tool (the `media` extra)
-        ffmpeg_found = find_ffmpeg() if images else None  # and for assemble_video (the same extra)
+        # Installed plugins (entry points), found once; their tools reach the app's main agent only (`images`)
+        found_plugins = (plugins_found if plugins_found is not None else discover()) if images else []
+        plugin_types = [t for _, p in found_plugins if not isinstance(p, Exception) for t in _tool_types(p)]
         agents = load_agents(root, hold_global=global_held)  # same; `model:` names are checked at launch in Phase 3
         workflows = load_workflows(root, hold_global=global_held)  # same: read once (the app's `/workflow` only)
         probe_imager, probe_editor, probe_upscaler = _image_generators(image_commands, settings, Guardrails.off(root))
@@ -331,7 +336,7 @@ def build_runtime(
             permission_store,
             # to warn about rules that never apply; the manager is only asked for its tools' names, it starts nothing
             permission_setup.tool_keys(
-                default_tools(
+                [*plugin_types, *default_tools(
                     TerminalManager(root),
                     fetcher=web,
                     searcher=search,
@@ -339,9 +344,7 @@ def build_runtime(
                     imager=probe_imager,
                     editor=probe_editor,
                     upscaler=probe_upscaler,
-                    speaker=_speaker(speech_found, settings, Guardrails.off(root)),
-                    video=_video(ffmpeg_found, settings, Guardrails.off(root)),
-                )
+                )],
             ),
             own_write=config_watch.own_write,
         )
@@ -432,6 +435,13 @@ def build_runtime(
             if format_setup.enabled
             else None
         )
+        # Plugins: every installed one loads unless either settings file switches it off; a failure is a warning only.
+        plugins = Plugins.empty()
+        if images:
+            off, switch_warnings = read_switches(permissions.global_data, permissions.project_data)
+            reserved = _BUILTIN_TOOLS
+            loaded = load_plugins(found_plugins, PluginContext(settings, guard, root), off=off, reserved=reserved)
+            plugins = dataclasses.replace(loaded, warnings=(*switch_warnings, *loaded.warnings))
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
@@ -496,8 +506,7 @@ def build_runtime(
                     editor=editor,
                     upscaler=upscaler,
                     pull=puller,
-                    speaker=_speaker(speech_found, settings, guard),
-                    video=_video(ffmpeg_found, settings, guard),
+                    extra=plugins.tools,
                 ),
                 approver,
                 ctx,
@@ -597,12 +606,13 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *format_setup.warnings, *shadow_warnings, *memory_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *format_setup.warnings, *plugins.warnings, *shadow_warnings, *memory_warnings),
             close=close,
             paste=paste,
             images=puller,
             tasks=tasks_store,
             memory=memory_store,
+            plugins=plugins,
         )
     except BaseException:
         _abort(web, search)  # setup failed before anyone could close them (no loop is running here)

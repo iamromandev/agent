@@ -57,7 +57,7 @@ def test_close_cancels_a_running_pull_and_kill_all_reaches_the_puller(
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
     monkeypatch.setenv("FAKE_MFLUX_MODE", "sleep")
     monkeypatch.setenv("FAKE_MFLUX_PIDS", str(tmp_path / "pids"))
-    rt = build_runtime(ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), images=True)
+    rt = build_runtime(ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), images=True, plugins_found=[])
     assert rt.images is not None
     puller = rt.images
     notes: list[tuple[str, str]] = []

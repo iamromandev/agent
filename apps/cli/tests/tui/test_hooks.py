@@ -231,3 +231,11 @@ async def test_without_session_start_hooks_no_worker_is_started_and_ctrl_c_right
         await until(pilot, lambda: not app.is_running)
 
     assert "session-start" not in groups
+
+
+async def test_plugins_command_says_there_are_none_and_help_lists_it(launch: Launch) -> None:
+    app = launch.app()
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/plugins")
+        await until(pilot, lambda: any("No plugins." in n for n in _notices(app)))
+    assert "/plugins" in HELP

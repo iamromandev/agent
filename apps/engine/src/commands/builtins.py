@@ -13,6 +13,7 @@ BUILTINS: dict[str, str] = {
     "guardrails": "protected paths, environment filter and redaction",
     "hooks": "configured hooks",
     "lsp": "language servers",
+    "plugins": "installed plugins and their tools",
     "format": "formatters that run after write and edit",
     "skills": "loaded skills",
     "memory": "saved memories (/memory delete <name>)",
