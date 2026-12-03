@@ -11,11 +11,12 @@ import pytest
 from media import tools as tools_media
 from media.testing import fake_ffmpeg, fake_media, wav_bytes
 from media.tools import AssembleVideoTool
-from src.guardrails.setup import Guardrails
-from src.provider.base import Image
-from src.testing.helpers import assert_all_gone, wait_until
-from src.testing.image_fakes import png
-from src.tools.base import Prepared, ToolContext, ToolResult
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Image
+from sdk.testing.helpers import assert_all_gone, wait_until
+from sdk.testing.image_fakes import png
+from sdk.testing.tools import make_context
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\0" * 64
 
@@ -50,7 +51,7 @@ def tool(tmp_path: Path, workspace: Path) -> AssembleVideoTool:
 
 @pytest.fixture
 def ctx(workspace: Path) -> ToolContext:
-    return ToolContext(workspace=workspace, bash_timeout=5.0, guard=Guardrails.off(workspace))
+    return make_context(workspace, guard=Guardrails.off(workspace))
 
 
 @pytest.fixture(autouse=True)
@@ -92,16 +93,8 @@ def _runs(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
-def _guard(workspace: Path, tmp_path: Path) -> Guardrails:
-    from src.guardrails.setup import prepare
-
-    home = tmp_path / "home"
-    home.mkdir(exist_ok=True)
-    return prepare(workspace, None, None, {}, home=home)
-
-
 async def test_a_pasted_image_can_be_a_scene(tool: AssembleVideoTool, workspace: Path) -> None:
-    ctx = ToolContext(workspace, 5.0, guard=Guardrails.off(workspace), pasted=(Image("png", png(8, 8), "clipboard"),))
+    ctx = make_context(workspace, guard=Guardrails.off(workspace), pasted=(Image("png", png(8, 8), "clipboard"),))
     result = await (await _prepared(tool, ctx, scenes=[{"image": "clipboard:1", "duration": 2}])).execute()
     assert not result.is_error, result
 

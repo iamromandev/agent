@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from src.search_web import Searcher, SearchError, SearchHit
-from src.text import escape, escape_display
+from sdk.text import escape, escape_display
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from sdk.tools.text import TOOL_OUTPUT_LIMIT
 
-from .base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
-from .text import TOOL_OUTPUT_LIMIT
+from src.search_web import Searcher, SearchError, SearchHit
 
 MAX_QUERY = 500
 DEFAULT_LIMIT = 5

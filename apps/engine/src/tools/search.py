@@ -7,13 +7,13 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
-from src.env import child_environment
-from src.guardrails.setup import guard_of
+from sdk.env import child_environment
+from sdk.guardrails.setup import guard_of
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
+from sdk.tools.paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
+from sdk.tools.protected import ProtectedFile, open_text_checked, refuse_protected
 
-from .base import Prepared, Tool, ToolContext, ToolResult
 from .listing import list_files
-from .paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
-from .protected import ProtectedFile, open_text_checked, refuse_protected
 
 MAX_RESULTS = 200
 

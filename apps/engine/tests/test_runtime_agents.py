@@ -7,7 +7,7 @@ import builtins
 from pathlib import Path
 
 import pytest
-from src.provider.models import ModelInfo
+from sdk.models import ModelInfo
 from src.runtime import Runtime, build_runtime
 from src.testing.fakes import FakeCatalog, ScriptedProvider
 

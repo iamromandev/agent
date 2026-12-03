@@ -8,11 +8,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from sdk.models import installed_name
+from sdk.text import escape, escape_display, one_line
+
 from src.commands.loader import NAME, Source, front_matter
 from src.fileio import read_regular
 from src.permissions.setup import MAX_WARNINGS
-from src.provider.models import installed_name
-from src.text import escape, escape_display, one_line
 
 MAX_BYTES = 64 * 1024
 DESCRIPTION_CHARS = 200

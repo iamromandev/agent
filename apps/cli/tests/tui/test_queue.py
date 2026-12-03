@@ -10,9 +10,9 @@ from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.queue_panel import QueuePanel
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry, UserEntry
+from sdk.provider import Done, ProviderError, TextDelta, ToolCall, ToolCallEvent
 from src.commands.loader import Command, Commands
 from src.host.session import SessionHost
-from src.provider.base import Done, ProviderError, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate
 
 from tests.tui.conftest import AppFactory, reached, scripted, settled, type_and_send, until

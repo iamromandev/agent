@@ -11,14 +11,8 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from src.agents.loader import Agents
-from src.approval import ApprovalRequest, Approver, Choice, Decision
-from src.checkpoints.git import find_git
-from src.checkpoints.store import CheckpointStore
-from src.guardrails.setup import Guardrails
-from src.hooks.setup import Hooks
-from src.loop import Agent
-from src.provider.base import (
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import (
     Done,
     Message,
     ProviderError,
@@ -28,12 +22,18 @@ from src.provider.base import (
     ToolCallEvent,
     ToolSpec,
 )
+from sdk.tools.base import Prepared, ToolContext, ToolResult
+from sdk.tools.text import TOOL_OUTPUT_LIMIT
+from src.agents.loader import Agents
+from src.approval import ApprovalRequest, Approver, Choice, Decision
+from src.checkpoints.git import find_git
+from src.checkpoints.store import CheckpointStore
+from src.hooks.setup import Hooks
+from src.loop import Agent
 from src.tasks.runner import TasksTool
 from src.tasks.worktree import WorktreeStore
 from src.testing.fakes import ChoosingApprover, MemoryRecorder, ScriptedProvider
 from src.tools import default_tools
-from src.tools.base import Prepared, ToolContext, ToolResult
-from src.tools.text import TOOL_OUTPUT_LIMIT
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

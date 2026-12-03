@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 from rich.text import Text
+from sdk.text import escape
 from src.mcp.config import ServerConfig
-from src.text import escape
 from src.trust import command_line, env_note, trust_lines
 from textual import on
 from textual.app import ComposeResult

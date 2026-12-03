@@ -21,8 +21,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from sdk.text import escape
+
 from src.checkpoints.store import CheckpointStore, DiffEntry
-from src.text import escape
 from src.undo import CHANGED_BY_OTHER, MAYBE_BY_OTHER, UndoTurn
 
 LEDGER_CAP = 500

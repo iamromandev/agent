@@ -7,7 +7,7 @@ import asyncio
 from cli.tui.screens.models import ModelPicker
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry
-from src.provider.models import ModelInfo
+from sdk.models import ModelInfo
 from src.testing.fakes import FakeCatalog
 from textual.screen import ModalScreen
 from textual.widgets import OptionList

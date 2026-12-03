@@ -14,11 +14,24 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
+from sdk.guardrails.setup import Guardrails
+from sdk.images import describe
+from sdk.models import (
+    SHOW_TIMEOUT,
+    CatalogError,
+    ModelCatalog,
+    ModelInfo,
+    installed_name,
+    resolve_window,
+    shown_name,
+)
+from sdk.provider import Image, SwitchableProvider
+from sdk.text import escape, escape_display
+
 from src import Agent, AgentBusy, AgentEvent, EventSink, Notice, TodosChanged, TurnEnded
 from src.approval import Approver
 from src.compaction import CHARS_PER_TOKEN
 from src.facts import FACTS_SHARE, init_check, render_facts, scan
-from src.guardrails.setup import Guardrails
 from src.hooks.setup import Hooks, hook_failed
 from src.host.asks import AskBroker, HostApprover
 from src.host.bus import EventBus
@@ -40,17 +53,6 @@ from src.loop import NOT_SUMMARIZED, close_recorder
 from src.mentions import MentionNote, apply_vision, expand_mentions, note_text
 from src.permissions.setup import Rules, RuleSavedNotTrusted
 from src.prompt import build_init_prompt
-from src.provider.base import Image, SwitchableProvider
-from src.provider.images import describe
-from src.provider.models import (
-    SHOW_TIMEOUT,
-    CatalogError,
-    ModelCatalog,
-    ModelInfo,
-    installed_name,
-    resolve_window,
-    shown_name,
-)
 from src.provider.vision import VisionCheck
 from src.session import (
     FileRecorder,
@@ -63,7 +65,6 @@ from src.session import (
     SessionWriteError,
 )
 from src.session.records import model_notice
-from src.text import escape, escape_display
 from src.turn_diff import DiffItem, FileDiff, TurnDiff
 
 WORKFLOW_RUNNING = "a workflow is running (Esc or /workflow cancel stops it)"

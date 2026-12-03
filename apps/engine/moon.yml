@@ -2,9 +2,11 @@ id: "engine"
 language: "python"
 layer: "library"
 
+dependsOn: ["sdk"]
+
 fileGroups:
-  sources: ["src/**/*"]
-  configs: ["pyproject.toml", "ruff.toml", ".python-version"]
+  sources: ["src/**/*", "/apps/sdk/sdk/**/*"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/sdk/pyproject.toml"]
 
 # Apple Silicon Macs also get the `image` extra (mflux, ...); elsewhere they are not installed.
 tasks:

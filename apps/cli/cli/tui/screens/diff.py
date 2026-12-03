@@ -11,7 +11,7 @@ from typing import ClassVar
 
 from rich.style import Style
 from rich.text import Text
-from src.text import escape, escape_display
+from sdk.text import escape, escape_display
 from src.turn_diff import BANNER, DiffItem, FileDiff, LineKind, TurnDiff, render_lines
 from textual import on
 from textual.app import ComposeResult

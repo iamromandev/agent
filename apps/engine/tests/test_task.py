@@ -6,14 +6,14 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.tools.base import Tool, ToolContext
 from src.agents.loader import AgentDef, Agents
 from src.approval import Decision
 from src.events import AgentEvent
 from src.loop import Agent
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import FakeFetcher, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools, read_only_tools
-from src.tools.base import Tool, ToolContext
 
 URL = "https://example.com/docs"
 Script = list[list[ProviderEvent | Gate]]

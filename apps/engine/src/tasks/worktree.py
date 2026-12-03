@@ -21,12 +21,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from sdk.guardrails.setup import Guardrails
+from sdk.text import escape
+
 from src.checkpoints.git import GitError, git_env
 from src.checkpoints.setup import FOLDER_NAME
 from src.checkpoints.setup import _alive as _alive_pid
 from src.checkpoints.store import CheckpointStore, folder_name, make_private_dirs
-from src.guardrails.setup import Guardrails
-from src.text import escape
 from src.turn_diff import DiffItem, diff_items
 
 GIT_TIMEOUT = 60.0  # a snapshot, an export or a diff of a big tree: longer than the checkpoints' 5 s

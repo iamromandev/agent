@@ -4,8 +4,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from src.guardrails.setup import Guardrails, prepare
-from src.tools.base import Prepared, ToolContext, ToolResult
+from sdk.guardrails.setup import Guardrails, prepare
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 from src.tools.search import GlobTool, GrepTool
 
 

@@ -10,8 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from sdk.guardrails.setup import Guardrails
 from src.checkpoints.git import find_git
-from src.guardrails.setup import Guardrails
 from src.tasks.apply import ApplyReport, ChosenJob, apply_jobs
 from src.tasks.worktree import WorktreeStore
 from src.undo import UndoLog

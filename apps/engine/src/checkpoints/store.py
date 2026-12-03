@@ -17,9 +17,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from sdk.guardrails.setup import Guardrails
+from sdk.text import escape
+
 from src.checkpoints.git import GIT_TIMEOUT, GitError, GitRunner, GitTimeout, find_git
-from src.guardrails.setup import Guardrails
-from src.text import escape
 
 FILE_CAP = 10 * 1024 * 1024
 BLOB_LIMIT = 128 * 1024 * 1024  # content `read_blobs` holds at once (git's output and the blobs are two copies)

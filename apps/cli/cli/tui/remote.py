@@ -13,6 +13,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from sdk.models import CatalogError, ModelInfo
+from sdk.provider import Image
 from src import Compacting, Notice, TodosChanged, TurnEnded, UsageUpdate
 from src.client.daemon import DaemonClient, DaemonError, DaemonUnavailable, ProtocolMismatch
 from src.host.asks import Answer, AnswerResult, AskEvent, AskResolved, answer_to_wire
@@ -23,8 +25,6 @@ from src.host.session import Attachments, ModelSwitch, OpenedSession, SendResult
 from src.host.wire import decode
 from src.mentions_index import Suggestion
 from src.mode import Mode
-from src.provider.base import Image
-from src.provider.models import CatalogError, ModelInfo
 from src.session import LoadedSession, SessionInfo
 from src.session.ulid import new_ulid
 from src.todo import TodoItem

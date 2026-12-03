@@ -18,7 +18,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
 
-from src.provider.base import Message
+from sdk.provider import Message
+
 from src.session.lock import LockUnsupported, SessionLock, SessionLocked
 from src.session.records import (
     SessionHeader,

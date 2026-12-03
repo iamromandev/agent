@@ -9,9 +9,9 @@ import time
 from pathlib import Path
 
 import pytest
+from sdk.guardrails.setup import Guardrails
 from src.checkpoints.git import find_git
 from src.checkpoints.setup import STALE_AFTER, prune_stale
-from src.guardrails.setup import Guardrails
 from src.tasks.worktree import WorktreeStore
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")

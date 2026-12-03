@@ -8,10 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.guardrails.setup import Guardrails
+from sdk.guardrails.setup import Guardrails
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 from src.imagegen import MfluxGenerator
 from src.testing.image_fakes import fake_mflux
-from src.tools.base import Prepared, ToolContext, ToolResult
 from src.tools.image import GenerateImageTool
 
 

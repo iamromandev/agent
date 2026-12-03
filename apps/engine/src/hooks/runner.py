@@ -12,9 +12,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from sdk.guardrails.setup import Guardrails
+from sdk.process import kill_group, shell_argv
+
 from src.configwatch import Cause, NullWatch, Watch
-from src.guardrails.setup import Guardrails
-from src.process import kill_group, shell_argv
 
 MAX_STREAM = 64 * 1024  # bytes kept of each of stdout and stderr; the rest is read and dropped
 REASON_CHARS = 2_000  # a block's reason is cut to this

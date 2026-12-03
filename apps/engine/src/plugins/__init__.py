@@ -10,40 +10,17 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import entry_points
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, runtime_checkable
+from typing import Any
 
-from src.text import escape
-from src.tools.base import Tool
-
-if TYPE_CHECKING:
-    from src.config.settings import Settings
-    from src.guardrails.setup import Guardrails
+from sdk.plugins import Plugin, PluginContext
+from sdk.text import escape
+from sdk.tools.base import Tool
 
 GROUP = "agent.plugins"
 NAME = re.compile(r"[a-z0-9-]{1,64}")
 BUILTIN_DIST = "agent-engine"
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 WARNING_LIMIT = 200
-
-
-class PluginContext(NamedTuple):
-    settings: Settings
-    guard: Guardrails
-    root: Path
-
-
-@runtime_checkable
-class Plugin(Protocol):
-    name: str
-
-    def tool_types(self) -> Sequence[type[Tool]]:
-        """The tool classes the plugin may offer (side-effect free; used for the rules probe before settings are read)."""
-        ...
-
-    def tools(self, ctx: PluginContext) -> Sequence[Tool]:
-        """The tool instances for this run; none (an extra is missing) is not an error."""
-        ...
 
 
 @dataclass(frozen=True)

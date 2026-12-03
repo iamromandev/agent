@@ -4,7 +4,8 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
-from src.guardrails.paths import ProtectedPaths
+from sdk.guardrails.paths import ProtectedPaths
+
 from src.instructions import Instructions, load_instructions
 from src.mode import Mode
 

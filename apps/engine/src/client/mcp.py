@@ -31,9 +31,9 @@ from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthToken
 from mcp.shared.exceptions import MCPError
+from sdk.guardrails.setup import Guardrails
 
 from mcp import ClientSession, StdioServerParameters, stdio_client
-from src.guardrails.setup import Guardrails
 from src.mcp.config import ServerConfig, auth_like, env_names, resolve_headers, shown_url
 from src.mcp.contract import (
     CallResult,

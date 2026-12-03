@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from sdk.testing.helpers import wait_until
 from src.mcp.config import ServerConfig
 from src.mcp.hub import HubEvent, McpHub
 from src.testing.fakes import FakeConnection, FakeConnector
-from src.testing.helpers import wait_until
 
 SCHEMA = {"type": "object", "properties": {}}
 

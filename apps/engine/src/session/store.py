@@ -17,8 +17,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from src.provider.base import Message
-from src.provider.images import describe
+from sdk.images import describe
+from sdk.provider import Message
+from sdk.text import escape_display
+
 from src.session.paths import workspace_dir
 from src.session.records import (
     FORMAT_VERSION,
@@ -29,7 +31,6 @@ from src.session.records import (
     message_from_obj,
     model_notice,
 )
-from src.text import escape_display
 from src.todo import TodoItem, current_todos
 from src.usage import UsageAccumulator, UsageTotals, usage_from_obj
 

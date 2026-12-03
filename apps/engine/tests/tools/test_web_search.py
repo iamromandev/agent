@@ -3,9 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 from src.search_web import SearchHit
 from src.testing.fakes import FakeSearcher
-from src.tools.base import Prepared, ToolContext, ToolResult
 from src.tools.web_search import WebSearch
 
 

@@ -13,9 +13,9 @@ from cli.tui.app import AgentApp
 from cli.tui.screens.global_trust import GlobalTrustScreen
 from cli.tui.screens.mcp_trust import McpTrustScreen
 from cli.tui.widgets.transcript import NoticeEntry
+from sdk.provider import Done, ProviderEvent, TextDelta
 from src.configguard import GlobalMarker, marker_path
 from src.configwatch import Cause
-from src.provider.base import Done, ProviderEvent, TextDelta
 from src.runtime import Runtime, build_runtime
 from src.testing.fakes import FakeCatalog, FakeConnection, FakeConnector, Gate, ScriptedProvider
 from textual.widgets import OptionList

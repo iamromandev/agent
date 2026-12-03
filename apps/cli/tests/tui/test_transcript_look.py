@@ -9,7 +9,7 @@ import pytest
 from cli.tui.widgets.transcript import AssistantEntry, GutterMark, Transcript, UserEntry
 from rich.style import Style
 from rich.text import Text
-from src.tools.base import ToolResult
+from sdk.tools.base import ToolResult
 from textual.app import App, ComposeResult
 from textual.pilot import Pilot
 from textual.widget import Widget

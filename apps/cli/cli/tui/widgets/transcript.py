@@ -13,9 +13,9 @@ from rich.style import Style
 from rich.syntax import Syntax
 from rich.terminal_theme import TerminalTheme
 from rich.text import Text
+from sdk.text import escape
+from sdk.tools.base import Preview, ToolResult
 from src.session import TranscriptItem
-from src.text import escape
-from src.tools.base import Preview, ToolResult
 from textual.color import Color
 from textual.containers import VerticalScroll
 from textual.content import Content

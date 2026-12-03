@@ -10,6 +10,8 @@ from collections import deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from sdk.text import escape_display
+
 from src import AgentBusy, info
 from src.events import Notice
 from src.host.asks import Answer, AnswerResult, AskBroker, AskEvent
@@ -22,7 +24,6 @@ from src.mentions_index import FileIndex
 from src.session import FileRecorder, SessionError, SessionInfo, new_ulid, sessions_root, workspace_dir
 from src.session.lock import LOCKED_HINT, SessionLock, SessionLocked
 from src.session.store import AmbiguousSession, SessionNotFound
-from src.text import escape_display
 from src.trust import TrustOutcome, apply_trust, trust_lines
 from src.turn_diff import TurnDiff
 

@@ -10,16 +10,17 @@ MOON := moon
 .PHONY: check test setup down restart clean help \
 	api-check api-check-ci api-test api-run api-up api-down api-build api-build-prod api-restart api-ps api-logs \
 	api-migrate api-install api-install-dev api-export api-clean-all api-clean-volumes api-clean-host \
+	sdk-sync sdk-check sdk-check-ci sdk-test \
 	engine-sync engine-check engine-check-ci engine-test \
 	media-sync media-check media-check-ci media-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check engine:check media:check cli:check
+	$(MOON) run api:check sdk:check engine:check media:check cli:check
 
-test: # Run the API, engine, media plugin and CLI test suites
-	$(MOON) run api:test engine:test media:test cli:test
+test: # Run the API, SDK, engine, media plugin and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -86,6 +87,19 @@ api-clean-volumes: # Remove the project's volumes (db)
 
 api-clean-host: # Prune all unused Docker data on the host
 	$(MOON) run api:clean-host
+
+## sdk — delegates to apps/sdk/moon.yml
+sdk-sync: # Install the SDK dependencies into apps/sdk/.venv
+	$(MOON) run sdk:sync
+
+sdk-check: # Lint + typecheck the SDK
+	$(MOON) run sdk:check
+
+sdk-check-ci: # Lint + typecheck the SDK without fixing anything (what CI runs)
+	$(MOON) run sdk:check-ci
+
+sdk-test: # Run the SDK test suite
+	$(MOON) run sdk:test
 
 ## engine — delegates to apps/engine/moon.yml
 engine-sync: # Install the engine dependencies into apps/engine/.venv

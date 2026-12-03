@@ -10,9 +10,9 @@ import pytest
 from media import tools as tools_media
 from media.testing import fake_speech
 from media.tools import SpeakTool
-from src.guardrails.setup import Guardrails
-from src.testing.helpers import assert_all_gone, wait_until
-from src.tools.base import Prepared, ToolContext, ToolResult
+from sdk.guardrails.setup import Guardrails
+from sdk.testing.helpers import assert_all_gone, wait_until
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 
 TEXT = "Every morning, Mia climbed the hill."
 

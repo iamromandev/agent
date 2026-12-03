@@ -11,9 +11,9 @@ import pytest
 from cli.tui.screens.diff import DiffScreen
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.transcript import NoticeEntry
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from src.checkpoints.store import CheckpointStore
-from src.guardrails.setup import Guardrails
-from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
 

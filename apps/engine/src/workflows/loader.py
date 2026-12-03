@@ -10,10 +10,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sdk.text import escape
+
 from src.commands.loader import NAME
 from src.fileio import parse_json, read_regular
 from src.permissions.setup import MAX_WARNINGS
-from src.text import escape
 from src.workflows.model import Source, Step, Workflow
 from src.workflows.schema import check_schema
 from src.workflows.template import TemplateError, placeholders

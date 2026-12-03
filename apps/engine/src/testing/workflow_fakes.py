@@ -6,10 +6,11 @@ import asyncio
 from pathlib import Path
 from typing import Any, ClassVar
 
-from src.events import ToolProgress
+from sdk.events import ToolProgress
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
+from sdk.tools.paths import resolve_path
+
 from src.testing.fakes import Gate
-from src.tools.base import Prepared, Tool, ToolContext, ToolResult
-from src.tools.paths import resolve_path
 
 
 class WriteFileTool(Tool):

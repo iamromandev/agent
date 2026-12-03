@@ -16,6 +16,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sdk.testing.helpers import wait_until
 
 from src.commands.builtins import BUILTINS
 from src.config import get_settings
@@ -25,7 +26,6 @@ from src.server.files import bind_socket
 from src.server.paths import socket_path
 from src.server.serve import run_daemon
 from src.testing.fakes import FakeCatalog, FakeConnector, Gate, ScriptedProvider
-from src.testing.helpers import wait_until
 
 Script = list[list[Any]]
 

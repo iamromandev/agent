@@ -6,16 +6,16 @@ import asyncio
 from pathlib import Path
 
 import pytest
+from sdk.provider import Done, ProviderEvent, TextDelta
+from sdk.tools.base import ToolContext
 from src import Agent
 from src.approval import Approver
 from src.events import Notice
 from src.host.events import TurnOutcome
 from src.host.session import SessionHost
-from src.provider.base import Done, ProviderEvent, TextDelta
 from src.session import FileRecorder, SessionStore, sessions_root, workspace_dir
 from src.testing.fakes import FakeCatalog, Gate, ScriptedProvider
 from src.tools import default_tools
-from src.tools.base import ToolContext
 
 REPLY = [TextDelta("ok"), Done(1, 1)]
 

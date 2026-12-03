@@ -10,11 +10,11 @@ import pytest
 from cli.tui.app import AgentApp
 from cli.tui.screens.permission_trust import PermissionTrustScreen
 from cli.tui.widgets.transcript import NoticeEntry
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.mcp.trust import TrustStore, trust_store_path
 from src.permissions.config import RuleFile, project_settings_path
 from src.permissions.rules import parse_rule
 from src.permissions.setup import PermissionSetup, Rules, prepare
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate
 from textual.widgets import OptionList
 
@@ -99,7 +99,7 @@ async def _answer(pilot, option_id: str) -> None:
 
 
 def _tool_results(app: AgentApp) -> list[str]:
-    from src.provider.base import Message
+    from sdk.provider import Message
 
     return [m.content for m in app.agent.history if isinstance(m, Message) and m.role == "tool"]
 

@@ -6,8 +6,8 @@ import time
 from pathlib import Path
 
 import pytest
-from src.guardrails.setup import Guardrails
-from src.guardrails.setup import prepare as prepare_guard
+from sdk.guardrails.setup import Guardrails
+from sdk.guardrails.setup import prepare as prepare_guard
 from src.lsp.navigate import Loc, locate_symbol, parse_locations, render
 
 

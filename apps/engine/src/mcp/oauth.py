@@ -26,11 +26,11 @@ except ImportError:  # no flock: writes are still atomic, just not serialised
 
 from mcp.client.auth.oauth2 import TokenStorage
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from sdk.text import escape
 
 from src.mcp.config import normalise_url
 from src.mcp.contract import McpError
 from src.mcp.trust import trust_store_path
-from src.text import escape
 
 STORE_NAME = "mcp-oauth.json"
 

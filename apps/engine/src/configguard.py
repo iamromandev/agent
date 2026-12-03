@@ -19,12 +19,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from sdk.text import escape
+
 from src.configwatch import Change, ConfigWatch, TrustRevoked
 from src.fileio import parse_json, read_regular
 from src.mcp.trust import TrustStore, trust_store_path
 from src.memory.store import MemoryStore
 from src.permissions.setup import Rules
-from src.text import escape
 
 MARKER = "config-changed.json"  # in the agent's data folder: {"marker": 1, "at": <iso time>, "files": [...]}
 MAX_SHOWN = 10  # files named in one warning

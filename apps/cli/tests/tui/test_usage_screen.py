@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from cli.tui.screens.usage import UsageScreen
 from cli.tui.widgets.transcript import NoticeEntry
-from src.provider.base import Done, TextDelta
+from sdk.provider import Done, TextDelta
 from textual.widgets import Static
 
 from tests.tui.conftest import AppFactory, type_and_send, until

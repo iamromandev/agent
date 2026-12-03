@@ -6,11 +6,11 @@ import struct
 from pathlib import Path
 
 import pytest
-from src.guardrails.setup import Guardrails
-from src.image_inputs import InputImage, image_dimensions, resolve_input
-from src.provider.base import Image
-from src.testing.image_fakes import png
-from src.tools.base import ToolContext, ToolResult
+from sdk.guardrails.setup import Guardrails
+from sdk.image_inputs import InputImage, image_dimensions, resolve_input
+from sdk.provider import Image
+from sdk.testing.image_fakes import png
+from sdk.tools.base import ToolContext, ToolResult
 
 
 def jpeg(width: int, height: int, *, junk_first: bool = True) -> bytes:

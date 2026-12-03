@@ -15,9 +15,10 @@ from pathlib import Path
 from typing import Literal, TypeVar
 from urllib.parse import unquote, urlparse
 
+from sdk.text import escape
+
 from src.lsp.config import ServerSpec, changed_since_launch
 from src.lsp.protocol import encode, read_message
-from src.text import escape
 
 State = Literal["idle", "starting", "running", "exited", "timed out", "off", "untrusted"]
 QUIET = 0.5  # push servers: seconds without a new publication before the list counts as final

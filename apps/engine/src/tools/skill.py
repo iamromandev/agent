@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from src.skills.loader import Skills
-from src.text import escape, escape_display
+from sdk.text import escape, escape_display
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult, check_args
+from sdk.tools.text import TOOL_OUTPUT_LIMIT
 
-from .base import Prepared, Tool, ToolContext, ToolResult, check_args
-from .text import TOOL_OUTPUT_LIMIT
+from src.skills.loader import Skills
 
 _NOTE = "\n[truncated]"
 

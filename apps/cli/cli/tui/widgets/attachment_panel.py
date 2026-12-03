@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from rich.text import Text
-from src.text import escape_display
+from sdk.text import escape_display
 from textual.widgets import Static
 
 

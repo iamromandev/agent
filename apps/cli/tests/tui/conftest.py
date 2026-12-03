@@ -10,6 +10,10 @@ from pathlib import Path
 import pytest
 from cli.tui import NEW, StartChoice
 from cli.tui.app import AgentApp
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Message, ProviderEvent
+from sdk.testing.helpers import assert_all_gone
+from sdk.tools.base import Tool, ToolContext
 from src import Agent
 from src.agents.loader import Agents
 from src.approval import Approver
@@ -18,7 +22,6 @@ from src.commands.loader import Commands
 from src.configguard import ConfigGuard, HeldGlobal
 from src.configwatch import Watch
 from src.format.runner import FormatHub
-from src.guardrails.setup import Guardrails
 from src.hooks.setup import Hooks
 from src.host.port import LocalPort
 from src.host.session import SessionHost
@@ -29,7 +32,6 @@ from src.mcp.hub import McpHub
 from src.memory.store import MemoryStore
 from src.mentions_index import FileIndex
 from src.permissions.setup import Rules
-from src.provider.base import Message, ProviderEvent
 from src.session import (
     FileRecorder,
     Recorder,
@@ -42,9 +44,7 @@ from src.skills.loader import Skills
 from src.tasks.worktree import WorktreeStore
 from src.terminal.manager import TerminalManager
 from src.testing.fakes import FakeCatalog, Gate, ScriptedProvider
-from src.testing.helpers import assert_all_gone
 from src.tools import default_tools, read_only_tools
-from src.tools.base import Tool, ToolContext
 from src.web import Fetcher
 from src.workflows.loader import Workflows
 from src.workflows.runs import RunIndex

@@ -9,10 +9,10 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
+from sdk.models import SHOW_TIMEOUT, CatalogError, ModelInfo
+from sdk.text import escape
 
 from src.config import get_settings
-from src.provider.models import SHOW_TIMEOUT, CatalogError, ModelInfo
-from src.text import escape
 
 _CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
 

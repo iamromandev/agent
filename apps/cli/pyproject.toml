@@ -23,6 +23,7 @@ environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 
 [tool.uv.sources]
 agent-engine = { path = "../engine", editable = true }
+agent-sdk = { path = "../sdk", editable = true }
 agent-plugin-media = { path = "../../plugins/media", editable = true }
 
 [project.scripts]

@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
 from src.events import AgentEvent, Notice
 from src.loop import Agent
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate, MemoryRecorder, RecordedUndo, RecordingApprover, ScriptedProvider
 from src.tools import default_tools
-from src.tools.base import ToolContext
 
 ONCE = Decision(Choice.ONCE)
 

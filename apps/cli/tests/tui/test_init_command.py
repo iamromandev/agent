@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from cli.tui.widgets.transcript import NoticeEntry
-from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 
 from tests.tui.conftest import AppFactory, scripted, settled, type_and_send
 

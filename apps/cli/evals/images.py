@@ -224,11 +224,11 @@ async def run_case(name: str, workspace: Path, tools: Tools) -> CaseResult:
 
 
 async def _run_case(name: str, workspace: Path, tools: Tools) -> str | None:
-    from src.guardrails.setup import prepare
+    from sdk.guardrails.setup import prepare
+    from sdk.tools.base import Prepared, ToolContext, ToolResult
     from src.image_pull import ImagePuller, grey_png
     from src.imagegen import EDIT_EXTRA, MfluxGenerator, png_size
     from src.tools import image as image_tools
-    from src.tools.base import Prepared, ToolContext, ToolResult
     from src.tools.image import EditImageTool, GenerateImageTool
 
     guard = prepare(workspace, None, None, os.environ)
@@ -474,7 +474,7 @@ def main(
             print(f"image-eval skipped: {found}")
             return 0
         tools = found
-        from src.imagegen import model_cached
+        from sdk.hfcache import model_cached
 
         plan = plan_cases(opts, tools, lambda model: model_cached(model, env))
     except KeyboardInterrupt:

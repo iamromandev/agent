@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Literal
 
 import pytest
+from sdk.guardrails.env import EnvFilter
+from sdk.guardrails.setup import Guardrails
 from src.client.mcp import SdkConnector
-from src.guardrails.env import EnvFilter
-from src.guardrails.setup import Guardrails
 from src.mcp.config import ServerConfig
 from src.mcp.contract import McpError
 

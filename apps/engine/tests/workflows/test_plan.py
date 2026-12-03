@@ -4,9 +4,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.tools.base import Tool, ToolContext
 from src.permissions.setup import Rules
 from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak, make_workspace, tools_by_name
-from src.tools.base import Tool, ToolContext
 from src.workflows.model import Step, Workflow
 from src.workflows.plan import PlanError, plan_calls
 from src.workflows.template import Scope

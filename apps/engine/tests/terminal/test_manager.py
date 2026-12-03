@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import asyncio
 
+from sdk.testing.helpers import wait_until
 from src.terminal.manager import Terminal, TerminalManager
-from src.testing.helpers import wait_until
 
 
 def _text(terminal: Terminal) -> str:

@@ -7,7 +7,7 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
-from src.guardrails.setup import Guardrails
+from sdk.guardrails.setup import Guardrails
 from src.image_pull import ImagePuller, Role, free_space
 from src.imagegen import EDIT_EXTRA, MfluxGenerator
 from src.testing.image_fakes import fake_mflux

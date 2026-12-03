@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pytest
 from cli.tui.widgets.attachment_panel import AttachmentPanel
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
+from sdk.testing.image_fakes import png
 from src.client import clipboard
-from src.guardrails.setup import Guardrails
 from src.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
 from src.loop import PASTED_NOTE
-from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from src.testing.image_fakes import fake_mflux, png
+from src.testing.image_fakes import fake_mflux
 
 from tests.tui.conftest import AppFactory, settled, type_and_send, until
 

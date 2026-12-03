@@ -9,12 +9,13 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from src.guardrails.redact import adds_placeholder
-from src.guardrails.setup import guard_of
+from sdk.guardrails.redact import adds_placeholder
+from sdk.guardrails.setup import guard_of
+from sdk.text import escape, escape_display
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from sdk.tools.text import TOOL_OUTPUT_LIMIT
+
 from src.memory.store import SCOPES, Memories, MemoryRefused, MemoryStore, Scope, validate
-from src.text import escape, escape_display
-from src.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
-from src.tools.text import TOOL_OUTPUT_LIMIT
 
 if TYPE_CHECKING:
     from src.configwatch import Watch

@@ -12,9 +12,9 @@ from cli.tui.screens.diff import DiffScreen, describe
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.transcript import Transcript
 from rich.text import Text
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from src.checkpoints.store import CheckpointStore
-from src.guardrails.setup import Guardrails
-from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.turn_diff import DiffItem
 from textual.widgets import OptionList, Static
 

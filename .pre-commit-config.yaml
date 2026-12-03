@@ -27,7 +27,7 @@ repos:
       # in files nobody was looking at.
       - id: ruff-check
         args: [--fix]
-        files: ^(apps/(api|engine|cli)|plugins/media)/.*\.py$
+        files: ^(apps/(api|sdk|engine|cli)|plugins/media)/.*\.py$
 
   - repo: local
     hooks:
@@ -40,6 +40,14 @@ repos:
         language: system
         pass_filenames: false
         files: ^apps/api/.*\.py$
+        types: [python]
+
+      - id: ty-sdk
+        name: ty (sdk type check)
+        entry: uv run --directory apps/sdk ty check
+        language: system
+        pass_filenames: false
+        files: ^apps/sdk/.*\.py$
         types: [python]
 
       - id: ty-engine

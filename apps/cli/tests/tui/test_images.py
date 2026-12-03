@@ -8,7 +8,7 @@ from pathlib import Path
 
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.transcript import NoticeEntry
-from src.provider.base import Done, TextDelta
+from sdk.provider import Done, TextDelta
 from src.session import FileRecorder
 from src.testing.fakes import FakeCatalog
 

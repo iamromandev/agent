@@ -8,11 +8,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from src.guardrails.setup import guard_of
+from sdk.guardrails.setup import guard_of
+from sdk.text import escape
+from sdk.tools.base import Tool, ToolContext, check_args
+from sdk.tools.paths import InvalidPath, resolve_path
+
 from src.permissions.setup import Rules
-from src.text import escape
-from src.tools.base import Tool, ToolContext, check_args
-from src.tools.paths import InvalidPath, resolve_path
 from src.workflows.manifest import canonical
 from src.workflows.model import PlannedCall, Step, Workflow
 from src.workflows.template import Scope, TemplateError, render

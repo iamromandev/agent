@@ -3,9 +3,9 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
 from src.terminal import manager as manager_module
 from src.terminal.manager import Terminal, TerminalManager
-from src.tools.base import Prepared, Tool, ToolContext, ToolResult
 from src.tools.terminal import TermRead, TermStart, TermStop
 
 

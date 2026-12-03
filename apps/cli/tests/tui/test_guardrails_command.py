@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from cli.tui.widgets.transcript import NoticeEntry
-from src.guardrails.setup import Guardrails, prepare
+from sdk.guardrails.setup import Guardrails, prepare
 
 from tests.tui.conftest import AppFactory, type_and_send, until
 
@@ -34,7 +34,7 @@ async def test_guardrails_shows_both_homes_when_there_are_two(make_app: AppFacto
     home, other = tmp_path / "home", tmp_path / "account-home"
     home.mkdir()
     other.mkdir()
-    from src.guardrails import setup as guard_setup
+    from sdk.guardrails import setup as guard_setup
 
     guard = guard_setup._build(guard_setup.GuardConfig(), home, {}, also_home=other)
     app = make_app(guard=guard)

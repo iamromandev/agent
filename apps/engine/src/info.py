@@ -3,17 +3,19 @@ the app and the daemon's `info` route show the same lines. Everything that came 
 
 from __future__ import annotations
 
-from src.agents.loader import READ_ONLY_TOOLS, Agents
-from src.configguard import ConfigGuard
-from src.format.runner import FormatHub
-from src.guardrails.paths import (
+from sdk.guardrails.paths import (
     BUILTIN_HOME,
     BUILTIN_NAMES,
     MAX_TRACKED_DEPTH,
     MAX_TRACKED_DIRS,
     MAX_TRACKED_FILES,
 )
-from src.guardrails.setup import Guardrails
+from sdk.guardrails.setup import Guardrails
+from sdk.text import escape, escape_display
+
+from src.agents.loader import READ_ONLY_TOOLS, Agents
+from src.configguard import ConfigGuard
+from src.format.runner import FormatHub
 from src.hooks.setup import Hooks
 from src.lsp.hub import LspHub
 from src.mcp.config import header_note, shown_url
@@ -23,7 +25,6 @@ from src.memory.store import Memories, MemoryStore
 from src.permissions.setup import Rules
 from src.plugins import Plugins
 from src.skills.loader import Skills
-from src.text import escape, escape_display
 
 __all__ = [
     "agents_summary",

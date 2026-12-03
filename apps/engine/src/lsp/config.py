@@ -13,9 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from sdk.text import escape
+
 from src.checkpoints.git import find_git
 from src.mentions_index import git_env
-from src.text import escape
 
 Source = Literal["builtin", "global", "project"]
 GIT_LIMIT = 5.0

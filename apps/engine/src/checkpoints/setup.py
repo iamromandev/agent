@@ -10,10 +10,11 @@ import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from sdk.guardrails.paths import login_home
+from sdk.guardrails.setup import Guardrails
+
 from src.checkpoints.git import MIN_GIT, find_git, git_version
 from src.checkpoints.store import CheckpointStore, make_private_dirs, off_warning
-from src.guardrails.paths import login_home
-from src.guardrails.setup import Guardrails
 from src.mcp.trust import trust_store_path
 
 STALE_AFTER = 24 * 3600

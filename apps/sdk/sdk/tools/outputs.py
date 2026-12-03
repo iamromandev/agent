@@ -13,11 +13,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any
 
-from src.guardrails.setup import guard_of
+from sdk.guardrails.setup import guard_of
 
 from .base import ToolContext, ToolResult
-from .fs import _refuse_outside
-from .paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
+from .paths import InvalidPath, inside_workspace, invalid_path_result, refuse_outside, resolve_path
 from .protected import refuse_protected
 
 
@@ -64,7 +63,7 @@ def check_output_path(raw: str, ctx: ToolContext, suffix: str = ".png") -> Path 
     except InvalidPath as exc:
         return invalid_path_result(exc)
     if not inside_workspace(path, ctx):
-        return _refuse_outside()
+        return refuse_outside()
     if guard_of(ctx).paths.is_protected(path):
         return refuse_protected()
     if path.is_dir():
@@ -85,13 +84,13 @@ def _publish(path: Path, ctx: ToolContext, fill: Callable[[IO[bytes]], None]) ->
         return inside_workspace(final, ctx) and not guard_of(ctx).paths.is_protected(final)
 
     if not allowed():
-        return _refuse_outside()
+        return refuse_outside()
     if ctx.journal is not None:
         ctx.journal.before(path)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         if not allowed():
-            return _refuse_outside()
+            return refuse_outside()
         try:
             mode = path.stat().st_mode & 0o7777
         except OSError:

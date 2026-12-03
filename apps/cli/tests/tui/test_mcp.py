@@ -6,10 +6,10 @@ from pathlib import Path
 
 from cli.tui.app import AgentApp
 from cli.tui.widgets.transcript import NoticeEntry
+from sdk.provider import Done, TextDelta
 from src.mcp.config import ServerConfig
 from src.mcp.contract import ToolInfo
 from src.mcp.hub import McpHub
-from src.provider.base import Done, TextDelta
 from src.testing.fakes import FakeConnection, FakeConnector
 
 from tests.tui.conftest import AppFactory, until

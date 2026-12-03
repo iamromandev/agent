@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from sdk.provider import Done, Image, TextDelta
+from sdk.tools.base import ToolContext
 from src.loop import Agent
-from src.provider.base import Done, Image, TextDelta
 from src.session import NullRecorder
 from src.testing.fakes import RecordingApprover, ScriptedProvider
-from src.tools.base import ToolContext
 
 from tests.test_loop import WINDOW, Events
 
@@ -19,7 +19,7 @@ def _agent(tmp_path, provider, recorder=None) -> Agent:
 
 # --- `read` on an image ------------------------------------------------------------------------------------------
 
-from src.provider.base import ToolCall, ToolCallEvent  # noqa: E402
+from sdk.provider import ToolCall, ToolCallEvent  # noqa: E402
 from src.provider.vision import VisionCheck  # noqa: E402
 from src.tools import default_tools  # noqa: E402
 

@@ -13,7 +13,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from src.guardrails.env import MIN_SECRET_LENGTH
+from sdk.guardrails.env import MIN_SECRET_LENGTH
 
 PLACEHOLDER = "[redacted:"  # every placeholder starts with this: `[redacted:<kind>]`, `[redacted:env:<NAME>]`
 # A quote of a key, or one escaped any number of times: JSON inside a JSON string has `\"`, one more level `\\\"`.

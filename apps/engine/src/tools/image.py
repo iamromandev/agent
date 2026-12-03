@@ -21,8 +21,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
 
-from src.image_inputs import (
+from sdk.events import ToolProgress
+from sdk.helper import ImageGenError, run_helper, tail
+from sdk.hfcache import model_cached
+from sdk.image_inputs import (
     MAX_REFERENCES,
+    MAX_SIDE,
+    MIN_SIDE,
+    SIDE_STEP,
     InputImage,
     default_size,
     oriented_size,
@@ -30,6 +36,14 @@ from src.image_inputs import (
     stage,
     stage_one,
 )
+from sdk.images import size_text, sniff
+from sdk.text import escape_display
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from sdk.tools.outputs import TooBig, read_nofollow
+from sdk.tools.outputs import check_output_path as _check_output_path
+from sdk.tools.outputs import finish_placement as _finish_placement
+from sdk.tools.outputs import place_bytes as _place
+
 from src.image_mask import DEFAULT_FEATHER, MAX_FEATHER, MAX_SHAPES, Shape, check_region, describe, parse_region
 from src.image_pull import REFUSED, ImagePuller
 from src.imagegen import (
@@ -37,32 +51,17 @@ from src.imagegen import (
     DEFAULT_SIDE,
     DEFAULT_STEPS,
     MAX_PROMPT,
-    MAX_SIDE,
     MAX_STEPS,
     MAX_UPSCALE_SIDE,
-    MIN_SIDE,
-    SIDE_STEP,
     UPSCALE_SCALES,
     UPSCALE_STEP,
-    ImageGenError,
     ImageRequest,
     MfluxGenerator,
-    _tail,
     edit_upscale_scale,
-    model_cached,
     png_size,
-    run_helper,
     run_with_ticker,
     upscale_size,
 )
-from src.provider.images import size_text, sniff
-from src.text import escape_display
-
-from .base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
-from .outputs import TooBig, read_nofollow
-from .outputs import check_output_path as _check_output_path
-from .outputs import finish_placement as _finish_placement
-from .outputs import place_bytes as _place
 
 SEED_LIMIT = 2**32
 MAX_OUTPUT_BYTES = 64 * 1024 * 1024
@@ -506,7 +505,6 @@ class UpscaleImageTool(Tool):
 
 async def _generate(generator: MfluxGenerator, request: ImageRequest, out_dir: Path, ctx: ToolContext) -> Path:
     """Run mflux; with a progress sink, a ticker sends the display line when it changes (at most 4 a second)."""
-    from src.events import ToolProgress  # not at module level: events imports the tools package
 
     sink = ctx.progress
     if sink is None:
@@ -566,7 +564,7 @@ def _helper_failure(code: int, stderr: bytes) -> ToolResult:
     elif code == 5:
         message = "image too large to composite (limit 50 megapixels)"
     else:
-        message = f"compositing failed (exit {code}): {_tail(stderr)}"
+        message = f"compositing failed (exit {code}): {tail(stderr)}"
     return ToolResult(message, is_error=True, summary="failed")
 
 
@@ -653,7 +651,6 @@ async def _run_mflux(
             generated = upscaled
         if composite is not None:
             if ctx.progress is not None:
-                from src.events import ToolProgress  # not at module level: events imports the tools package
 
                 ctx.progress(ToolProgress("compositing…"))
             blend = ["--source", str(request.inputs[0]), "--edit", str(generated), "--mask", str(mask_file)]
@@ -712,7 +709,6 @@ async def _upscale_edit(
             return ToolResult(_timeout_message("timed out", generator), is_error=True, summary="timed out")
         step.timeout = max(0.1, left)
     if ctx.progress is not None:
-        from src.events import ToolProgress  # not at module level: events imports the tools package
 
         ctx.progress(ToolProgress("upscaling…"))
     up_request = ImageRequest(

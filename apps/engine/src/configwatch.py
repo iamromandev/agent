@@ -29,8 +29,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol
 
+from sdk.text import escape
+
 from src.fileio import parse_json, read_regular
-from src.text import escape
 
 MAX_ENTRIES = 2000  # entries recorded per watched folder; the rest only counts toward its overflow entry
 MAX_DEPTH = 6  # levels below a watched folder

@@ -13,8 +13,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from src.env import child_environment
-from src.guardrails.setup import Guardrails
+from sdk.env import child_environment
+from sdk.guardrails.setup import Guardrails
 
 from .buffer import LineBuffer
 from .pty import PtyProcess

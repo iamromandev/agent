@@ -10,10 +10,10 @@ from collections.abc import AsyncGenerator, Sequence
 from typing import Any
 from uuid import uuid4
 
-from src.client.ollama import OllamaClient, OllamaError, OllamaUnreachable
-from src.text import escape_display
+from sdk.provider import Done, Message, ProviderError, ProviderEvent, TextDelta, ToolCall, ToolCallEvent, ToolSpec
+from sdk.text import escape_display
 
-from .base import Done, Message, ProviderError, ProviderEvent, TextDelta, ToolCall, ToolCallEvent, ToolSpec
+from src.client.ollama import OllamaClient, OllamaError, OllamaUnreachable
 
 # Whether images on a `tool` message stay on its payload. Tried on Ollama 0.40.16 with qwen2.5vl:7b: a `tool`
 # message with `images` is refused (400 "Failed to tokenize prompt"), while the same image in a user message right

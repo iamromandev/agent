@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.guardrails.env import EnvFilter
+from sdk.guardrails.env import EnvFilter
 
 
 def test_ac9_the_example_environment() -> None:

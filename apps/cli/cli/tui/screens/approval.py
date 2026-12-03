@@ -6,8 +6,8 @@ from typing import ClassVar
 
 from rich.syntax import Syntax
 from rich.text import Text
+from sdk.text import escape
 from src.approval import ApprovalRequest, Choice, Decision
-from src.text import escape
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

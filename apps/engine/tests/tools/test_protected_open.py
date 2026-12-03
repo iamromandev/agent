@@ -7,9 +7,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from src.guardrails.setup import prepare
+from sdk.guardrails.setup import prepare
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 from src.tools import fs
-from src.tools.base import Prepared, ToolContext, ToolResult
 from src.tools.fs import ReadTool
 
 

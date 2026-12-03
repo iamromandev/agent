@@ -5,10 +5,9 @@ from __future__ import annotations
 import os
 from collections.abc import Sequence
 
-from src.text import escape
-
-from .base import Image, ImageFormat
-from .models import shown_name
+from sdk.models import shown_name
+from sdk.provider import Image, ImageFormat
+from sdk.text import escape
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGES = 10  # per user message

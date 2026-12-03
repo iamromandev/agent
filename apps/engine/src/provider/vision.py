@@ -5,9 +5,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 
-from src.text import escape
-
-from .models import SHOW_TIMEOUT, ModelCatalog, shown_name
+from sdk.models import SHOW_TIMEOUT, ModelCatalog, shown_name
+from sdk.text import escape
 
 
 class VisionCheck:

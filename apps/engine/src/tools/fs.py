@@ -7,16 +7,15 @@ import itertools
 from pathlib import Path
 from typing import Any, ClassVar
 
-from src.guardrails.redact import PLACEHOLDER, adds_placeholder
-from src.guardrails.setup import guard_of
-from src.provider.base import Image
-from src.provider.images import ImageError, describe, read_image_fd
-from src.provider.models import shown_name
-
-from .base import Prepared, Preview, Tool, ToolContext, ToolResult
-from .paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
-from .protected import NotRegular, ProtectedFile, as_text, open_checked, refuse_protected
-from .text import is_binary, unified_diff
+from sdk.guardrails.redact import PLACEHOLDER, adds_placeholder
+from sdk.guardrails.setup import guard_of
+from sdk.images import ImageError, describe, read_image_fd
+from sdk.models import shown_name
+from sdk.provider import Image
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult
+from sdk.tools.paths import InvalidPath, inside_workspace, invalid_path_result, refuse_outside, resolve_path
+from sdk.tools.protected import NotRegular, ProtectedFile, as_text, open_checked, refuse_protected
+from sdk.tools.text import is_binary, unified_diff
 
 READ_MAX_LINES = 2000
 
@@ -99,13 +98,6 @@ def _read(path: Path, raw: str, offset: int, limit: int, ctx: ToolContext) -> To
     return ToolResult("\n".join(lines), summary=f"{len(lines)} lines")
 
 
-REFUSED_OUTSIDE = "refused: outside workspace"
-
-
-def _refuse_outside() -> ToolResult:
-    return ToolResult(REFUSED_OUTSIDE, is_error=True, summary=REFUSED_OUTSIDE)
-
-
 # Confinement caveat (TOCTOU): write and edit resolve the path once, in `prepare`, and
 # `execute` writes to that resolved path after the user approves. A symlink swapped in
 # between prepare and execute is not defended against. That is acceptable for a
@@ -137,7 +129,7 @@ class WriteTool(Tool):
         except InvalidPath as exc:
             return invalid_path_result(exc)
         if not inside_workspace(path, ctx):
-            return _refuse_outside()
+            return refuse_outside()
         if guard_of(ctx).paths.is_protected(path):
             return refuse_protected()
         if path.is_dir():
@@ -228,7 +220,7 @@ class EditTool(Tool):
         except InvalidPath as exc:
             return invalid_path_result(exc)
         if not inside_workspace(path, ctx):
-            return _refuse_outside()
+            return refuse_outside()
         if guard_of(ctx).paths.is_protected(path):
             return refuse_protected()
         if path.is_dir():

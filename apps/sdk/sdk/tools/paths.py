@@ -37,3 +37,10 @@ def resolve_path(ctx: ToolContext, raw: str) -> Path:
 
 def inside_workspace(path: Path, ctx: ToolContext) -> bool:
     return path.is_relative_to(ctx.workspace.resolve())
+
+
+REFUSED_OUTSIDE = "refused: outside workspace"
+
+
+def refuse_outside() -> ToolResult:
+    return ToolResult(REFUSED_OUTSIDE, is_error=True, summary=REFUSED_OUTSIDE)

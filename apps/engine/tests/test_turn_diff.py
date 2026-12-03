@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from sdk.guardrails.setup import Guardrails
 from src.checkpoints.store import CheckpointStore, DiffEntry
-from src.guardrails.setup import Guardrails
 from src.turn_diff import (
     DiffItem,
     TurnDiff,

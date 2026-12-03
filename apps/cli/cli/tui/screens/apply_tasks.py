@@ -8,8 +8,8 @@ from __future__ import annotations
 from typing import ClassVar
 
 from rich.text import Text
+from sdk.text import escape_display
 from src.approval import ApplyJob, ApplyRequest
-from src.text import escape_display
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

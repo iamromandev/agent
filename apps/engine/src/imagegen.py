@@ -15,17 +15,19 @@ import struct
 import sys
 import time
 from asyncio.subprocess import DEVNULL, PIPE
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from src.env import child_environment
-from src.process import kill_group
-from src.text import escape
+from sdk.env import child_environment
+from sdk.helper import _KEEP, PROGRESS_TICK, ImageGenError, tail
+from sdk.hfcache import is_alias, model_cached
+from sdk.process import kill_group
+from sdk.text import escape
 
 if TYPE_CHECKING:
-    from src.guardrails.setup import Guardrails
+    from sdk.guardrails.setup import Guardrails
 
 COMMAND = "mflux-generate-z-image-turbo"
 DEFAULT_MODEL = "filipstrand/Z-Image-Turbo-mflux-4bit"
@@ -39,15 +41,10 @@ UPSCALE_EXTRA = ("--low-ram", "--quantize", "8")  # without them the 3B model pe
 UPSCALE_SCALES = (2, 3, 4)
 MAX_UPSCALE_SIDE = 2048  # 4096 would not finish inside the default timeout
 UPSCALE_STEP = 16  # mflux's DIMENSION_STEP_PIXELS
-MIN_SIDE, MAX_SIDE, SIDE_STEP = 256, 2048, 16
 MAX_STEPS, DEFAULT_STEPS, DEFAULT_SIDE = 50, 9, 1024
 MAX_PROMPT = 2000
-STDERR_LINES, STDERR_CHARS = 20, 2000
 OUTPUT_NAME = "image.png"
-PROGRESS_TICK = 0.25  # seconds between progress lines
-_KEEP = 64 * 1024  # of stderr: the rest is read and dropped so the child never blocks
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-_PROGRESS = re.compile(r"it/s|s/it|%\|")
 
 
 @dataclass(frozen=True)
@@ -60,37 +57,6 @@ class ImageRequest:
     inputs: tuple[Path, ...] = ()  # edit commands: the source first, then the references
     scale: int | None = None  # upscale: the factor of `--resolution <scale>x`
     softness: float = 0.0  # upscale: 0.0-1.0
-
-
-@dataclass(frozen=True)
-class ModelFiles:
-    """A model alias mflux resolves itself: the Hugging Face repo and the files it fetches from it."""
-
-    repo: str
-    files: tuple[str, ...]
-    revision: str | None = None  # the snapshot mflux pins (`ModelRevisions`); None: any snapshot counts
-
-
-_SEEDVR2_REVISION = "09ced71023636e9bc8cdf9cdecfb2625d1e691e8"
-_SEEDVR2 = ModelFiles(
-    "numz/SeedVR2_comfyUI", ("seedvr2_ema_3b_fp16.safetensors", "ema_vae_fp16.safetensors"), _SEEDVR2_REVISION
-)
-_SEEDVR2_7B = ModelFiles(
-    "numz/SeedVR2_comfyUI", ("seedvr2_ema_7b_fp16.safetensors", "ema_vae_fp16.safetensors"), _SEEDVR2_REVISION
-)
-# mflux lower-cases the name before it looks an alias up, so keys are lower case and lookups use `.lower()`
-KNOWN_MODELS: dict[str, ModelFiles] = {"seedvr2-3b": _SEEDVR2, "seedvr2": _SEEDVR2, "seedvr2-7b": _SEEDVR2_7B}
-
-
-def is_alias(model: str) -> bool:
-    """mflux's alias branch wins over a folder of the same name in the cwd."""
-    return model.lower() in KNOWN_MODELS
-
-
-def resolve_model(model: str) -> tuple[str, tuple[str, ...] | None]:
-    """(repo id, the files mflux fetches) for a known alias; (model, None) for a repo id or a folder."""
-    known = KNOWN_MODELS.get(model.lower())
-    return (model, None) if known is None else (known.repo, known.files)
 
 
 def upscale_size(width: int, height: int, scale: int) -> tuple[int, int]:
@@ -119,10 +85,6 @@ def edit_upscale_scale(
     return fitting[-1][0] if fitting else None
 
 
-class ImageGenError(Exception):
-    """The one-line reason a generation failed, as the model sees it."""
-
-
 def find_mflux(
     system: str = sys.platform,
     machine: str | None = None,
@@ -137,79 +99,12 @@ def find_mflux(
     return found if found.is_file() and os.access(found, os.X_OK) else None
 
 
-def hub_cache(env: Mapping[str, str]) -> Path:
-    if env.get("HF_HUB_CACHE"):
-        return Path(env["HF_HUB_CACHE"])
-    if env.get("HF_HOME"):
-        return Path(env["HF_HOME"]) / "hub"
-    return Path.home() / ".cache" / "huggingface" / "hub"
-
-
-def snapshot_files(
-    repo: str, files: tuple[str, ...], env: Mapping[str, str], revision: str | None = None
-) -> tuple[dict[str, int], bool]:
-    """(size of each listed file found in some snapshot of `repo`, whether a link is dangling or a download is
-    unfinished). `stat` follows links, so the shared-store layout (snapshot -> blobs -> hub-level blobs) works."""
-    folder = hub_cache(env) / f"models--{repo.replace('/', '--')}"
-    found: dict[str, int] = {}
-    unfinished = False
-    try:
-        snapshots = [
-            entry
-            for entry in (folder / "snapshots").iterdir()
-            if entry.is_dir() and (revision is None or entry.name == revision)
-        ]
-    except OSError:
-        snapshots = []
-    blobs = folder / "blobs"
-    for snapshot in snapshots:
-        for name in files:
-            link = snapshot / name
-            try:
-                found[name] = max(found.get(name, 0), link.stat().st_size)
-            except OSError:
-                unfinished = unfinished or os.path.lexists(link)
-            # huggingface_hub keeps a download as `blobs/<blob hash>.incomplete`; the link names the hash
-            with contextlib.suppress(OSError):
-                unfinished = unfinished or (blobs / f"{Path(os.readlink(link)).name}.incomplete").exists()
-    # A listed file that is not there yet has no link, so no `.incomplete` can be tied to it. A stale `.incomplete`
-    # of some other file must not make a complete model `partial`, so one counts only while a listed file is missing.
-    if len(found) < len(files):
-        with contextlib.suppress(OSError):
-            unfinished = unfinished or any(blob.name.endswith(".incomplete") for blob in blobs.iterdir())
-    return found, unfinished
-
-
-def model_cached(model: str, env: Mapping[str, str] = os.environ) -> bool:
-    """True when the model is in the local Hugging Face cache (or is a folder that exists). A known alias needs every
-    file mflux fetches; other models need any file in a snapshot."""
-    if not is_alias(model) and Path(model).is_dir():
-        return True
-    repo, files = resolve_model(model)
-    if files is not None:
-        found, _ = snapshot_files(repo, files, env, KNOWN_MODELS[model.lower()].revision)
-        return len(found) == len(files)
-    snapshots = hub_cache(env) / f"models--{model.replace('/', '--')}" / "snapshots"
-    try:
-        return any(any(entry.iterdir()) for entry in snapshots.iterdir() if entry.is_dir())
-    except OSError:
-        return False
-
-
 def png_size(data: bytes) -> tuple[int, int] | None:
     """(width, height) from the IHDR of a PNG, or None when `data` is no PNG."""
     if len(data) < 33 or not data.startswith(_PNG_SIGNATURE) or data[12:16] != b"IHDR":
         return None
     width, height = struct.unpack(">II", data[16:24])
     return (width, height) if width and height else None
-
-
-def _tail(raw: bytes) -> str:
-    """The last lines of stderr that carry information: tqdm progress is dropped, `\\r` splits lines."""
-    text = raw.decode("utf-8", errors="replace")
-    lines = [line.strip() for line in re.split(r"[\r\n]", text)]
-    lines = [line for line in lines if line and not _PROGRESS.search(line)]
-    return escape("\n".join(lines[-STDERR_LINES:]))[-STDERR_CHARS:]
 
 
 Phase = Literal["starting", "downloading", "loading", "steps", "saving"]
@@ -433,59 +328,11 @@ class MfluxGenerator:
             await kill_group(proc)
             raise
         if proc.returncode != 0:
-            raise ImageGenError(f"mflux failed (exit {proc.returncode}): {_tail(bytes(kept))}")
+            raise ImageGenError(f"mflux failed (exit {proc.returncode}): {tail(bytes(kept))}")
         output = out_dir / OUTPUT_NAME
         if not output.is_file():
             raise ImageGenError("mflux wrote no image")
         return output
-
-
-async def run_helper(
-    argv: list[str],
-    cwd: Path,
-    guard: Guardrails,
-    timeout: float | None,
-    on_start: Callable[[int], None] | None = None,
-    who: str = "the compositing helper",
-    env_extra: Mapping[str, str] | None = None,
-) -> tuple[int, bytes]:
-    """Run a helper process like mflux: filtered environment, its own process group, no stdin or
-    stdout. Returns (exit code, the end of stderr); kills the group on timeout (`ImageGenError`) and on cancel."""
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *argv,
-            cwd=cwd,
-            stdin=DEVNULL,
-            stdout=DEVNULL,
-            stderr=PIPE,
-            start_new_session=True,
-            env={**guard.env.filter(child_environment()), **(env_extra or {})},
-        )
-    except OSError as exc:
-        raise ImageGenError(f"Could not start {who}: {escape(str(exc))}") from exc
-    if on_start is not None:
-        with contextlib.suppress(Exception):
-            on_start(proc.pid)
-    kept = bytearray()
-
-    async def drain() -> None:
-        assert proc.stderr is not None
-        while chunk := await proc.stderr.read(65_536):
-            kept.extend(chunk)
-            if len(kept) > _KEEP:
-                del kept[: len(kept) - _KEEP]
-        await proc.wait()
-
-    try:
-        await asyncio.wait_for(drain(), timeout)
-    except TimeoutError:
-        await kill_group(proc)
-        raise ImageGenError(f"timed out after {timeout:g} s") from None
-    except BaseException:
-        await kill_group(proc)
-        raise
-    assert proc.returncode is not None
-    return proc.returncode, bytes(kept)
 
 
 async def run_with_ticker(

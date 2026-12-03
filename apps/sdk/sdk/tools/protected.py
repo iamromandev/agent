@@ -8,7 +8,7 @@ import stat
 from pathlib import Path
 from typing import BinaryIO
 
-from src.guardrails.setup import guard_of
+from sdk.guardrails.setup import guard_of
 
 from .base import ToolContext, ToolResult
 from .text import SNIFF_BYTES, head_is_binary

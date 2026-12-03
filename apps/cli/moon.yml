@@ -2,11 +2,11 @@ id: "cli"
 language: "python"
 layer: "application"
 
-dependsOn: ["engine"]
+dependsOn: ["engine", "sdk"]
 
 fileGroups:
-  sources: ["cli/**/*", "evals/**/*", "/apps/engine/src/**/*"]
-  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/engine/pyproject.toml"]
+  sources: ["cli/**/*", "evals/**/*", "/apps/engine/src/**/*", "/apps/sdk/sdk/**/*"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/engine/pyproject.toml", "/apps/sdk/pyproject.toml"]
 
 # Apple Silicon Macs also get the `image` extra (mflux, for the generate_image tool) and the `media` extra (the
 # agent-plugin-media plugin in plugins/media, for speak and assemble_video); elsewhere they are not installed.

@@ -6,9 +6,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from sdk.guardrails.setup import Guardrails
 from src.format.config import FormatSetup, FormatterSpec
 from src.format.runner import FormatHub
-from src.guardrails.setup import Guardrails
 from src.lsp.config import Source, take_fingerprint
 from src.testing.format_fakes import fake_formatter
 

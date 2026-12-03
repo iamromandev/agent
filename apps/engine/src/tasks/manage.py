@@ -5,9 +5,10 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 
+from sdk.text import escape, escape_display
+
 from src.tasks.apply import ApplyReport
 from src.tasks.worktree import KeptCopy
-from src.text import escape, escape_display
 from src.turn_diff import DiffItem
 
 DESCRIPTION_SHOWN = 80

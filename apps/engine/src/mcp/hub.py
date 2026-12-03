@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import parse_qs, urlsplit
 
+from sdk.text import escape
+from sdk.tools.base import Tool
+
 from src.mcp.config import ServerConfig, auth_like
 from src.mcp.contract import (
     CallResult,
@@ -25,8 +28,6 @@ from src.mcp.contract import (
 from src.mcp.names import tool_name
 from src.mcp.oauth import Callback, OAuthStore
 from src.mcp.tool import McpTool
-from src.text import escape
-from src.tools.base import Tool
 
 Status = Literal["starting", "ready", "failed", "exited", "untrusted", "stopped", "needs login"]
 LOGIN_TIMEOUT = 120.0  # seconds the user has to finish a login in the browser

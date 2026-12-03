@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.status import StatusBar
+from sdk.provider import Done, TextDelta
 from src.mode import Mode
-from src.provider.base import Done, TextDelta
 
 from tests.tui.conftest import AppFactory, scripted, settled
 

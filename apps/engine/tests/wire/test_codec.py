@@ -1,12 +1,13 @@
 import json
 
 import pytest
+from sdk.events import ToolProgress
+from sdk.tools.base import Preview, ToolResult
 from src import events as ev
 from src.host import events as hev
 from src.host.queue import Queued
 from src.mode import Mode
 from src.todo import TodoItem
-from src.tools.base import Preview, ToolResult
 from src.wire.codec import WireError, from_wire, to_wire
 
 
@@ -30,7 +31,7 @@ EVENTS: list[ev.AgentEvent] = [
     ev.TodosChanged((TodoItem("a", "done"), TodoItem("b", "pending"))),
     ev.TaskProgress("c1", ev.Notice("info", "child")),
     ev.TaskProgress("c1", ev.ToolFinished("c9", ToolResult("o"), None, True)),
-    ev.ToolProgress("step 1/9"),
+    ToolProgress("step 1/9"),
     ev.Phase("running", 2, 50, "bash"),
 ]
 

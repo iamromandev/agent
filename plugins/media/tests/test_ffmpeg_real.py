@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from media.core import FPS, FRAME, final_argv, find_ffmpeg, mp4_info, plan_timeline, scene_argv
-from src.testing.image_fakes import png
+from sdk.testing.image_fakes import png
 
 # Loaded through importorskip, not `import`: CI has no media extra, and ty must not need Pillow to check this file.
 pytest.importorskip("PIL.Image")

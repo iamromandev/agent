@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from src.provider.base import Image, Message
+from sdk.provider import Image, Message
 from src.session.records import (
     RecordError,
     SessionHeader,

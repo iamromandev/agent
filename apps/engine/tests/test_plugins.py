@@ -6,10 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
+from sdk.guardrails.setup import Guardrails
+from sdk.plugins import PluginContext
+from sdk.tools.base import Tool
 from src.config.settings import Settings
-from src.guardrails.setup import Guardrails
-from src.plugins import PluginContext, discover, load_plugins, read_switches
-from src.tools.base import Tool
+from src.plugins import discover, load_plugins, read_switches
 
 
 def make_tool(tool_name: str) -> type[Tool]:
