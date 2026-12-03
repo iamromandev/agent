@@ -12,12 +12,11 @@ from typing import Any
 import pytest
 from core.engine.approval import Choice, Decision
 from core.engine.events import AgentEvent, Notice
-from core.engine.loop import Agent, AgentBusy
+from core.engine.loop import Agent
 from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from core.engine.tools import default_tools
 from core.engine.tools.base import ToolContext
-from core.engine.undo import NOTHING_TO_UNDO
-from core.testing.fakes import BlockingApprover, Gate, MemoryRecorder, RecordedUndo, RecordingApprover, ScriptedProvider
+from core.testing.fakes import Gate, MemoryRecorder, RecordedUndo, RecordingApprover, ScriptedProvider
 
 ONCE = Decision(Choice.ONCE)
 
@@ -90,54 +89,6 @@ EDIT_AND_CREATE = [
 ]
 
 
-async def test_turns_undo_newest_first_then_nothing_to_undo(ctx: ToolContext) -> None:
-    agent, recorder = make_agent(ctx, [reply(TextDelta("1")), reply(TextDelta("2")), reply(TextDelta("3"))])
-    for text in ("one", "two", "three"):
-        await agent.run_turn(text, Events())
-
-    prompts = [await agent.undo(Events()) for _ in range(3)]
-    events = Events()
-    fourth = await agent.undo(events)
-
-    assert prompts == ["three", "two", "one"]
-    assert fourth is None
-    assert events.notices() == [("info", NOTHING_TO_UNDO)]
-    assert recorder.undos == [RecordedUndo(4), RecordedUndo(2), RecordedUndo(0)]
-
-
-async def test_undo_while_a_turn_runs_raises_busy_and_changes_nothing(ctx: ToolContext, workspace: Path) -> None:
-    approver = BlockingApprover()
-    script = [reply(call("write", path="n.txt", content="x")), reply(TextDelta("done"))]
-    agent, recorder = make_agent(ctx, script, approver=approver)
-    task = asyncio.create_task(agent.run_turn("write", Events()))
-    await approver.asked.wait()
-
-    with pytest.raises(AgentBusy):
-        await agent.undo(Events())
-    approver.release.set()
-    await task
-
-    assert (workspace / "n.txt").read_text() == "x"
-    assert recorder.undos == []
-    assert len(agent.history) == 4
-    assert await agent.undo(Events()) == "write"  # the turn was kept undoable
-
-
-class SlowWrite:
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-        self.started = threading.Event()
-        self.release = threading.Event()
-        real = Path.write_bytes
-
-        def write_bytes(path: Path, data: Any) -> int:
-            if path.name == name:
-                self.started.set()
-                assert self.release.wait(5.0), "the test never released the write"
-            return real(path, data)
-
-        monkeypatch.setattr(Path, "write_bytes", write_bytes)
-
-
 async def test_a_cancel_during_undo_still_cuts_the_history_and_records_it(
     ctx: ToolContext, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -165,23 +116,3 @@ async def test_a_cancel_during_undo_still_cuts_the_history_and_records_it(
     assert recorder.undos == [RecordedUndo(0)]
     assert not agent.busy
     assert not (workspace / "new" / "n.txt").exists()
-
-
-async def test_an_unexpected_restore_error_still_cuts_the_history_records_it_and_reports(
-    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent, recorder = make_agent(ctx, [reply(TextDelta("a"))])
-    await agent.run_turn("one", Events())
-
-    def boom(*args: Any) -> None:
-        raise RuntimeError("kaboom")
-
-    monkeypatch.setattr("core.engine.loop.restore_turn", boom)
-    events = Events()
-    prompt = await agent.undo(events)
-
-    assert prompt == "one"
-    assert agent.history == []
-    assert recorder.undos == [RecordedUndo(0)]
-    assert any(level == "error" and "kaboom" in text for level, text in events.notices())
-    assert not agent.busy

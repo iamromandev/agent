@@ -83,4 +83,3 @@ def wait_exit(process: PtyProcess, timeout: float = 5.0) -> int:
 def _posix_sh(monkeypatch: pytest.MonkeyPatch) -> None:
     """Terminals run $SHELL; pin it so the tests do not depend on the developer's shell."""
     monkeypatch.setenv("SHELL", "/bin/sh")
-

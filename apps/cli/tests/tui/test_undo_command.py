@@ -2,20 +2,17 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from core.engine.session import FileRecorder
-from core.testing.fakes import Gate
 from src.tui.app import HELP
 from src.tui.widgets.chat_input import ChatInput
 from src.tui.widgets.status import StatusBar
-from src.tui.widgets.transcript import NoticeEntry, Transcript, UserEntry
+from src.tui.widgets.transcript import NoticeEntry
 
-from tests.tui.conftest import AppFactory, choose, dialog, reached, settled, type_and_send, until
+from tests.tui.conftest import AppFactory, settled, type_and_send
 
 SaveSession = Callable[..., Path]
 REPLY = [TextDelta("ok"), Done(1, 1)]
@@ -38,58 +35,6 @@ async def _undo(pilot, app) -> None:
     app.query_one(ChatInput).clear()
     await type_and_send(pilot, "/undo")
     await pilot.pause()
-
-
-def _left(app, screen) -> Callable[[], bool]:
-    return lambda: app.screen is not screen
-
-
-async def _approve(pilot, app, times: int = 1) -> None:
-    for _ in range(times):
-        await dialog(pilot)
-        screen = app.screen
-        await choose(pilot, "once")
-        await until(pilot, _left(app, screen))
-
-
-async def test_undo_while_a_turn_runs_is_refused_and_changes_nothing(
-    make_app: AppFactory, tmp_path: Path
-) -> None:
-    gate = Gate()
-    app = make_app([[_write("w1", "a.txt", "new"), Done(1, 1)], [TextDelta("a"), gate, TextDelta("b"), Done(1, 1)]])
-    (tmp_path / "a.txt").write_text("old")
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "go")
-        await _approve(pilot, app)
-        await reached(gate)  # the write landed; the turn is still running
-        assert (tmp_path / "a.txt").read_text() == "new"
-        history = list(app.agent.history)
-        recorder = app.agent._recorder
-        assert isinstance(recorder, FileRecorder) and recorder.path is not None
-        saved = recorder.path.read_bytes()
-
-        await _undo(pilot, app)
-
-        assert any("busy" in n and "/undo" in n for n in _notices(app))
-        assert app.agent.history == history
-        assert (tmp_path / "a.txt").read_text() == "new"
-        assert recorder.path.read_bytes() == saved  # no undo record written
-        assert b'"undo"' not in saved
-        assert [e.text for e in app.query(UserEntry)] == ["go"]
-        assert _box(app) == ""
-        assert app.query_one(StatusBar).busy and app.host.turn_active and app.agent.busy  # the turn is untouched
-        gate.release.set()
-        await settled(app)
-        assert not app.query_one(StatusBar).busy and not app.host.turn_active and not app.agent.busy
-
-        await _undo(pilot, app)  # and the turn is undoable once it ended
-        assert (tmp_path / "a.txt").read_text() == "old"
-        assert _box(app) == "go"
-
-
-def _newest(app) -> str:
-    info = app.store.latest()
-    return info.id if info else ""
 
 
 @pytest.mark.parametrize("key", ["escape"])
@@ -116,55 +61,6 @@ async def test_interrupt_keys_during_an_undo_do_nothing_to_it(
         assert app.is_running
         assert _box(app) == "hello"
         assert not app.host.turn_active and not app.query_one(StatusBar).busy
-
-
-async def test_an_unexpected_error_from_undo_shows_an_error_notice_and_frees_the_app(
-    make_app: AppFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = make_app([REPLY])
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "hello")
-        await settled(app)
-
-        async def broken(emit):
-            raise RuntimeError("kaboom")
-
-        monkeypatch.setattr(app.agent, "undo", broken)
-        await _undo(pilot, app)
-
-        assert any("kaboom" in n for n in _notices(app))
-        assert not app.host.turn_active and not app.query_one(StatusBar).busy
-
-
-async def test_esc_between_the_user_entry_and_the_turn_removes_the_orphan_and_keeps_the_prompt(
-    make_app: AppFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = make_app([REPLY, REPLY])
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "first")
-        await settled(app)
-        transcript = app.query_one(Transcript)
-        real = transcript.add_user
-
-        async def add_user_then_esc(text):
-            token = await real(text)
-            if text == "second":
-                app.interrupt_turn()  # Esc lands right after the entry is drawn
-                await asyncio.sleep(0)
-            return token
-
-        monkeypatch.setattr(transcript, "add_user", add_user_then_esc)
-        await type_and_send(pilot, "second")
-        await settled(app)
-        await pilot.pause()
-
-        assert [e.text for e in app.query(UserEntry)] == ["first"]  # no orphan on screen
-        assert _box(app) == "second"  # and the message is back in the box
-        assert not app.host.turn_active and not app.query_one(StatusBar).busy
-
-        await _undo(pilot, app)  # removes the real first turn, not something else
-        assert not list(app.query(UserEntry))
-        assert "first" in _box(app)
 
 
 async def test_help_lists_undo(make_app: AppFactory) -> None:

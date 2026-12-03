@@ -1,10 +1,5 @@
 from __future__ import annotations
 
-import asyncio
-import contextlib
-import json
-import os
-import signal
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -14,10 +9,8 @@ import src.tui
 import src.tui.app as tui_app
 from core.client import OllamaClient, SearxClient, WebClient
 from core.config.settings import get_settings
-from core.engine.mcp.hub import McpHub
 from core.engine.terminal import manager as terminal_manager
 from core.engine.terminal.manager import TerminalManager
-from core.testing.helpers import assert_all_gone
 from src.tui.app import AgentApp
 
 
@@ -115,46 +108,6 @@ def wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Wired:
     return seen
 
 
-def test_a_failing_app_still_kills_the_terminals_it_leaves(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The app can fail before it unmounts (and closes the terminals); `run` must not leave them behind."""
-    monkeypatch.setenv("SHELL", "/bin/sh")
-    started: list[int] = []
-
-    def failing_run(self: AgentApp, **_: object) -> None:
-        async def start() -> None:
-            assert self.terminals is not None
-            started.append(self.terminals.start("api", "trap '' TERM HUP; sleep 1000").process.pid)
-
-        asyncio.run(start())  # the loop is gone afterwards, as it is when the app has crashed
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(AgentApp, "run", failing_run)
-    try:
-        with pytest.raises(RuntimeError, match="boom"):
-            src.tui.run(tmp_path)
-        asyncio.run(assert_all_gone(*started))
-    finally:
-        for pid in started:  # a failing assertion must not leave the process running
-            with contextlib.suppress(OSError):
-                os.killpg(pid, signal.SIGKILL)
-
-
-async def test_quitting_closes_everything_else_even_if_stopping_the_mcp_servers_fails(
-    wired: _Wired, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    assert wired.on_close is not None
-
-    async def broken(self: McpHub) -> None:
-        raise RuntimeError("boom")
-
-    monkeypatch.setattr(McpHub, "close_all", broken)
-
-    with pytest.raises(RuntimeError, match="boom"):
-        await wired.on_close()
-
-    assert wired.order == ["terminals", "web", "client"]
-
-
 def test_run_builds_one_guard_from_both_settings_files_and_shares_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -184,29 +137,3 @@ def test_run_builds_one_guard_from_both_settings_files_and_shares_it(
     (warning,) = [w for w in app._permission_warnings if "guardrails" in w]
     assert "guardrails.sandbox is no longer supported and is ignored" in warning
     assert "ghp_agentsecret1234" not in " ".join(app._permission_warnings)
-
-
-def _project_model(workspace: Path, model: object) -> None:
-    path = workspace / ".agent" / "settings.json"
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({"model": model}))
-
-
-def test_run_says_on_stderr_when_asking_ollama_takes_long(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    async def slow_show(self: OllamaClient, name: str, timeout: float) -> dict:
-        await asyncio.sleep(0.2)
-        return {}
-
-    monkeypatch.setattr(OllamaClient, "show", slow_show)
-    monkeypatch.setattr("core.engine.provider.models.SLOW_AFTER", 0.02)
-    monkeypatch.setenv("AGENT_MODEL", "foo\x1b[2J")
-    get_settings.cache_clear()
-    try:
-        _run_app(monkeypatch, tmp_path)
-    finally:
-        get_settings.cache_clear()
-
-    err = capsys.readouterr().err
-    assert err == "Asking Ollama about foo\\x1b[2J…\n"

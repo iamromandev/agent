@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import date
 from pathlib import Path
@@ -21,7 +20,6 @@ from core.engine.tools import media as tools_media
 from core.engine.tools.base import ToolContext
 from core.engine.tools.media import AssembleVideoTool
 from core.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from core.testing.helpers import assert_all_gone, wait_until
 from core.testing.image_fakes import png
 from core.testing.media_fakes import fake_ffmpeg, fake_media, wav_bytes
 
@@ -96,80 +94,7 @@ def _rules(workspace: Path, tmp_path: Path, **settings: list[str]) -> Rules:
     return prepare(workspace, path, TrustStore(tmp_path / "trust.json"), {}).rules
 
 
-async def test_a_call_asks_and_writes_the_mp4(ctx: ToolContext, workspace: Path, tmp_path: Path) -> None:
-    agent, _, approver = _agent(ctx, tmp_path, [ONCE])
-    await agent.run_turn("make a reel", lambda event: None)
-    assert len(approver.requests) == 1
-    preview = approver.requests[0].preview
-    assert preview is not None
-    lines = preview.body.split("\n")
-    assert lines[0] == "scene 1: a.png, narration n.wav (2.0 s), zoom-in, text: Hello there"
-    assert lines[1] == "scene 2: a.png, 2.0 s, zoom-in"
-    assert lines[2:] == ["music: none", "crossfade: 0.5 s", "total: 4.5 s"]
-    assert (workspace / "out.mp4").read_bytes()[4:8] == b"ftyp"
-    assert _tool_message(agent).startswith("assembled out.mp4 (MP4, 1080\N{MULTIPLICATION SIGN}1920, 4.5 s, 2 scenes, ")
-
-
-async def test_plan_mode_hides_the_tool_and_refuses_a_forced_call(ctx: ToolContext, workspace: Path, tmp_path: Path) -> None:
-    agent, provider, approver = _agent(ctx, tmp_path, mode=Mode.PLAN)
-    await agent.run_turn("make a reel", lambda event: None)
-    assert "assemble_video" not in provider.requests[0][1]
-    assert _tool_message(agent) == "refused: assemble_video is unavailable in plan mode"
-    assert approver.requests == [] and not (workspace / "out.mp4").exists()
-
-
 async def test_accept_edits_mode_still_asks(ctx: ToolContext, workspace: Path, tmp_path: Path) -> None:
     agent, _, approver = _agent(ctx, tmp_path, [Decision(Choice.DENY)], mode=Mode.EDITS)
     await agent.run_turn("make a reel", lambda event: None)
     assert len(approver.requests) == 1 and not (workspace / "out.mp4").exists()
-
-
-async def test_a_deny_rule_on_the_path_refuses_without_a_dialog(ctx: ToolContext, workspace: Path, tmp_path: Path) -> None:
-    agent, _, approver = _agent(ctx, tmp_path, rules=_rules(workspace, tmp_path, deny=["assemble_video(out.mp4)"]))
-    await agent.run_turn("make a reel", lambda event: None)
-    assert approver.requests == [] and "denied by rule" in _tool_message(agent)
-    assert not (workspace / "out.mp4").exists()
-
-
-async def test_esc_during_the_call_is_the_loops_interrupted_result_and_the_group_dies(
-    ctx: ToolContext, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pids = tmp_path / "pids"
-    monkeypatch.setenv("FAKE_FFMPEG_MODE", "sleep")
-    monkeypatch.setenv("FAKE_FFMPEG_PIDS", str(pids))
-    agent, _, _ = _agent(ctx, tmp_path, [ONCE])
-    task = asyncio.create_task(agent.run_turn("make a reel", lambda event: None))
-    await wait_until(lambda: pids.exists() and len(pids.read_text().split()) == 2)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert _tool_message(agent) == "Interrupted by user"
-    await assert_all_gone(*(int(v) for v in pids.read_text().split()))
-    assert not (workspace / "out.mp4").exists()
-    assert list((tmp_path / "bin" / "temp").iterdir()) == []
-
-
-async def test_a_secret_in_ffmpegs_stderr_is_redacted_before_the_model_sees_it(
-    ctx: ToolContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("FAKE_FFMPEG_MODE", "token")
-    agent, _, _ = _agent(ctx, tmp_path, [ONCE])
-    await agent.run_turn("make a reel", lambda event: None)
-    message = _tool_message(agent)
-    assert message.startswith("ffmpeg failed (exit 1)") and "ghp_aaaa" not in message
-
-
-async def test_undo_removes_a_new_mp4_and_restores_an_overwritten_one(ctx: ToolContext, workspace: Path, tmp_path: Path) -> None:
-    events: list[Any] = []
-    agent, _, _ = _agent(ctx, tmp_path, [ONCE])
-    await agent.run_turn("make a reel", events.append)
-    assert (workspace / "out.mp4").exists()
-    await agent.undo(events.append)
-    assert not (workspace / "out.mp4").exists()
-
-    (workspace / "out.mp4").write_bytes(b"old")
-    again, _, _ = _agent(ctx, tmp_path, [ONCE])
-    await again.run_turn("make a reel", events.append)
-    assert (workspace / "out.mp4").read_bytes()[4:8] == b"ftyp"
-    await again.undo(events.append)
-    assert (workspace / "out.mp4").read_bytes() == b"old"

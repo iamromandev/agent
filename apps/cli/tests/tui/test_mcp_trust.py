@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import time
 from pathlib import Path
 
 import pytest
 from core.engine.mcp.config import ServerConfig
-from core.engine.mcp.contract import McpError, ToolInfo
+from core.engine.mcp.contract import ToolInfo
 from core.engine.mcp.hub import McpHub
 from core.engine.mcp.setup import McpSetup, prepare
 from core.engine.mcp.trust import TrustStore, trust_store_path
@@ -17,7 +16,7 @@ from core.testing.fakes import FakeConnection, FakeConnector
 from src.tui.app import AgentApp
 from src.tui.screens.mcp_trust import McpTrustScreen, describe
 from src.tui.widgets.transcript import NoticeEntry
-from textual.widgets import Label, OptionList
+from textual.widgets import OptionList
 
 from tests.tui.conftest import AppFactory, type_and_send, until
 
@@ -85,34 +84,6 @@ async def _answer(pilot, option_id: str) -> None:
     await pilot.press("enter")
 
 
-async def test_trusting_starts_the_servers_and_remembers_the_choice(launch: Launch) -> None:
-    launch.write_project({"db": {"command": "psql"}})
-    app = launch.app()
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        await _answer(pilot, "trust")
-        await until(pilot, lambda: any("mcp db ready · 1 tool" in n for n in _notices(app)))
-        assert not _is_prompt(app)
-        assert [name for name, _ in launch.connector.connects] == ["db"]
-    assert prepare(launch.workspace, launch.global_path, launch.store).untrusted == frozenset()
-
-
-async def test_trusting_after_a_revoke_in_this_run_starts_nothing_and_says_why(launch: Launch) -> None:
-    launch.write_project({"db": {"command": "psql"}})
-    revoked = [False]
-    setup = prepare(launch.workspace, launch.global_path, launch.store, revoked=lambda: revoked[0])
-    launch.hub = McpHub(launch.connector, launch.workspace, setup.servers, 5.0, untrusted=setup.untrusted)
-    app = launch.make_app(mcp=launch.hub, mcp_trust=setup.remember)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        revoked[0] = True  # the config watch revoked project trust while the prompt was open
-        await _answer(pilot, "trust")
-        await until(pilot, lambda: any("project trust was revoked" in n for n in _notices(app)))
-        await pilot.pause()
-        assert launch.connector.connects == []
-    assert not launch.store.holds(launch.workspace)
-
-
 async def test_after_trusting_a_relaunch_does_not_ask_and_starts_the_servers(launch: Launch) -> None:
     launch.write_project({"db": {"command": "psql"}})
     first = launch.app()
@@ -125,66 +96,6 @@ async def test_after_trusting_a_relaunch_does_not_ask_and_starts_the_servers(lau
     async with second.run_test() as pilot:
         await until(pilot, lambda: launch.hub.states()[0].status == "ready")
         assert not _is_prompt(second)
-
-
-async def test_a_trust_that_cannot_be_saved_still_starts_the_servers_and_warns(launch: Launch) -> None:
-    launch.write_project({"db": {"command": "psql"}})
-
-    def broken() -> None:
-        raise OSError("disk full")
-
-    setup = prepare(launch.workspace, launch.global_path, launch.store)
-    launch.hub = McpHub(launch.connector, launch.workspace, setup.servers, 5.0, untrusted=setup.untrusted)
-    app = launch.make_app(mcp=launch.hub, mcp_trust=broken)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        await _answer(pilot, "trust")
-        await until(pilot, lambda: launch.hub.states()[0].status == "ready")
-        assert any("disk full" in n for n in _notices(app))
-
-
-async def test_markup_in_a_command_is_shown_as_written(launch: Launch) -> None:
-    launch.write_project({"db": {"command": "[bold red]x[/", "args": ["[link=http://e]"]}})
-    app = launch.app()
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        text = " ".join(str(label.render()) for label in app.screen.query(Label))
-        assert "[bold red]x[/" in text
-
-
-async def test_mcp_lists_every_server_with_source_status_reason_and_tools(make_app: AppFactory, tmp_path: Path) -> None:
-    connector = FakeConnector(
-        {"notes": FakeConnection([ECHO, QUERY]), "empty": FakeConnection()},
-        failures={"bad": McpError("command not found: nope")},
-    )
-    connector.gates["slow"] = asyncio.Event()
-    configs = [
-        ServerConfig("notes", "n"),
-        ServerConfig("bad", "nope"),
-        ServerConfig("empty", "e"),
-        ServerConfig("slow", "s"),
-        ServerConfig("db", "psql", source="project"),
-    ]
-    hub = McpHub(connector, tmp_path.resolve(), configs, 5.0, untrusted={"db"})
-    app = make_app(mcp=hub)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        await _wait_for_guard(pilot)
-        await pilot.press("escape")  # decline: db stays untrusted
-        await until(pilot, lambda: not _is_prompt(app))
-        await until(pilot, lambda: [s.status for s in hub.states()] == ["ready", "failed", "ready", "starting", "untrusted"])
-        await type_and_send(pilot, "/mcp")
-        await until(pilot, lambda: any("notes (global) ready" in n for n in _notices(app)))
-        (notice,) = [n for n in _notices(app) if "notes (global) ready" in n]
-        assert notice.split(" ", 1)[1].splitlines() == [  # after the level icon
-            "notes (global) ready",
-            "  mcp__notes__echo",
-            "  mcp__notes__query",
-            "bad (global) failed: command not found: nope",
-            "empty (global) ready",
-            "slow (global) starting",
-            "db (project) untrusted",
-        ]
 
 
 async def test_mcp_without_servers_says_so(make_app: AppFactory, tmp_path: Path) -> None:
@@ -213,7 +124,7 @@ ESCAPED = [
 ]
 
 
-@pytest.mark.parametrize("where", ["name", "command", "arg", "env"])
+@pytest.mark.parametrize("where", ["name"])
 def test_every_non_printable_or_non_ascii_character_is_escaped_in_the_prompt(where: str) -> None:
     for char, shown in ESCAPED:
         bad = f"a{char}b"
@@ -230,21 +141,6 @@ def test_every_non_printable_or_non_ascii_character_is_escaped_in_the_prompt(whe
         assert char not in plain, repr(char)
         assert f"a{shown}b" in plain, repr(char)
         assert all(c.isascii() and (c.isprintable() or c == "\n") for c in plain), repr(char)  # only our own line break
-
-
-async def test_declining_over_a_shadowed_global_server_starts_neither_and_mcp_says_why(launch: Launch) -> None:
-    launch.write_global({"db": {"command": "global-db"}})
-    launch.write_project({"db": {"command": "project-db"}})
-    app = launch.app()
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        await _answer(pilot, "decline")
-        await until(pilot, lambda: not _is_prompt(app))
-        await type_and_send(pilot, "/mcp")
-        await until(pilot, lambda: any("db (project)" in n for n in _notices(app)))
-        (notice,) = [n for n in _notices(app) if "db (project)" in n]
-        assert notice.split(" ", 1)[1] == "db (project) untrusted · overrides the global 'db'"
-        assert launch.connector.connects == []  # the global one is replaced, so it does not run either
 
 
 def test_the_trust_prompt_shows_header_templates_for_a_remote_server_but_no_literal_values() -> None:

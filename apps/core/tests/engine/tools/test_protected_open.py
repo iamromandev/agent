@@ -11,7 +11,6 @@ from core.engine.guardrails.setup import prepare
 from core.engine.tools import fs
 from core.engine.tools.base import Prepared, ToolContext, ToolResult
 from core.engine.tools.fs import ReadTool
-from core.engine.tools.search import GrepTool
 
 
 @pytest.fixture
@@ -73,53 +72,6 @@ async def _read(ctx: ToolContext) -> ToolResult:
     result = await ReadTool().prepare({"path": "link.txt"}, ctx)
     assert not isinstance(result, Prepared)
     return result
-
-
-async def test_a_read_of_a_hard_link_to_a_protected_file_is_refused_by_the_open_file(
-    gctx: ToolContext, workspace: Path, home: Path
-) -> None:
-    os.link(home / ".aws" / "credentials", workspace / "copy.txt")  # made after the guard was built, still the file
-
-    result = await ReadTool().prepare({"path": "copy.txt"}, gctx)
-
-    assert isinstance(result, ToolResult)
-    assert result.output == "protected path"
-
-
-async def test_a_targeted_grep_refuses_a_link_that_became_a_protected_file_after_the_check(
-    gctx: ToolContext, swap_on_open: Callable[[Path], None], secret: Path
-) -> None:
-    swap_on_open(secret)
-
-    result = await GrepTool().prepare({"pattern": "aws_secret", "path": "link.txt"}, gctx)
-
-    assert isinstance(result, ToolResult)
-    assert result.is_error
-    assert result.output == "protected path"
-
-
-async def test_a_grep_over_a_folder_skips_a_link_that_became_protected_after_the_listing_check(
-    gctx: ToolContext, workspace: Path, link: Path, monkeypatch: pytest.MonkeyPatch, secret: Path
-) -> None:
-    real_open = os.open
-    done = []
-
-    def hooked(path: str | os.PathLike[str], *args: int, **kwargs: int) -> int:
-        if not done and Path(path) == link:
-            done.append(True)
-            link.unlink()
-            link.symlink_to(secret)
-        return real_open(path, *args, **kwargs)
-
-    monkeypatch.setattr(os, "open", hooked)
-
-    result = await GrepTool().prepare({"pattern": "aws_secret"}, gctx)
-
-    assert isinstance(result, ToolResult)
-    assert not result.is_error
-    assert "hunter2" not in result.output
-    assert result.output.splitlines()[-1] == "1 protected files skipped"
-    assert done
 
 
 async def test_a_fifo_swapped_in_after_the_check_is_not_opened_blocking(

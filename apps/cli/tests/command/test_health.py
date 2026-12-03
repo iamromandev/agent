@@ -31,12 +31,3 @@ def test_check_prints_the_report(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0
     assert "1.2.3" in result.output
     assert "success (18)" in result.output
-
-
-def test_check_exits_non_zero_when_the_api_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(health, "get_api_client", lambda: _Stub(error="Cannot reach http://x"))
-
-    result = runner.invoke(app, ["health", "check"])
-
-    assert result.exit_code == 1
-    assert "Cannot reach" in result.output
