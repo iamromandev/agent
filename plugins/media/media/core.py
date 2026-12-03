@@ -48,11 +48,11 @@ MAX_INPUT_BYTES = 300 * 1024 * 1024  # every image, narration and the music toge
 MAX_PIXELS = 50_000_000
 OUTPUT_NAME = "out.mp4"
 
-_SPEC = importlib.util.find_spec("src.speech_helper")  # found, never imported: it needs the media extra
+_SPEC = importlib.util.find_spec("media.speech_helper")  # found, never imported: it needs the media extra
 SPEECH_HELPER: Path | None = Path(_SPEC.origin) if _SPEC is not None and _SPEC.origin else None
 
 
-_VIDEO_SPEC = importlib.util.find_spec("src.media_helper")  # found, never imported: it needs Pillow
+_VIDEO_SPEC = importlib.util.find_spec("media.media_helper")  # found, never imported: it needs Pillow
 MEDIA_HELPER: Path | None = Path(_VIDEO_SPEC.origin) if _VIDEO_SPEC is not None and _VIDEO_SPEC.origin else None
 
 

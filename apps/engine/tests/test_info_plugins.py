@@ -8,12 +8,12 @@ from src.plugins import PluginRow, Plugins
 
 def test_summary_lists_rows_with_tools_then_warnings() -> None:
     plugins = Plugins(
-        (PluginRow("media", "builtin", "loaded", ("speak", "assemble_video")), PluginRow("x\x1b", "installed", "off: settings")),
+        (PluginRow("demo", "builtin", "loaded", ("speak", "assemble_video")), PluginRow("x\x1b", "installed", "off: settings")),
         (),
         ("plugin y failed: ValueError: bad",),
     )
     lines = info.plugins_summary(plugins).split("\n")
-    assert lines[0] == "media (builtin) loaded" and lines[1:3] == ["  speak", "  assemble_video"]
+    assert lines[0] == "demo (builtin) loaded" and lines[1:3] == ["  speak", "  assemble_video"]
     assert lines[3].startswith("x") and "\x1b" not in lines[3] and lines[3].endswith("(installed) off: settings")
     assert lines[-1] == "plugin y failed: ValueError: bad"
 

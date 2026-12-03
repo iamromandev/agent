@@ -6,11 +6,11 @@ fileGroups:
   sources: ["src/**/*"]
   configs: ["pyproject.toml", "ruff.toml", ".python-version"]
 
-# Apple Silicon Macs also get the `image` and `media` extras (mflux, mlx-audio, ...); elsewhere they are not installed.
+# Apple Silicon Macs also get the `image` extra (mflux, ...); elsewhere they are not installed.
 tasks:
   sync:
     # The dependencies into apps/engine/.venv
-    script: "if [ \"$(uname -s)\" = Darwin ] && [ \"$(uname -m)\" = arm64 ]; then uv sync --extra image --extra media; else uv sync; fi"
+    script: "if [ \"$(uname -s)\" = Darwin ] && [ \"$(uname -m)\" = arm64 ]; then uv sync --extra image; else uv sync; fi"
     options:
       cache: false
   check:

@@ -12,9 +12,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Image generation and reel media tools (Apple Silicon Macs only): the dependencies live in agent-engine.
+# Image generation and reel media tools (Apple Silicon Macs only): image dependencies live in agent-engine, the media ones in plugins/media.
 image = ["agent-engine[image]"]
-media = ["agent-engine[media]"]
+media = ["agent-plugin-media"]
 
 [tool.uv]
 # The CLI is Unix-only (ptys). Without this, uv's universal lock fails on the `image` extra: mflux's other-platform
@@ -23,6 +23,7 @@ environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 
 [tool.uv.sources]
 agent-engine = { path = "../engine", editable = true }
+agent-plugin-media = { path = "../../plugins/media", editable = true }
 
 [project.scripts]
 agent = "cli.main:main"

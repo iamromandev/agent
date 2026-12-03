@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from src import media
 from src.plugins import PluginContext
 from src.tools.base import Tool
-from src.tools.media import AssembleVideoTool, SpeakTool
+
+from media import core as media
+from media.tools import AssembleVideoTool, SpeakTool
 
 
 class MediaPlugin:
