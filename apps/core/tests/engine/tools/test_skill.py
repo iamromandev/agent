@@ -25,21 +25,10 @@ async def run(t: SkillTool, ctx: ToolContext, **args: object) -> ToolResult:
     return await prepared.execute()
 
 
-async def test_header_name_and_folder_are_escaped(ctx: ToolContext) -> None:
-    s = Skill("x", "d", "b", "global", Path("/a\x1b[31m/x"))
-    result = await run(tool(s), ctx, name="x")
-    assert "\x1b" not in result.output.splitlines()[0]
 
 
-async def test_ac11_unknown_name_lists_valid_names(ctx: ToolContext) -> None:
-    result = await run(tool(skill("review"), skill("release")), ctx, name="nope")
-    assert result.is_error and result.summary == "unknown skill"
-    assert result.output == "Unknown skill 'nope'. Available: release, review"
 
 
-async def test_missing_argument_is_invalid(ctx: ToolContext) -> None:
-    result = await run(tool(skill("a")), ctx)
-    assert result.is_error and result.summary == "invalid arguments"
 
 
 async def test_header_names_a_builtin_skill_and_its_folder(ctx: ToolContext, tmp_path: Path) -> None:

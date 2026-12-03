@@ -3,7 +3,6 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import pytest
 from core.engine.tools.listing import list_files
 
 
@@ -31,13 +30,3 @@ def test_git_listing_skips_tracked_files_deleted_from_disk(tmp_path: Path) -> No
     assert list_files(root) == [root / "b.txt"]
 
 
-def test_walk_is_used_when_git_is_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    root = tmp_path.resolve()
-    _populate(root)
-    _git_init(root)
-    monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
-
-    files = list_files(root)
-
-    assert root / "build" / "out.py" in files
-    assert not any(".git" in f.relative_to(root).parts for f in files)

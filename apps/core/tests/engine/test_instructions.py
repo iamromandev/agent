@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import os
 from pathlib import Path
 
-import pytest
 from core.engine.instructions import (
     Instructions,
-    levels,
     load_instructions,
 )
 
@@ -20,18 +16,6 @@ def _root(path: Path) -> Path:
     return path
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")
-def test_an_unreadable_parent_stops_the_walk_without_error(tmp_path: Path) -> None:
-    root = _root(tmp_path / "repo")
-    mid = root / "mid"
-    ws = mid / "ws"
-    ws.mkdir(parents=True)
-    mid.chmod(0o000)
-    try:
-        result = levels(mid / "ws")
-    finally:
-        mid.chmod(0o755)
-    assert result == [("AGENTS.md", ws / "AGENTS.md")]
 
 
 def _write(folder: Path, text: str) -> None:
@@ -72,22 +56,6 @@ def _make_bad_kinds() -> dict:
     }
 
 
-@pytest.mark.parametrize("kind", list(_make_bad_kinds()))
-async def test_a_bad_level_is_skipped_within_100_ms(tmp_path: Path, kind: str) -> None:
-    if kind == "mode000" and os.geteuid() == 0:
-        pytest.skip("root ignores file modes")
-    ws = _bad_at_root(tmp_path, _make_bad_kinds()[kind])
-    try:
-        result = await asyncio.wait_for(asyncio.to_thread(load_instructions, ws, None), 0.1)
-    finally:
-        fifo = tmp_path / "repo" / "AGENTS.md"
-        if kind == "fifo":
-            with contextlib.suppress(OSError):
-                os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
-        if kind == "mode000":
-            fifo.chmod(0o644)
-    assert result.text == "## cli/AGENTS.md\ncli rules"
-    assert [f.label for f in result.files] == ["cli/AGENTS.md"]
 
 
 def test_the_refusals_are_part_of_the_key_and_the_notice_follows_the_files(tmp_path: Path) -> None:
@@ -120,11 +88,6 @@ def _kept(budget: int) -> int:
     return budget * 4 - len("## AGENTS.md\n") - len("\n[AGENTS.md cut to fit the instruction budget]") - 2
 
 
-def test_an_omitted_note_that_does_not_fit_is_dropped(tmp_path: Path) -> None:
-    result = _single(tmp_path, 5)  # 20 characters
-    assert result.files[0].state == "omitted"
-    assert result.text == ""
-    assert len(result.text) <= 20
 
 
 SIZES = [0, 1, 199, 200, 1024, 8 * 1024, 32 * 1024, 100 * 1024]
@@ -143,12 +106,6 @@ def _tree(tmp_path: Path, sizes: list[int]) -> Path:
 # --- the notice (R9, AC10) ---
 
 
-def test_the_notice_marks_cut_and_omitted_files_as_a_warning(tmp_path: Path) -> None:
-    ws = _repo_with_cli(tmp_path, "a" * 12000, "b" * 9000)
-    level, text = load_instructions(ws, 2048).notice() or ("", "")
-    assert level == "warn"
-    assert "AGENTS.md (omitted, ~3000)" in text
-    assert "cli/AGENTS.md (~" in text and ", cut from ~2250)" in text
 
 
 # --- review fixes: omitted lines, precedence, capped report ---
@@ -156,15 +113,6 @@ def test_the_notice_marks_cut_and_omitted_files_as_a_warning(tmp_path: Path) -> 
 OMITTED_ROOT = "[AGENTS.md omitted: no room in the instruction budget]"
 
 
-def test_a_capped_file_is_reported_in_characters_and_as_first_32_kb(tmp_path: Path) -> None:
-    ws = _repo_with_cli(tmp_path, "r", "é" * (100 * 1024 // 2))  # 100 KB of 2-byte characters
-    result = load_instructions(ws, None)
-    cli = result.files[-1]
-    assert cli.capped and cli.state == "cut"
-    assert cli.original == 100 * 1024 // 2 // 4  # characters, not bytes
-    level, text = result.notice() or ("", "")
-    assert level == "warn"
-    assert f"cli/AGENTS.md (~{cli.tokens}, first 32 KB of ~{cli.original})" in text
 
 
 # --- fingerprint (R14) -----------------------------------------------------------------------

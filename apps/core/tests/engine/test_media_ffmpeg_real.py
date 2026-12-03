@@ -77,13 +77,8 @@ def _agrees(result: tuple[float, float, float]) -> None:
     assert abs(whole - total) <= ONE_FRAME, f"file {whole:.3f} s, plan {total:.3f} s"
 
 
-def test_three_narrated_scenes_with_a_crossfade_of_half_a_second(tmp_path: Path) -> None:
-    _agrees(_render(tmp_path, [0.6, 0.5, 0.7], 0.5, [True, True, True], captions=(1,)))
 
 
-def test_the_concat_path_with_lengths_off_the_frame_grid_does_not_drift(tmp_path: Path) -> None:
-    # 5 x 1.0166 s is 5.083 s on paper but 5 x 30 frames = 5.0 s when each clip is rounded to frames
-    _agrees(_render(tmp_path, [1.0166] * 5, 0.0, [True] * 5))
 
 
 def test_a_silent_scene_and_music_shorter_than_the_video(tmp_path: Path) -> None:

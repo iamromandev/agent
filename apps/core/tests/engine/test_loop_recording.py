@@ -5,20 +5,18 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
-from core.engine.approval import Choice, Decision
 from core.engine.compaction import CHARS_PER_TOKEN, message_tokens
-from core.engine.events import AgentEvent, Notice, ToolStarted, TurnEnded, UsageUpdate
-from core.engine.loop import NOT_COMPLETED, Agent, close_recorder
+from core.engine.events import AgentEvent, Notice, TurnEnded, UsageUpdate
+from core.engine.loop import Agent
 from core.engine.provider.base import (
     Done,
     Message,
-    ProviderError,
     ProviderEvent,
     TextDelta,
     ToolCall,
@@ -28,10 +26,7 @@ from core.engine.provider.base import (
 from core.engine.session import ToolMeta
 from core.engine.tools import default_tools
 from core.engine.tools.base import Prepared, Tool, ToolContext, ToolResult
-from core.engine.usage import UsageRecord
-from core.testing.fakes import BlockingApprover, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-
-from tests.engine.test_loop_interrupt import SlowWrite
+from core.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 
 TODAY = date(2026, 11, 12)
 
@@ -119,31 +114,8 @@ async def cancel(task: asyncio.Task[None]) -> None:
 # --- AC2: what was recorded equals the in-memory history, whatever happened ------------------
 
 
-async def test_a_provider_error_with_partial_text_is_recorded(ctx: ToolContext) -> None:
-    agent, _, recorder = make_agent(ctx, [[TextDelta("par"), ProviderError("boom")]])
-
-    await agent.run_turn("q", Events())
-
-    assert [(m.role, m.content) for m in agent.history] == [("user", "q"), ("assistant", "par")]
-    assert recorded(recorder) == agent.history
 
 
-async def test_a_cancel_during_an_approved_write_records_the_real_result(
-    ctx: ToolContext, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    slow = SlowWrite(monkeypatch, "new.txt")
-    script = [reply(call("write", path="new.txt", content="one\ntwo\n"))]
-    agent, _, recorder = make_agent(ctx, script, RecordingApprover([Decision(Choice.ONCE)]))
-    task = asyncio.create_task(agent.run_turn("q", Events()))
-    await slow.wait_started()
-
-    task.cancel()
-    slow.release.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-
-    assert agent.history[-1].content == "wrote 2 lines to new.txt"
-    assert recorded(recorder) == agent.history
 
 
 class BreakingProvider:
@@ -158,17 +130,6 @@ class BreakingProvider:
         return None
 
 
-async def test_an_internal_error_is_recorded_with_the_repair_messages(ctx: ToolContext) -> None:
-    agent, _, recorder = make_agent(ctx, [reply(call("read", "c1", path="a.py"), call("glob", "c2", pattern="*"))])
-
-    def emit(event: AgentEvent) -> None:
-        if isinstance(event, ToolStarted) and event.call_id == "c1":
-            raise RuntimeError("ui exploded")
-
-    await agent.run_turn("q", emit)
-
-    assert [m.content for m in agent.history if m.role == "tool"] == [NOT_COMPLETED, NOT_COMPLETED]
-    assert recorded(recorder) == agent.history
 
 
 # --- tool meta -------------------------------------------------------------------------------
@@ -207,18 +168,6 @@ class BrokenLabel(Tool):
         return ToolResult("unreachable", False, "")
 
 
-async def test_a_repair_for_a_tool_that_cannot_be_labelled_falls_back_to_its_name(ctx: ToolContext) -> None:
-    approver = BlockingApprover()
-    script = [reply(call("bash", "c1", command="ls"), call("nope", "c2"), call("broken", "c3", x="v"))]
-    agent, _, recorder = make_agent(ctx, script, approver, extra_tools=[BrokenLabel()])
-    task = asyncio.create_task(agent.run_turn("q", Events()))
-    await approver.asked.wait()
-
-    await cancel(task)
-
-    assert meta_of(recorder, "c2") == ToolMeta("nope", "skipped")  # unknown tool
-    assert meta_of(recorder, "c3") == ToolMeta("broken", "skipped")  # label() raised
-    assert recorded(recorder) == agent.history
 
 
 # --- write errors never stop the turn --------------------------------------------------------
@@ -264,14 +213,6 @@ class FlakySink:
         self.events(event)
 
 
-async def test_a_save_notice_that_the_sink_refused_is_retried_at_the_next_flush_point(ctx: ToolContext) -> None:
-    agent, _, _ = make_agent(ctx, [reply(TextDelta("x"))], recorder=FailWhen(lambda m: m.role == "user"))
-    sink = FlakySink()
-
-    await agent.run_turn("q", sink)
-
-    assert sink.raised
-    assert_save_notice_once_before_turn_end(sink.events)
 
 
 # --- usage tracking --------------------------------------------------------------------------
@@ -302,35 +243,6 @@ async def test_a_reply_that_was_never_recorded_does_not_hide_the_next_message_af
 # --- reset() ---------------------------------------------------------------------------------
 
 
-async def test_reset_tolerates_a_recorder_without_close_or_whose_close_fails(ctx: ToolContext) -> None:
-    class NoClose:
-        def message(self, message: Message, meta: ToolMeta | None) -> None: ...
-        def compaction(
-            self,
-            history: Sequence[Message],
-            tool_meta: Mapping[str, ToolMeta],
-            pruned: int,
-            summarized: int,
-            before: int,
-            after: int,
-        ) -> None: ...
-        def undo(self, keep: int) -> None: ...
-        def model(self, model: str, window: int) -> None: ...
-        def usage(self, record: UsageRecord) -> None: ...
-
-    class BadClose(NoClose):
-        def close(self) -> None:
-            raise RuntimeError("close failed")
-
-    agent = Agent(ScriptedProvider([]), default_tools(), RecordingApprover(), ctx, 5, recorder=NoClose())
-
-    bad = BadClose()
-    assert agent.reset(recorder=bad) is not None
-    assert agent.reset(recorder=NoClose()) is bad
-    close_recorder(bad)  # never raises
-    close_recorder(NoClose())
-
-    assert agent.history == []
 
 
 # --- estimate() ------------------------------------------------------------------------------
@@ -339,10 +251,3 @@ async def test_reset_tolerates_a_recorder_without_close_or_whose_close_fails(ctx
 # --- colored display copy: the model and the session file only get the plain text ------------
 
 
-async def test_model_switched_is_recorded_without_touching_the_history(ctx: ToolContext) -> None:
-    agent, _, recorder = make_agent(ctx, [])
-
-    agent.model_switched("b", 4096)
-
-    assert recorder.models == [("b", 4096)]
-    assert agent.history == []

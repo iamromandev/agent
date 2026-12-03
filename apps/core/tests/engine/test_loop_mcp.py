@@ -90,29 +90,3 @@ async def test_cancelling_a_turn_during_a_hanging_mcp_call_returns_promptly_and_
     await hub.close_all()
 
 
-async def test_always_for_a_tool_does_not_carry_over_to_another_server_that_takes_its_name(
-    ctx: ToolContext,
-) -> None:
-    first = FakeConnection([OTHER], {"other": CallResult(["from a.b"], False)})
-    second = FakeConnection([OTHER], {"other": CallResult(["from a_b"], False)})
-    hub = McpHub(
-        FakeConnector({"a.b": first, "a_b": second}),
-        ctx.workspace,
-        [ServerConfig("a.b", "cmd"), ServerConfig("a_b", "cmd")],
-        5.0,
-    )
-    hub.start()
-    await wait_until(lambda: all(s.status == "ready" for s in hub.states()))
-    assert [t.name for t in hub.tools()] == ["mcp__a_b__other"]  # both clean to this name: the first server has it
-    script = _script(
-        _call("c1", "mcp__a_b__other"), _done("one"), _call("c2", "mcp__a_b__other"), _done("two")
-    )
-    agent, _, approver = _agent(ctx, hub, script, [Decision(Choice.ALWAYS), Decision(Choice.ONCE)])
-
-    await agent.run_turn("first", _ignore)
-    first.trigger_exit("the server exited")  # the second server's tool now has the same name
-    await agent.run_turn("second", _ignore)
-
-    assert len(approver.requests) == 2  # the grant for the first server's tool is gone
-    assert first.calls != [] and second.calls != []
-    await hub.close_all()

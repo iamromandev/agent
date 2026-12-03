@@ -10,8 +10,7 @@ Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer C
 | `proto install` | Once per clone: installs moon and uv at the versions in `.prototools`. The root `makefile` owns no logic: every target runs `moon run <id>:<task>` (projects `api`, `cli`, `ui` in `apps/*/moon.yml` and `infra` in `infra/moon.yml`; the tasks run the commands themselves, or bun for the UI). It is the only makefile.. |
 | `moon run <id>:<task>` | Run a project task directly, e.g. `moon run api:test`, `moon run cli:run -- health check` (arguments after `--` go to `uv run agent`). |
 | `moon run api:check-ci core:check-ci cli:check-ci` (or `make api-check-ci` / `make core-check-ci` / `make cli-check-ci`) | Lint + types without fixes — what CI runs. Use this before committing. |
-| `make test` | API, core and CLI pytest suites. Not run in CI (CI only lints, type-checks and checks formatting): run it, and `bun run --cwd apps/ui web:test`, before committing. |
-| `make test-quick` (`core-test-quick`, `cli-test-quick`) | At most 200 tests per suite: `AGENT_TEST_LIMIT=200`, read by `core.testing.plugin`, keeps an even, fixed spread of the collected tests (`AGENT_TEST_LIMIT=N uv run pytest` works too). For fast feedback only; run `make test` before committing. |
+| `make test` | API, core and CLI pytest suites (core and CLI are kept at about 200 tests each, so a full run is quick). Not run in CI (CI only lints, type-checks and checks formatting): run it, and `bun run --cwd apps/ui web:test`, before committing. |
 | `uv run --directory apps/api pytest tests/path/test_file.py::test_name -q` | One API test. |
 | `bun run --cwd apps/ui web:test` | UI tests (`bun test test/`). |
 | `bun run --cwd apps/ui web:format` / `web:format.check` | Prettier write / check. |

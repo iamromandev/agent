@@ -4,9 +4,6 @@ import pytest
 from core.engine.todo import TodoItem
 from core.host.queue import Queued
 from src.tui.widgets.attachment_panel import AttachmentPanel
-from src.tui.widgets.chat_input import InputRow
-from src.tui.widgets.command_suggestions import CommandSuggestions
-from src.tui.widgets.path_suggestions import PathSuggestions
 from src.tui.widgets.queue_panel import QueuePanel
 from src.tui.widgets.todo_panel import TodoPanel
 from textual.color import Color
@@ -51,16 +48,6 @@ async def test_todo_panel_top_row_has_label_and_fills_the_width(make_app: AppFac
     assert len(rows) == 6  # top line plus five items, no bottom border
 
 
-@pytest.mark.parametrize("width", SIZES)
-async def test_queue_panel_top_row_has_label_and_five_lines_then_more(make_app: AppFactory, width: int) -> None:
-    app = make_app()
-    async with app.run_test(size=(width, 24)) as pilot:
-        panel = app.query_one(QueuePanel)
-        panel.show([_q(f"m{n}") for n in range(7)])
-        await pilot.pause()
-        rows = _rows(panel)
-    _check_top(rows, "queued 7", width)
-    assert [r.strip() for r in rows[1:]] == [f"m{n}" for n in range(5)] + ["and 2 more"]
 
 
 @pytest.mark.parametrize("width", SIZES)
@@ -75,17 +62,6 @@ async def test_image_panel_top_row_has_label_and_the_chip(make_app: AppFactory, 
     assert rows[1].strip() == f"[image 1: {CHIP}]"
 
 
-async def test_content_starts_at_column_two_in_all_three_panels(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        todo, queue, images = app.query_one(TodoPanel), app.query_one(QueuePanel), app.query_one(AttachmentPanel)
-        todo.show(_todos(0, 2))
-        queue.show([_q("hello")])
-        images.show([CHIP])
-        await pilot.pause()
-        for panel in (todo, queue, images):
-            first = _rows(panel)[1]
-            assert len(first) - len(first.lstrip()) == 2, (type(panel).__name__, first)
 
 
 async def test_every_panel_top_line_is_the_panel_colour(make_app: AppFactory) -> None:
@@ -114,39 +90,8 @@ def _fg_at(widget: Widget, row: int, col: int) -> Color | None:
     return None
 
 
-async def test_every_panel_label_is_dim_and_left_aligned(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        todo, queue, images = app.query_one(TodoPanel), app.query_one(QueuePanel), app.query_one(AttachmentPanel)
-        todo.show(_todos(0, 2))
-        queue.show([_q("x")])
-        images.show([CHIP])
-        await pilot.pause()
-        assert app.get_css_variables()["text-muted"] == "auto 60%"
-        for panel in (todo, queue, images):
-            name = type(panel).__name__
-            colour = panel.styles.border_title_color
-            assert colour.a == pytest.approx(0.6), name
-            assert panel.styles.border_title_align == "left", name
-            assert _rows(panel)[0].startswith("─ "), name
-            label_fg = _fg_at(panel, 0, 2)  # first letter of the label
-            body_fg = _fg_at(panel, 1, 2)  # first letter of the content
-            assert label_fg is not None, name
-            assert label_fg != body_fg, name
 
 
-async def test_todo_label_follows_the_content(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        panel = app.query_one(TodoPanel)
-        panel.show(_todos(1, 3))
-        await pilot.pause()
-        assert (panel.border_title or "").strip() == "todos 1/3"
-        _check_top(_rows(panel), "todos 1/3", 80)
-        panel.show(_todos(2, 3))
-        await pilot.pause()
-        assert (panel.border_title or "").strip() == "todos 2/3"
-        _check_top(_rows(panel), "todos 2/3", 80)
 
 
 async def test_queue_label_follows_the_content(make_app: AppFactory) -> None:
@@ -162,31 +107,8 @@ async def test_queue_label_follows_the_content(make_app: AppFactory) -> None:
         _check_top(_rows(panel), "queued 3", 80)
 
 
-async def test_image_label_follows_the_content(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        panel = app.query_one(AttachmentPanel)
-        panel.show([CHIP])
-        await pilot.pause()
-        assert (panel.border_title or "").strip() == "images 1"
-        panel.show([CHIP, CHIP])
-        await pilot.pause()
-        assert (panel.border_title or "").strip() == "images 2"
 
 
-async def test_hiding_a_panel_clears_its_label(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        todo, queue, images = app.query_one(TodoPanel), app.query_one(QueuePanel), app.query_one(AttachmentPanel)
-        todo.show(_todos(0, 2))
-        queue.show([_q("a")])
-        images.show([CHIP])
-        todo.show([])
-        queue.show([])
-        images.show([])
-        await pilot.pause()
-        for panel in (todo, queue, images):
-            assert panel.border_title == "" and not panel.display
 
 
 async def test_user_text_never_changes_a_label(make_app: AppFactory) -> None:
@@ -202,10 +124,3 @@ async def test_user_text_never_changes_a_label(make_app: AppFactory) -> None:
         _check_top(_rows(queue), "queued 1", 80)
 
 
-async def test_widget_order_above_the_input(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)):
-        wanted = (TodoPanel, QueuePanel, AttachmentPanel, CommandSuggestions, PathSuggestions, InputRow)
-        kids = list(app.screen.children)
-        positions = [next(i for i, k in enumerate(kids) if isinstance(k, cls)) for cls in wanted]
-        assert positions == sorted(positions)

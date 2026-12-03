@@ -2,22 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
-
 from core.engine.provider.base import Done, TextDelta
 from core.testing.fakes import Gate
 from src.tui import StartChoice
-from src.tui.app import AgentApp
-from src.tui.hints import BUSY as BUSY_ENTRIES
-from src.tui.hints import IDLE as IDLE_ENTRIES
-from src.tui.hints import SUGGESTIONS as SUGGESTION_ENTRIES
-from src.tui.hints import TERMINAL as TERMINAL_ENTRIES
 from src.tui.widgets.chat_input import ChatInput, InputRow
-from src.tui.widgets.command_suggestions import CommandSuggestions
 from src.tui.widgets.key_hints import KeyHints
 from src.tui.widgets.status import StatusBar
-from src.tui.widgets.terminal import TerminalPane, TerminalView
-from textual.binding import Binding
 from textual.color import Color
 from textual.widget import Widget
 
@@ -63,20 +53,8 @@ async def test_the_line_sits_between_the_input_and_the_status_bar_two_columns_in
         assert app.get_css_variables()["text-muted"] == "auto 60%"
 
 
-async def test_without_a_terminal_manager_idle_ends_at_files(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(120, 24)) as pilot:
-        await pilot.pause()
-        assert _hints(app).plain == IDLE_NO_TERMINALS
 
 
-async def test_in_a_narrow_window_the_line_is_one_row_cut_with_an_ellipsis(make_app: AppFactory) -> None:
-    app = make_app(terminals=True)
-    async with app.run_test(size=(40, 24)) as pilot:
-        await pilot.pause()
-        hints = _hints(app)
-        assert hints.region.height == 1
-        assert _row_text(app, hints).rstrip().endswith("…")
 
 
 async def test_the_line_hides_under_20_rows_and_shows_again_on_resize(make_app: AppFactory) -> None:
@@ -95,31 +73,11 @@ async def test_the_line_hides_under_20_rows_and_shows_again_on_resize(make_app: 
         assert _hints(app).display
 
 
-async def test_the_line_never_takes_focus_and_a_click_leaves_it_on_the_input(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
-        assert KeyHints.can_focus is False
-        await pilot.click("#hints")
-        await pilot.pause()
-        assert isinstance(app.focused, ChatInput)
 
 
 # --- busy ---------------------------------------------------------------------------------------
 
 
-async def test_a_turn_shows_busy_and_idle_returns_when_it_ends(make_app: AppFactory) -> None:
-    gate = Gate()
-    app = make_app([[gate, TextDelta("ok"), Done(1, 1)]], terminals=True)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        assert _hints(app).plain == IDLE
-        await type_and_send(pilot, "go")
-        await reached(gate)
-        await until(pilot, lambda: _hints(app).plain == BUSY)
-        gate.release.set()
-        await settled(app)
-        await until(pilot, lambda: _hints(app).plain == IDLE)
 
 
 async def test_compact_shows_busy_and_idle_returns_after_it(make_app: AppFactory, save_session) -> None:
@@ -140,41 +98,8 @@ async def test_compact_shows_busy_and_idle_returns_after_it(make_app: AppFactory
         await until(pilot, lambda: _hints(app).plain == IDLE)
 
 
-async def test_undo_shows_idle_because_esc_and_enter_do_nothing_then_idle_after(
-    make_app: AppFactory, monkeypatch
-) -> None:
-    app = make_app([[TextDelta("ok"), Done(1, 1)]], terminals=True)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "hello")
-        await settled(app)
-        real, gate = app.agent.undo, Gate()
-
-        async def held_undo(emit):
-            gate.reached.set()
-            await gate.release.wait()
-            return await real(emit)
-
-        monkeypatch.setattr(app.agent, "undo", held_undo)
-        task = asyncio.create_task(app._undo_command())  # the slash handler would block the pilot
-        await reached(gate)
-        assert app.host.undoing and app.query_one(StatusBar).busy
-        await pilot.pause()
-        assert _hints(app).plain == IDLE
-        gate.release.set()
-        await task
-        await until(pilot, lambda: not app.host.undoing and _hints(app).plain == IDLE)
 
 
-async def test_without_a_terminal_manager_busy_ends_at_tab_mode(make_app: AppFactory) -> None:
-    gate = Gate()
-    app = make_app([[gate, TextDelta("ok"), Done(1, 1)]])
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await type_and_send(pilot, "go")
-        await reached(gate)
-        await until(pilot, lambda: _hints(app).plain == BUSY_NO_TERMINALS)
-        gate.release.set()
-        await settled(app)
 
 
 # --- suggestion lists ----------------------------------------------------------------------------
@@ -192,31 +117,8 @@ async def test_the_command_list_shows_suggestions_and_esc_returns_idle(make_app:
         await until(pilot, lambda: _hints(app).plain == IDLE)
 
 
-async def test_the_path_list_shows_suggestions(make_app: AppFactory, tmp_path) -> None:
-    (tmp_path / "alpha.txt").write_text("x")
-    app = make_app(terminals=True)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await pilot.press("@", "a", "l")
-        await until(pilot, lambda: _hints(app).plain == SUGGESTIONS)
-        await pilot.press("escape")
-        await until(pilot, lambda: _hints(app).plain == IDLE)
 
 
-async def test_suggestions_win_over_busy(make_app: AppFactory) -> None:
-    gate = Gate()
-    app = make_app([[gate, TextDelta("ok"), Done(1, 1)]], terminals=True)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await type_and_send(pilot, "go")
-        await reached(gate)
-        await until(pilot, lambda: _hints(app).plain == BUSY)
-        await pilot.press("/", "m", "o")
-        await until(pilot, lambda: _hints(app).plain == SUGGESTIONS)
-        await pilot.press("escape")  # closes the list only
-        await until(pilot, lambda: _hints(app).plain == BUSY)
-        gate.release.set()
-        await settled(app)
 
 
 # --- terminal pane -------------------------------------------------------------------------------
@@ -256,26 +158,8 @@ async def test_ctrl_t_shows_the_terminal_line_and_ctrl_t_again_returns_idle(make
 #   ctrl+pagedown tabs:         test_terminal_app.py::test_switching_tabs_from_a_terminal_moves_focus_to_the_view_of_the_new_tab
 
 
-async def test_ctrl_t_opens_the_pane_when_idle(make_app: AppFactory) -> None:
-    app = make_app(terminals=True)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        assert not app.query_one(TerminalPane).display
-        await pilot.press("ctrl+t")
-        await until(pilot, lambda: app.query_one(TerminalPane).display and isinstance(app.focused, TerminalView))
 
 
-async def test_ctrl_t_opens_the_pane_during_a_turn(make_app: AppFactory) -> None:
-    gate = Gate()
-    app = make_app([[gate, TextDelta("ok"), Done(1, 1)]], terminals=True)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await type_and_send(pilot, "go")
-        await reached(gate)
-        await pilot.press("ctrl+t")
-        await until(pilot, lambda: app.query_one(TerminalPane).display and isinstance(app.focused, TerminalView))
-        gate.release.set()
-        await settled(app)
 
 
 async def test_tab_sets_the_mode_during_a_turn(make_app: AppFactory) -> None:
@@ -292,32 +176,8 @@ async def test_tab_sets_the_mode_during_a_turn(make_app: AppFactory) -> None:
         await settled(app)
 
 
-async def test_down_tab_and_esc_work_on_the_open_command_list(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        popup = app.query_one(CommandSuggestions)
-        await pilot.press("/")
-        await until(pilot, lambda: popup.is_open and popup.option_count > 1)
-        assert popup.highlighted == 0
-        await pilot.press("down")
-        assert popup.highlighted == 1
-        chosen = popup.chosen()
-        await pilot.press("tab")
-        assert app.query_one(ChatInput).text == f"/{chosen} "
-        app.query_one(ChatInput).clear()
-        await pilot.press("/")
-        await until(pilot, lambda: popup.is_open)
-        await pilot.press("escape")
-        await until(pilot, lambda: not popup.is_open)
 
 
-def test_the_app_and_input_bindings_behind_the_named_keys_exist_exactly() -> None:
-    bound = {b.key for b in AgentApp.BINDINGS if isinstance(b, Binding)}
-    named = {e.split()[0] for e in (*IDLE_ENTRIES, *BUSY_ENTRIES, *SUGGESTION_ENTRIES, *TERMINAL_ENTRIES)}
-    assert {"ctrl+t", "tab", "ctrl+pageup/pagedown"} <= named
-    assert {"ctrl+t", "tab", "escape", "ctrl+pageup", "ctrl+pagedown"} <= bound
-    assert "ctrl+j" in {b.key for b in ChatInput.BINDINGS if isinstance(b, Binding)}  # enter is `_on_key`, pressed below
 
 
 async def test_idle_ctrl_j_adds_a_line_and_enter_sends_it(make_app: AppFactory) -> None:

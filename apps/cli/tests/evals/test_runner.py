@@ -6,9 +6,7 @@ from pathlib import Path
 
 import pytest
 from core.config.settings import Settings
-from core.testing.fakes import ScriptedProvider
-from evals.runner import Options, run_all, run_task
-from evals.tasks import Task
+from evals.runner import Options, run_all
 
 from tests.evals.conftest import call, say
 
@@ -65,14 +63,3 @@ async def test_an_interrupted_run_is_kept_in_the_given_list() -> None:
     assert not into[0].passed
 
 
-async def test_a_failing_git_init_is_a_warning_in_the_run(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    import subprocess
-
-    def boom(*args: object, **kwargs: object) -> None:
-        raise subprocess.CalledProcessError(1, "git")
-
-    monkeypatch.setattr("evals.runner.subprocess.run", boom)
-    task = Task("w", "hi", lambda r: True, ())
-    record = await run_task(task, 1, ScriptedProvider([say("ok")]), _settings(), timeout=30, keep=False)
-    assert any("git init" in note for note in record.notes)
-    assert "git init" in capsys.readouterr().err

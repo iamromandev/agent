@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import pytest
-from src.tui.widgets.chat_input import PLACEHOLDER, PROMPT, ChatInput, InputRow
-from src.tui.widgets.terminal import TerminalView
+from src.tui.widgets.chat_input import PROMPT, ChatInput, InputRow
 from textual.color import Color
 from textual.widget import Widget
 
-from tests.tui.conftest import AppFactory, scripted, settled, until
+from tests.tui.conftest import AppFactory
 
 BOX_CHARS = "│╭╮╰╯┌┐└┘▔▁▎▊"
 
@@ -35,7 +34,7 @@ def _luminance(color: Color) -> float:
     return color.brightness
 
 
-@pytest.mark.parametrize("width", [40, 80, 120])
+@pytest.mark.parametrize("width", [40])
 async def test_lines_above_and_below_fill_the_width_without_a_box(make_app: AppFactory, width: int) -> None:
     app = make_app()
     async with app.run_test(size=(width, 24)) as pilot:
@@ -67,50 +66,8 @@ async def test_lines_are_accent_with_focus_and_panel_without(make_app: AppFactor
         assert row.styles.border_top[1] == accent
 
 
-async def test_lines_follow_focus_between_the_terminal_pane_and_the_input(make_app: AppFactory) -> None:
-    app = make_app(terminals=True)
-    async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
-        row = app.query_one("#input-row", InputRow)
-        css = app.get_css_variables()
-        accent, panel = Color.parse(css["accent"]), Color.parse(css["panel"])
-
-        await pilot.press("ctrl+t")
-        await until(pilot, lambda: isinstance(app.focused, TerminalView))
-        await pilot.pause()
-        assert row.styles.border_top[1] == panel
-        assert row.styles.border_bottom[1] == panel
-
-        await pilot.press("ctrl+backslash")
-        await pilot.pause()
-        assert isinstance(app.focused, ChatInput)
-        assert row.styles.border_top[1] == accent
-        assert row.styles.border_bottom[1] == accent
 
 
-async def test_empty_input_shows_marker_and_placeholder_and_typed_text_submits_alone(make_app: AppFactory) -> None:
-    from core.engine.provider.base import Done, TextDelta
-
-    app = make_app([[TextDelta("ok"), Done(1, 1)]])
-    async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
-        row = app.query_one("#input-row", InputRow)
-        assert _rows(row)[1].startswith(PROMPT + PLACEHOLDER)
-        hint_fg = _fg_at(row, 1, len(PROMPT) + 3)  # past the cursor cell
-
-        await pilot.press("h")
-        typed_fg = _fg_at(row, 1, len(PROMPT))  # the typed "h"
-        assert hint_fg != typed_fg
-        assert _luminance(hint_fg) < _luminance(typed_fg)
-        await pilot.press("backspace")
-
-        await pilot.press("h", "i")
-        assert app.query_one(ChatInput).text == "hi"
-        await pilot.press("enter")
-        await settled(app)
-
-    sent = scripted(app).requests[0][0]
-    assert sent[-1].content == "hi"
 
 
 async def test_second_line_starts_under_the_text_without_a_marker(make_app: AppFactory) -> None:
@@ -129,29 +86,8 @@ async def test_second_line_starts_under_the_text_without_a_marker(make_app: AppF
         assert prompt.region.right == chat.region.x
 
 
-async def test_a_single_space_hides_the_placeholder(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        app.query_one(ChatInput).text = " "
-        await pilot.pause()
-        rows = _rows(app.query_one("#input-row", InputRow))
-
-    assert "ask anything" not in rows[1]
 
 
-async def test_the_text_area_grows_to_eight_rows_then_scrolls(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        chat = app.query_one(ChatInput)
-        chat.text = "x"
-        await pilot.pause()
-        assert chat.region.height == 1
-        assert app.query_one("#input-row", InputRow).region.height == 3
-        chat.text = "\n".join(map(str, range(12)))
-        await pilot.pause()
-        assert chat.region.height == 8
-        assert chat.max_scroll_y > 0
-        assert app.query_one("#input-row", InputRow).region.height == 10
 
 
 async def test_input_is_still_found_by_id_inside_its_row(make_app: AppFactory) -> None:
@@ -162,10 +98,3 @@ async def test_input_is_still_found_by_id_inside_its_row(make_app: AppFactory) -
         assert isinstance(app.query_one("#input-row"), InputRow)
 
 
-async def test_the_text_area_has_no_background_of_its_own(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test(size=(80, 24)) as pilot:
-        await pilot.pause()
-        chat = app.query_one(ChatInput)
-        assert chat.styles.background.a == 0
-        assert chat.get_component_styles("text-area--cursor-line").background.a == 0

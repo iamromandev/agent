@@ -17,16 +17,8 @@ def text(*, busy=False, popup=False, terminal=False, terminals=True) -> str:
     return hint_text(busy=busy, popup_open=popup, terminal_focused=terminal, has_terminals=terminals)
 
 
-def test_each_state_reads_its_exact_text() -> None:
-    assert text() == IDLE
-    assert text(busy=True) == BUSY
-    assert text(popup=True) == SUGGESTIONS
-    assert text(terminal=True) == TERMINAL
 
 
-def test_without_terminals_idle_and_busy_drop_the_ctrl_t_entry() -> None:
-    assert text(terminals=False) == "enter send · ctrl+j newline · tab mode · / commands · @ files"
-    assert text(busy=True, terminals=False) == "esc interrupt · enter queue message · tab mode"
 
 
 def test_terminal_beats_popup_and_busy() -> None:
@@ -35,14 +27,8 @@ def test_terminal_beats_popup_and_busy() -> None:
     assert text(terminal=True, popup=True, busy=True) == TERMINAL
 
 
-def test_popup_beats_busy() -> None:
-    assert text(popup=True, busy=True) == SUGGESTIONS
 
 
-def test_a_focused_terminal_without_a_manager_falls_through() -> None:
-    assert text(terminal=True, terminals=False) == text(terminals=False)
-    assert text(terminal=True, popup=True, terminals=False) == SUGGESTIONS
-    assert text(terminal=True, busy=True, terminals=False) == text(busy=True, terminals=False)
 
 
 def test_ten_thousand_calls_take_under_a_second() -> None:

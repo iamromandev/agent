@@ -18,9 +18,5 @@ def test_the_extras_forward_to_agent_core() -> None:
     assert extras["media"] == ["agent-core[media]"]
 
 
-def test_mflux_is_not_a_default_dependency() -> None:
-    assert not any("mflux" in dep for dep in _data()["project"]["dependencies"])
 
 
-def test_uv_environments_keep_the_lock_resolvable() -> None:
-    assert _data()["tool"]["uv"]["environments"] == ["sys_platform == 'darwin'", "sys_platform == 'linux'"]

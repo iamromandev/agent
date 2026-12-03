@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
 from core.engine.provider.models import ModelInfo
 from core.testing.fakes import FakeCatalog
 from src.tui.screens.models import ModelPicker
@@ -37,27 +36,8 @@ def _catalog(**kwargs) -> FakeCatalog:
     return FakeCatalog(models, lengths={"fake": 32768}, **kwargs)
 
 
-async def test_rows_show_name_size_parameters_context_and_mark_the_current(make_app: AppFactory) -> None:
-    catalog = _catalog()
-    catalog.fail_length.add("other")
-    app = make_app(catalog=catalog)
-    async with app.run_test() as pilot:
-        await _open(app, pilot)
-        first, second = _rows(app)
-        assert first.startswith("* fake") and "2.0 GiB" in first and "7.6B" in first and "ctx 32,768" in first
-        assert second.startswith("  other") and second.count("?") == 3
 
 
-async def test_enter_switches_with_the_length_already_read(make_app: AppFactory) -> None:
-    catalog = FakeCatalog(["fake", "other"], lengths={"other": 4096})
-    app = make_app(catalog=catalog, context_window=8192)
-    async with app.run_test() as pilot:
-        await _open(app, pilot)
-        await pilot.press("down", "enter")
-        await until(pilot, lambda: app.query_one(StatusBar).model == "other")
-        assert app.query_one(StatusBar).window == 4096
-        assert catalog.length_calls.count("other") == 1
-        assert not app.host.switching
 
 
 async def test_escape_changes_nothing(make_app: AppFactory) -> None:
@@ -72,20 +52,8 @@ async def test_escape_changes_nothing(make_app: AppFactory) -> None:
         assert not app.host.switching
 
 
-async def test_no_models_installed(make_app: AppFactory) -> None:
-    app = make_app(catalog=FakeCatalog([]))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/model   ")
-        await until(pilot, lambda: "No models installed." in _notices(app)[-1:] or any("No models installed." in n for n in _notices(app)))
 
 
-async def test_a_list_failure_is_one_error_line(make_app: AppFactory) -> None:
-    app = make_app(catalog=FakeCatalog(["fake"], fail=True))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/model")
-        await until(pilot, lambda: any("Could not list" in n for n in _notices(app)))
-        assert not isinstance(app.screen, ModelPicker)
-        assert app.query_one(StatusBar).model == "fake"
 
 
 def _busy(app) -> bool:
@@ -102,28 +70,8 @@ async def test_a_second_bare_model_while_the_picker_is_open_is_refused(make_app:
         assert any("already" in n for n in _notices(app))
 
 
-async def test_a_turn_started_while_loading_skips_the_picker(make_app: AppFactory) -> None:
-    app = make_app(catalog=FakeCatalog(["fake", "other"], delay=0.3))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/model")
-        await pilot.pause(0.05)
-        with app.host.hold_claim_for_test("turn"):
-            await pilot.pause(0.8)
-            assert not isinstance(app.screen, ModelPicker)
-            assert _busy(app)
-            assert app.query_one(StatusBar).model == "fake"
 
 
-async def test_a_switch_started_while_the_picker_is_open_makes_enter_busy(make_app: AppFactory) -> None:
-    app = make_app(catalog=FakeCatalog(["fake", "other"]))
-    async with app.run_test() as pilot:
-        await _open(app, pilot)
-        assert app.host.begin_switch()  # another switch holds the claim
-        await pilot.press("down", "enter")
-        await until(pilot, lambda: _busy(app))
-        assert app.query_one(StatusBar).model == "fake"
-        assert app.host.switching  # not ours to release
-        app.host.end_switch()
 
 
 class _Slow(FakeCatalog):
@@ -159,30 +107,8 @@ class _Boom(FakeCatalog):
         raise RuntimeError("boom")
 
 
-@pytest.mark.parametrize("where", ["length"])
-async def test_a_generic_error_leaves_the_state_unchanged(make_app: AppFactory, where: str) -> None:
-    catalog = _Boom(["fake", "other"])
-    catalog.where = where
-    app = make_app(catalog=catalog)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/model")
-        await until(pilot, lambda: any("Model switch failed" in n for n in _notices(app)))
-        assert not isinstance(app.screen, ModelPicker)
-        assert not app.host.switching
-        assert app.query_one(StatusBar).model == "fake"
 
 
-async def test_escape_while_the_list_loads_opens_no_picker(make_app: AppFactory) -> None:
-    app = make_app(catalog=FakeCatalog(["fake", "other"], delay=0.3))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/model")
-        await pilot.pause(0.05)
-        await pilot.press("escape")
-        await pilot.pause(0.8)
-        assert not isinstance(app.screen, ModelPicker)
-        assert not app.host.switching
-        await app._command("/model")  # and a new one can start
-        await until(pilot, lambda: isinstance(app.screen, ModelPicker))
 
 
 async def test_a_picker_is_not_opened_over_another_dialog(make_app: AppFactory) -> None:

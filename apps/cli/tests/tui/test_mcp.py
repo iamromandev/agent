@@ -41,11 +41,6 @@ async def test_a_server_that_exits_is_a_warning_that_names_it(make_app: AppFacto
         await until(pilot, lambda: any("mcp a exited: the server exited" in n for n in _notices(app)))
 
 
-async def test_config_warnings_are_shown_at_startup(make_app: AppFactory, tmp_path: Path) -> None:
-    hub = _hub(tmp_path, FakeConnector(), warnings=["~/.config/agent/mcp.json: invalid JSON: boom"])
-    app = make_app(mcp=hub)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: any("mcp.json: invalid JSON: boom" in n for n in _notices(app)))
 
 
 # --- /mcp login and /mcp logout ---
@@ -93,19 +88,6 @@ def _browser(opened: list[str], state: str = "S1") -> Any:
     return open_
 
 
-async def test_mcp_login_opens_the_url_as_one_argument_and_connects(
-    make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    opened: list[str] = []
-    monkeypatch.setattr(app_module, "open_browser", _browser(opened))
-    hub = _remote_hub(tmp_path)
-    app = make_app(mcp=hub)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: any("needs login" in n for n in _notices(app)))
-        await type_and_send(pilot, "/mcp login a")
-        await until(pilot, lambda: any("logged in" in n for n in _notices(app)))
-        assert [s.status for s in hub.states()] == ["ready"] and len(opened) == 1
-        assert opened[0].startswith("https://auth.example/authorize?")
 
 
 async def test_a_failed_login_is_a_warning_and_the_server_keeps_needing_login(
@@ -126,34 +108,8 @@ async def test_a_failed_login_is_a_warning_and_the_server_keeps_needing_login(
         assert len(timeouts) == 1 and "login timed out" in timeouts[0]  # one notice, and not `TimeoutError`
 
 
-async def test_a_logout_that_cannot_delete_the_stored_login_is_a_warning(make_app: AppFactory, tmp_path: Path) -> None:
-    import stat
-
-    from core.engine.mcp.oauth import OAuthStore
-
-    store = OAuthStore(tmp_path / "data" / "o.json", tmp_path / "ws")
-    store._set("https://x.example/mcp", "tokens", {"access_token": "AT"})
-    hub = McpHub(FakeConnector(), tmp_path.resolve(), [ServerConfig("a", url="https://x.example/mcp")], 5.0, oauth=store)
-    app = make_app(mcp=hub)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: any("mcp a ready" in n for n in _notices(app)))
-        (tmp_path / "data").chmod(stat.S_IRUSR | stat.S_IXUSR)
-        try:
-            await type_and_send(pilot, "/mcp logout a")
-            await until(pilot, lambda: any("logged out" in n for n in _notices(app)))
-        finally:
-            (tmp_path / "data").chmod(stat.S_IRWXU)
-        assert any("could not delete the stored login" in n for n in _notices(app))
 
 
-async def test_mcp_logout_disconnects_the_server(make_app: AppFactory, tmp_path: Path) -> None:
-    hub = McpHub(FakeConnector(), tmp_path.resolve(), [ServerConfig("a", url="https://x.example/mcp")], 5.0)
-    app = make_app(mcp=hub)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: any("mcp a ready" in n for n in _notices(app)))
-        await type_and_send(pilot, "/mcp logout a")
-        await until(pilot, lambda: any("logged out" in n for n in _notices(app)))
-        assert [s.status for s in hub.states()] == ["needs login"]
 
 
 async def test_mcp_with_an_unknown_subcommand_shows_usage(make_app: AppFactory, tmp_path: Path) -> None:

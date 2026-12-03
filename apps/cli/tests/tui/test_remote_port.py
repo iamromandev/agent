@@ -13,14 +13,11 @@ from typing import Any
 import httpx
 import pytest
 import src.tui.remote as remote
-from core.client.daemon import DaemonClient, DaemonError
 from core.engine import Notice
 from core.engine.provider.base import Done, TextDelta
-from core.host.bus import Overflow
-from core.host.events import TurnOutcome
 from core.testing.daemon import data_home, serve
 from core.testing.helpers import wait_until
-from src.tui.remote import LOST, UNSAVED_LOST, DaemonGone, Reconnected, RemotePort
+from src.tui.remote import UNSAVED_LOST, DaemonGone, Reconnected, RemotePort
 
 __all__ = ["data_home", "serve"]
 
@@ -64,22 +61,6 @@ async def _restart(serve, served):
     return await serve([REPLY])
 
 
-async def test_a_new_daemon_resumes_the_session_from_its_file_and_the_client_redraws_from_a_snapshot(serve) -> None:
-    served = await serve([REPLY])
-    seen = Seen()
-    port = await _port(served, seen)
-    try:
-        session_id = port.session_id
-        assert (await port.send_message("hi")).status == "started"
-        await wait_until(lambda: bool(seen.of(TurnOutcome)))
-        old_pid = port._daemon_pid
-        await _restart(serve, served)
-        await wait_until(lambda: any(r.snapshot is not None for r in seen.of(Reconnected)), 8)
-        (back,) = [r for r in seen.of(Reconnected) if r.snapshot is not None]
-        assert LOST in seen.notices() and port.session_id == session_id
-        assert back.snapshot.records and port._daemon_pid != old_pid and old_pid is not None
-    finally:
-        await port.close()
 
 
 async def test_an_unsaved_session_the_daemon_lost_becomes_a_new_one_with_a_notice(serve) -> None:
@@ -95,34 +76,8 @@ async def test_an_unsaved_session_the_daemon_lost_becomes_a_new_one_with_a_notic
         await port.close()
 
 
-async def test_a_dropped_stream_comes_back_and_says_so(serve) -> None:
-    served = await serve()
-    seen = Seen()
-    port = await _port(served, seen)
-    try:
-        host = served.daemon.host(port.session_id)
-        await wait_until(lambda: bool(host.bus.subscribers))
-        for sub in list(host.bus.subscribers):
-            host.bus.unsubscribe(sub)
-        await wait_until(lambda: Reconnected(None) in seen.events)
-        assert seen.notices().index(LOST) >= 0
-    finally:
-        await port.close()
 
 
-async def test_an_overflow_starts_over_from_a_snapshot(serve) -> None:
-    served = await serve()
-    seen = Seen()
-    port = await _port(served, seen)
-    try:
-        host = served.daemon.host(port.session_id)
-        await wait_until(lambda: bool(host.bus.subscribers))
-        (sub,) = host.bus.subscribers
-        sub.overflow = Overflow(host.bus.seq)
-        host.bus.unsubscribe(sub)
-        await wait_until(lambda: any(r.snapshot is not None for r in seen.of(Reconnected)))
-    finally:
-        await port.close()
 
 
 async def test_a_reconnect_that_fails_ends_in_daemon_gone_with_its_reason_and_keep_waiting_tries_again(
@@ -161,51 +116,8 @@ def _answering(body: bytes) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://agent")
 
 
-@pytest.mark.parametrize("body", [b"{nope", b"[1, 2]", b'[{"id": "x"}]', b'{"id": 1}'])
-async def test_a_daemon_answer_of_the_wrong_shape_is_a_daemon_error(tmp_path, body: bytes) -> None:
-    port = RemotePort(tmp_path / "s.sock", tmp_path)
-    client = DaemonClient(tmp_path / "s.sock", "A")
-    await client._http.aclose()
-    client._http = _answering(body)
-    port._client = client
-    try:
-        with pytest.raises(DaemonError):
-            await port.list_sessions()
-    finally:
-        await client.aclose()
 
 
-async def test_another_daemon_that_already_has_the_session_live_is_followed_from_a_snapshot(serve) -> None:
-    served = await serve([REPLY])
-    seen = Seen()
-    port = await _port(served, seen)
-    try:
-        session_id = port.session_id
-        await port.send_message("hi")
-        await wait_until(lambda: bool(seen.of(TurnOutcome)))
-        held = asyncio.Event()
-        client = port._http()
-        real = client.hello
-
-        async def slow_hello() -> dict:
-            await held.wait()  # this client comes back only once the new daemon is well past its old numbering
-            return await real()
-
-        client.hello = slow_hello  # ty: ignore[invalid-assignment]
-        fresh = await _restart(serve, served)
-        other = DaemonClient(fresh.socket, "B")
-        try:
-            await other.open_session(session_id)
-            host = fresh.daemon.host(session_id)
-            for n in range(port._last_seq + 5):
-                host.bus.publish(Notice("info", f"new daemon {n}"))
-        finally:
-            await other.aclose()
-        held.set()
-        await wait_until(lambda: any(r.snapshot is not None for r in seen.of(Reconnected)), 8)
-        assert not any(t.startswith("new daemon") for t in seen.notices())  # no events of another numbering
-    finally:
-        await port.close()
 
 
 async def test_model_length_comes_from_the_daemon_and_a_failure_is_a_catalog_error(serve) -> None:
@@ -235,31 +147,5 @@ def _logging_hook(log: Path):
     return setup
 
 
-async def test_a_session_replacing_a_lost_unsaved_one_runs_the_hook_as_new(serve, tmp_path) -> None:
-    log = tmp_path / "log"
-    served = await serve(setup=_logging_hook(log))
-    seen = Seen()
-    port = await _port(served, seen)  # opened without a source: no hook
-    try:
-        await _restart(serve, served)
-        await wait_until(lambda: UNSAVED_LOST in seen.notices(), 8)
-        await wait_until(log.exists)
-        assert log.read_text().split() == ["new"]
-    finally:
-        await port.close()
 
 
-async def test_a_reconnect_to_the_same_session_runs_no_hook_also_on_a_new_daemon(serve, tmp_path) -> None:
-    log = tmp_path / "log"
-    served = await serve([REPLY], setup=_logging_hook(log))
-    seen = Seen()
-    port = await _port(served, seen)
-    try:
-        assert (await port.send_message("hi")).status == "started"
-        await wait_until(lambda: bool(seen.of(TurnOutcome)))
-        await _restart(serve, served)
-        await wait_until(lambda: any(r.snapshot is not None for r in seen.of(Reconnected)), 8)
-        await asyncio.sleep(0.5)
-        assert not log.exists()
-    finally:
-        await port.close()

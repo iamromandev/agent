@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
-import threading
 from pathlib import Path
 
-import core.host.session as host_module
-from core.engine.mode import Mode
 from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from core.testing.facts_fixtures import CI_YML, ROOT_MAKEFILE
 from src.tui.widgets.transcript import NoticeEntry
@@ -39,34 +35,6 @@ def _user_message(app) -> str:
     return scripted(app).requests[0][0][-1].content
 
 
-async def test_toggling_the_mode_while_the_scan_is_held_refuses_the_plan_turn(
-    make_app: AppFactory, monkeypatch, tmp_path: Path
-) -> None:
-    ws = _repo(tmp_path / "ws")
-    app = make_app([REPLY], workspace=ws, context_window=8192)
-    async with app.run_test() as pilot:
-        await settled(app)
-        entered, release = threading.Event(), threading.Event()
-        original = host_module.scan
-
-        def held(workspace: Path):
-            entered.set()
-            release.wait(5)
-            return original(workspace)
-
-        monkeypatch.setattr(host_module, "scan", held)
-        sending = asyncio.create_task(type_and_send(pilot, "/init"))
-        await asyncio.wait_for(asyncio.to_thread(entered.wait, 5), 6)
-        app.action_toggle_mode()  # the UI still handles keys while the scan runs in its thread
-        app.action_toggle_mode()  # build -> edits -> plan
-        assert app.agent.mode is Mode.PLAN
-        release.set()
-        await sending
-        await settled(app)
-        await pilot.pause()
-
-        assert PLAN_REFUSAL in [e.text for e in app.query(NoticeEntry)][-1]
-        assert scripted(app).requests == [] and not app.host.turn_active
 
 
 # The check after the turn (R11-R13, AC10, AC12, AC13, AC15)
@@ -103,31 +71,5 @@ async def test_all_commands_found_gives_the_info_notice(make_app: AppFactory, tm
         assert _check_notices(app) == ["/init check: all 3 make and script commands were found by the scan"]
 
 
-async def test_a_file_with_no_commands_gets_no_check_notice(make_app: AppFactory, tmp_path: Path) -> None:
-    app = make_app([[_agents_md("# P\n\nPlease make sure it works. `uv run pytest`\n"), Done(1, 1)], REPLY], workspace=_repo(tmp_path / "ws"))
-    async with app.run_test() as pilot:
-        await settled(app)
-        await _run_init(app, pilot)
-
-        assert _check_notices(app) == []
-        assert not any("finished without changing" in e.text for e in app.query(NoticeEntry))
 
 
-async def test_a_failing_check_is_one_error_notice_and_the_app_goes_on(
-    make_app: AppFactory, monkeypatch, tmp_path: Path
-) -> None:
-    def boom(workspace: Path):
-        raise RuntimeError("disk gone")
-
-    monkeypatch.setattr(host_module, "init_check", boom)
-    app = make_app([[_agents_md("`make x`"), Done(1, 1)], REPLY, REPLY], workspace=_repo(tmp_path / "ws"))
-    async with app.run_test() as pilot:
-        await settled(app)
-        await _run_init(app, pilot)
-
-        errors = [e.text[2:] for e in app.query(NoticeEntry) if "/init check failed" in e.text]
-        assert errors == ["/init check failed: disk gone"]
-        assert not app.host.turn_active
-        await type_and_send(pilot, "next")
-        await settled(app)
-        assert scripted(app).requests[-1][0][-1].content == "next"

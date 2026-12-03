@@ -8,11 +8,11 @@ MOON := moon
 UI_PORT := 3000
 
 # phony targets
-.PHONY: check test test-quick setup down restart clean help \
+.PHONY: check test setup down restart clean help \
 	api-check api-check-ci api-test api-run api-up api-down api-build api-build-prod api-push-prod api-restart api-ps api-logs \
 	api-migrate api-install api-install-dev api-export api-clean-all api-clean-volumes api-clean-host \
-	core-sync core-check core-check-ci core-test core-test-quick \
-	cli-sync cli-install cli-check cli-check-ci cli-test cli-test-quick cli-run cli-eval cli-image-eval cli-uninstall cli-clean \
+	core-sync core-check core-check-ci core-test \
+	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean \
 	ui-install ui-dev ui-down ui-restart ui-build ui-check ui-format \
 	infra-init infra-validate infra-plan infra-apply infra-fmt
 
@@ -23,8 +23,6 @@ check: # Lint + typecheck every stack
 test: # Run the API, core and CLI test suites
 	$(MOON) run api:test core:test cli:test
 
-test-quick: # Run at most 200 tests each of core and CLI (an even fixed spread)
-	$(MOON) run core:test-quick cli:test-quick
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -110,8 +108,6 @@ core-check-ci: # Lint + typecheck core without fixing anything (what CI runs)
 core-test: # Run the core test suite
 	$(MOON) run core:test
 
-core-test-quick: # Run at most 200 core tests
-	$(MOON) run core:test-quick
 
 ## cli — delegates to apps/cli/moon.yml
 cli-sync: # Install the CLI dependencies into apps/cli/.venv
@@ -129,8 +125,6 @@ cli-check-ci: # Lint + typecheck the CLI without fixing anything (what CI runs)
 cli-test: # Run the CLI test suite
 	$(MOON) run cli:test
 
-cli-test-quick: # Run at most 200 CLI tests
-	$(MOON) run cli:test-quick
 
 cli-run: # Run the CLI, e.g. make cli-run ARGS="health check"
 	$(MOON) run cli:run -- $(ARGS)

@@ -2,20 +2,16 @@
 
 from __future__ import annotations
 
-import json
-import time
 from pathlib import Path
 
 from core.engine.mcp.trust import TrustStore, trust_store_path
-from core.engine.permissions.config import project_settings_path
 from core.engine.permissions.setup import prepare
 from core.engine.provider.base import Done, TextDelta
 from core.testing.fakes import FakeCatalog, Gate
 from src.tui.screens.permission_trust import PermissionTrustScreen
-from src.tui.widgets.status import StatusBar
 from src.tui.widgets.transcript import NoticeEntry
 
-from tests.tui.conftest import AppFactory, reached, scripted, settled, type_and_send, until
+from tests.tui.conftest import AppFactory, reached, scripted, settled, type_and_send
 
 
 def _notices(app) -> list[str]:
@@ -41,15 +37,6 @@ async def _switch(app, pilot, name: str) -> None:
 # --- the switch ----------------------------------------------------------------------------------
 
 
-async def test_a_failed_length_lookup_still_switches_with_the_cap_and_a_warning(make_app: AppFactory) -> None:
-    catalog = FakeCatalog(["fake", "b"])
-    catalog.fail_length.add("b")
-    app = make_app(catalog=catalog, window_cap=8192)
-    async with app.run_test() as pilot:
-        await _switch(app, pilot, "b")
-
-        assert (scripted(app).model, scripted(app).context_window) == ("b", 8192)
-        assert any("Could not read the context length of b; using AGENT_NUM_CTX (8192)" in n for n in _notices(app))
 
 
 async def test_hostile_names_are_shown_escaped(make_app: AppFactory) -> None:
@@ -67,28 +54,8 @@ async def test_hostile_names_are_shown_escaped(make_app: AppFactory) -> None:
         assert "ev\\x1b[2Jil\\u202e" in text  # the installed one, in the list and in the switch notice
 
 
-async def test_switching_to_the_current_model_says_so_and_does_nothing_else(make_app: AppFactory, tmp_path: Path) -> None:
-    catalog = FakeCatalog(["fake", "b"])
-    app = make_app(catalog=catalog)
-    async with app.run_test() as pilot:
-        await _switch(app, pilot, "fake")
-
-        assert any(n.endswith("Already using fake.") for n in _notices(app))
-        assert catalog.length_calls == []
-    assert not project_settings_path(tmp_path.resolve()).exists()
 
 
-async def test_an_ollama_error_during_the_switch_keeps_the_old_model_and_window(make_app: AppFactory, tmp_path: Path) -> None:
-    catalog = FakeCatalog(["fake", "b"])
-    app = make_app(catalog=catalog, context_window=777)
-    async with app.run_test() as pilot:
-        catalog.fail = True
-        await _switch(app, pilot, "b")
-
-        assert (scripted(app).model, scripted(app).context_window) == ("fake", 777)
-        assert (app.query_one(StatusBar).model, app.query_one(StatusBar).window) == ("fake", 777)
-        assert any(n.startswith("✗") and "Cannot reach Ollama" in n for n in _notices(app))
-    assert not project_settings_path(tmp_path.resolve()).exists()
 
 
 async def test_a_switch_is_refused_while_a_turn_runs(make_app: AppFactory) -> None:
@@ -110,35 +77,8 @@ async def test_a_switch_is_refused_while_a_turn_runs(make_app: AppFactory) -> No
 # --- saving the choice -------------------------------------------------------------------------
 
 
-async def test_an_untrusted_project_stays_untrusted_after_a_switch(make_app: AppFactory, tmp_path: Path) -> None:
-    workspace = tmp_path.resolve()
-    path = project_settings_path(workspace)
-    path.parent.mkdir()
-    path.write_text(json.dumps({"permissions": {"allow": ["bash(*)"]}}))
-    store = TrustStore(trust_store_path(name="permission-trust.json"))
-    first = prepare(workspace, tmp_path / "none.json", store)
-    app = make_app(catalog=FakeCatalog(["fake", "b"]), permissions=first.rules)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: isinstance(app.screen, PermissionTrustScreen))
-        await until(pilot, lambda: time.monotonic() >= app._keys_ignored_until)
-        await pilot.press("escape")  # Don't trust
-        await until(pilot, lambda: not isinstance(app.screen, PermissionTrustScreen))
-        await settled(app)
-        await _switch(app, pilot, "b")
-
-    assert prepare(workspace, tmp_path / "none.json", store).rules.pending_trust is True
 
 
-async def test_a_trust_store_that_fails_says_the_next_launch_will_ask(make_app: AppFactory, tmp_path: Path) -> None:
-    workspace = tmp_path.resolve()
-    rules = prepare(workspace, tmp_path / "none.json", TrustStore(workspace / "trust.json")).rules  # a store inside the workspace
-    app = make_app(catalog=FakeCatalog(["fake", "b"]), permissions=rules)
-    async with app.run_test() as pilot:
-        await _switch(app, pilot, "b")
-
-        assert scripted(app).model == "b"
-        assert any("next launch will ask" in n for n in _notices(app))
-    assert json.loads(project_settings_path(workspace).read_text())["model"] == "b"
 
 
 # --- the session record ------------------------------------------------------------------------

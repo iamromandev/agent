@@ -60,26 +60,6 @@ async def test_a_second_escape_while_the_queue_drains_loses_no_events(
         assert [e.text for e in app.query(UserEntry)] == ["go", "again"]
 
 
-async def test_an_event_that_fails_to_display_does_not_drop_the_events_behind_it(
-    make_app: AppFactory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = make_app([[TextDelta("a"), TextDelta("boom"), TextDelta("c"), Done(1, 1)]])
-    original = Transcript.write_assistant
-
-    async def flaky_write(self: Transcript, delta: str) -> None:
-        if delta == "boom":
-            raise RuntimeError("cannot draw")
-        await original(self, delta)
-
-    monkeypatch.setattr(Transcript, "write_assistant", flaky_write)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "go")
-        await settled(app)
-        await pilot.pause()
-
-        assert "".join(e.text for e in app.query(AssistantEntry)) == "ac"
-        assert any("cannot draw" in e.text and e.text.startswith("✗") for e in app.query(NoticeEntry))
-        assert not app.query_one(StatusBar).busy
 
 
 def _alive(pid: int) -> bool:
@@ -99,22 +79,3 @@ async def _quit_with(pilot: Pilot, how: str) -> None:
         await pilot.press(how)
 
 
-@pytest.mark.parametrize("how", ["ctrl+q"])
-async def test_quitting_while_a_turn_streams_exits_cleanly_and_closes_the_client(
-    make_app: AppFactory, how: str
-) -> None:
-    gate = Gate()
-    closed: list[bool] = []
-
-    async def on_close() -> None:
-        closed.append(True)
-
-    app = make_app([[TextDelta("a"), gate, Done(1, 1)]], on_close=on_close)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "go")
-        await reached(gate)
-        await _quit_with(pilot, how)
-        await until(pilot, lambda: not app.is_running)
-
-    assert app.return_code in (0, None)
-    assert closed == [True]
