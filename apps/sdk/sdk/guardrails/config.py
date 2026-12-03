@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.text import escape
+from sdk.text import escape
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sdk.text import escape
+from sdk.tools.base import Tool
+
 from src.configwatch import TrustRevoked
 from src.format.config import project_needs_trust as format_needs_trust
 from src.format.config import read_format, trust_evidence
@@ -18,8 +21,6 @@ from src.lsp.config import project_needs_trust
 from src.mcp.trust import TrustStore
 from src.permissions.config import RuleFile, add_allow, project_settings_path, read_rules, set_top_key
 from src.permissions.rules import Rule, Source, parse_rule, resolve_key
-from src.text import escape
-from src.tools.base import Tool
 
 MAX_WARNINGS = 20  # more than this at launch is a wall of text: the rest is a count
 

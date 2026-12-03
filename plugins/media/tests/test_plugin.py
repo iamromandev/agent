@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import time
+from importlib.metadata import entry_points
 
-from src.plugins import discover
 
-
-def test_real_discovery_finds_media_quickly() -> None:
+def test_entry_point_names_the_media_plugin() -> None:
     start = time.perf_counter()
-    found = discover()
-    names = [getattr(p, "name", None) for _, p in found]
-    assert "media" in names
+    found = {ep.name: ep.value for ep in entry_points(group="agent.plugins")}
+    assert found["media"] == "media.plugin:plugin"
     assert time.perf_counter() - start < 5.0  # generous: only catches a pathological slowdown
+
+
+def test_the_entry_point_loads_a_plugin_named_media() -> None:
+    (ep,) = [e for e in entry_points(group="agent.plugins") if e.name == "media"]
+    plugin = ep.load()
+    plugin = plugin() if callable(plugin) and not hasattr(plugin, "name") else plugin
+    assert plugin.name == "media"

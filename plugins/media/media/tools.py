@@ -17,12 +17,14 @@ import time
 from pathlib import Path
 from typing import Any, ClassVar
 
-from src.image_inputs import InputImage, resolve_input, stage_one
-from src.imagegen import PROGRESS_TICK, ImageGenError, _tail, model_cached, run_helper
-from src.provider.images import size_text
-from src.text import escape_display
-from src.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
-from src.tools.outputs import TooBig, check_output_path, finish_placement, place_bytes, place_file, read_nofollow
+from sdk.events import ToolProgress
+from sdk.helper import PROGRESS_TICK, ImageGenError, run_helper, tail
+from sdk.hfcache import model_cached
+from sdk.image_inputs import InputImage, resolve_input, stage_one
+from sdk.images import size_text
+from sdk.text import escape_display
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from sdk.tools.outputs import TooBig, check_output_path, finish_placement, place_bytes, place_file, read_nofollow
 
 from media.core import (
     DEFAULT_CROSSFADE,
@@ -233,7 +235,7 @@ class SpeakTool(Tool):
                     message, is_error=True, summary="timed out" if message.startswith("timed out") else "failed"
                 )
             if code != 0:
-                return _failed(f"kokoro failed (exit {code}): {_tail(stderr)}")
+                return _failed(f"kokoro failed (exit {code}): {tail(stderr)}")
             try:
                 data = await asyncio.to_thread(read_nofollow, folder / WAV_NAME, MAX_AUDIO_BYTES)
             except TooBig:
@@ -264,7 +266,6 @@ class SpeakTool(Tool):
         sink = ctx.progress
         if sink is None:
             return await run_helper(argv, folder, self.guard, self.timeout, who="the speech helper")
-        from src.events import ToolProgress  # not at module level: events imports the tools package
 
         start = time.monotonic()
 
@@ -534,7 +535,6 @@ class AssembleVideoTool(Tool):
         sink = ctx.progress
         if sink is None:
             return
-        from src.events import ToolProgress  # not at module level: events imports the tools package
 
         with contextlib.suppress(Exception):
             sink(ToolProgress(text))
@@ -658,11 +658,11 @@ class AssembleVideoTool(Tool):
         if code == 5:
             raise _Stop(_failed("image too large for a video (limit 50 megapixels)"))
         if code != 0:
-            raise _Stop(_failed(f"media helper failed (exit {code}): {_tail(stderr)}"))
+            raise _Stop(_failed(f"media helper failed (exit {code}): {tail(stderr)}"))
         if not _is_regular(folder / output):
             raise _Stop(_failed("media helper wrote no image"))
 
     async def _ffmpeg(self, argv: list[str], folder: Path, deadline: float) -> None:
         code, stderr = await self._step(argv, folder, deadline, "ffmpeg")
         if code != 0:
-            raise _Stop(_failed(f"ffmpeg failed (exit {code}): {_tail(stderr)}"))
+            raise _Stop(_failed(f"ffmpeg failed (exit {code}): {tail(stderr)}"))

@@ -14,6 +14,8 @@ from dataclasses import asdict
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
+from sdk.models import CatalogError
+from sdk.text import escape
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
@@ -27,10 +29,8 @@ from src.host.port import SendResult
 from src.host.session import SessionHost
 from src.host.wire import encode
 from src.mode import Mode
-from src.provider.models import CatalogError
 from src.server.daemon import Daemon, OpenFailed, SessionLockedElsewhere
 from src.server.snapshot import redacted, snapshot
-from src.text import escape
 from src.turn_diff import DiffItem
 from src.usage import summary
 from src.wire import models as wm

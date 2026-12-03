@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from cli.tui.widgets.status import StatusBar
-from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
 

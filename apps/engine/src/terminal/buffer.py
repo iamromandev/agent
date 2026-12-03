@@ -6,7 +6,7 @@ import codecs
 import re
 from collections import deque
 
-from src.tools.text import DANGLING, ESCAPE
+from sdk.tools.text import DANGLING, ESCAPE
 
 # C0 controls other than tab, newline and carriage return; also the stray ESC the sequences above leave.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")

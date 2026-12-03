@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from sdk.text import escape
+
 from src.fileio import parse_json, read_regular
 from src.mcp.names import clean
-from src.text import escape
 
 Source = Literal["global", "project"]
 

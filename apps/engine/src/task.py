@@ -5,11 +5,12 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from sdk.text import escape, escape_display
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
+
 from src.agents.loader import AGENT_TOOLS, AgentDef, Agents
 from src.events import AgentEvent, AssistantText, Notice, TurnEnded, UsageUpdate
 from src.hooks.setup import Hooks
-from src.text import escape, escape_display
-from src.tools.base import Prepared, Tool, ToolContext, ToolResult
 
 if TYPE_CHECKING:
     from src.loop import Agent

@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.testing.helpers import assert_all_gone
 from src.lsp import server as server_module
 from src.lsp.config import ServerSpec
 from src.lsp.server import LspServer
-from src.testing.helpers import assert_all_gone
 from src.testing.lsp_fakes import fake_lsp
 
 

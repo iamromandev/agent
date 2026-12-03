@@ -8,11 +8,12 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 
+from sdk.text import escape_display
+
 from src.events import EventSink, Notice
 from src.lsp.config import LspSetup, ServerSpec
 from src.lsp.render import Rendered, fit, render
 from src.lsp.server import LspServer, NavFail
-from src.text import escape_display
 
 
 class LspHub:

@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.guardrails import setup as guard_setup
-from src.guardrails.setup import Guardrails, prepare
-from src.tools.base import Preview
+from sdk.guardrails import setup as guard_setup
+from sdk.guardrails.setup import Guardrails, prepare
+from sdk.tools.base import Preview
 
 
 def make(tmp_path: Path, global_data: dict | None = None, project_data: dict | None = None, env: dict | None = None) -> Guardrails:

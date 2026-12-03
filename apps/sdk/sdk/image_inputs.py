@@ -12,16 +12,16 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from src.guardrails.paths import fd_path
-from src.guardrails.setup import guard_of
-from src.imagegen import MAX_SIDE, MIN_SIDE, SIDE_STEP
-from src.provider.base import ImageFormat
-from src.provider.images import MAX_IMAGE_BYTES, ImageError, read_image_fd
-from src.text import escape_display
-from src.tools.base import ToolContext, ToolResult
-from src.tools.paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
-from src.tools.protected import refuse_protected
+from sdk.guardrails.paths import fd_path
+from sdk.guardrails.setup import guard_of
+from sdk.images import MAX_IMAGE_BYTES, ImageError, read_image_fd
+from sdk.provider import ImageFormat
+from sdk.text import escape_display
+from sdk.tools.base import ToolContext, ToolResult
+from sdk.tools.paths import InvalidPath, inside_workspace, invalid_path_result, refuse_outside, resolve_path
+from sdk.tools.protected import refuse_protected
 
+MIN_SIDE, MAX_SIDE, SIDE_STEP = 256, 2048, 16
 MAX_REFERENCES = 3
 PASTE_PREFIX = "clipboard:"
 _EXTENSIONS: dict[str, str] = {"png": "png", "jpeg": "jpg", "gif": "gif", "webp": "webp"}
@@ -226,10 +226,9 @@ def resolve_input(ref: str, ctx: ToolContext, max_bytes: int = MAX_IMAGE_BYTES) 
         path = resolve_path(ctx, ref)
     except InvalidPath as exc:
         return invalid_path_result(exc)
-    from src.tools.fs import _refuse_outside  # not at module level: fs imports the tools package
 
     if not inside_workspace(path, ctx):
-        return _refuse_outside()
+        return refuse_outside()
     guard = guard_of(ctx)
     if guard.paths.is_protected(path):
         return refuse_protected()
@@ -247,7 +246,7 @@ def resolve_input(ref: str, ctx: ToolContext, max_bytes: int = MAX_IMAGE_BYTES) 
             return _error(f"{shown} is not a regular file", "not a regular file")
         where = fd_path(fd)  # what was opened, not what was checked: a folder above may have been swapped
         if where is None or not inside_workspace(Path(where), ctx):
-            return _refuse_outside()
+            return refuse_outside()
         if guard.paths.is_protected_fd(fd):
             return refuse_protected()
         try:

@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from .base import Tool
+from sdk.tools.base import Tool
+
 from .fs import EditTool, ReadTool, WriteTool
 from .image import EditImageTool, GenerateImageTool, UpscaleImageTool
 from .search import GlobTool, GrepTool

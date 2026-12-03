@@ -14,10 +14,11 @@ import tempfile
 import time
 from pathlib import Path
 
+from sdk.images import sniff
+from sdk.process import kill_group
+from sdk.text import escape
+
 from src.checkpoints.setup import STALE_AFTER, _alive
-from src.process import kill_group
-from src.provider.images import sniff
-from src.text import escape
 
 TIMEOUT = 2.0
 NO_IMAGE = ("-1700", "no png", "no image")

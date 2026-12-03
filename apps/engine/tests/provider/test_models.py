@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from src.provider.models import launch_model, pick_launch_model
+from sdk.models import launch_model, pick_launch_model
 from src.testing.fakes import FakeCatalog
 
 

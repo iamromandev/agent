@@ -12,11 +12,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from sdk.guardrails.setup import Guardrails
+from sdk.helper import ImageGenError, run_helper, tail
+from sdk.text import escape
+
 from src.format.config import PLACEHOLDER, FormatSetup, FormatterSpec
-from src.guardrails.setup import Guardrails
-from src.imagegen import ImageGenError, _tail, run_helper
 from src.lsp.config import changed_since_launch
-from src.text import escape
 from src.undo import read_nofollow
 
 FILE_LIMIT = 2 * 1024 * 1024
@@ -147,7 +148,7 @@ class FormatHub:
                 env_extra=spec.env,
             )
             if code != 0:
-                failure = f"exit {code}: {_tail(stderr)}"
+                failure = f"exit {code}: {tail(stderr)}"
         except ImageGenError as exc:
             failure = str(exc)
         except BaseException:

@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from src.guardrails.setup import Guardrails
-from src.text import escape_display
-from src.tools.text import TOOL_OUTPUT_LIMIT
+from sdk.guardrails.setup import Guardrails
+from sdk.text import escape_display
+from sdk.tools.text import TOOL_OUTPUT_LIMIT
 
 MAX_ITEMS = 1_000  # locations parsed from one answer
 MAX_LINES = 50  # locations shown

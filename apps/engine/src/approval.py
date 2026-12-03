@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Protocol
 
+from sdk.tools.base import Preview
+
 from src.mode import Mode
-from src.tools.base import Preview
 
 
 class Choice(StrEnum):

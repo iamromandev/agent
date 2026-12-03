@@ -2,13 +2,15 @@ id: "media"
 language: "python"
 layer: "library"
 
+dependsOn: ["sdk"]
+
 fileGroups:
-  sources: ["media/**/*"]
-  configs: ["pyproject.toml", "ruff.toml", ".python-version"]
+  sources: ["media/**/*", "/apps/sdk/sdk/**/*"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/sdk/pyproject.toml"]
 
 tasks:
   sync:
-    # The dependencies into plugins/media/.venv (and the agent-engine editable dependency)
+    # The dependencies into plugins/media/.venv (and the agent-sdk editable dependency)
     script: "uv sync"
     options:
       cache: false

@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from src.text import escape
+from sdk.text import escape
 
 SHOW_TIMEOUT = 5.0  # seconds one details lookup may take
 SLOW_AFTER = 1.0  # seconds before the launch lookup is announced on stderr

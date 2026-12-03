@@ -8,10 +8,9 @@ import stat
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from src.guardrails.paths import fd_path
-from src.guardrails.setup import Guardrails
-from src.provider.base import Image
-from src.provider.images import (
+from sdk.guardrails.paths import fd_path
+from sdk.guardrails.setup import Guardrails
+from sdk.images import (
     MAX_IMAGES,
     SNIFF,
     ImageError,
@@ -21,9 +20,11 @@ from src.provider.images import (
     read_image_fd,
     sniff,
 )
+from sdk.provider import Image
+from sdk.text import escape
+from sdk.tools.text import TOOL_OUTPUT_LIMIT
+
 from src.provider.vision import VisionCheck
-from src.text import escape
-from src.tools.text import TOOL_OUTPUT_LIMIT
 
 FILE_LIMIT = TOOL_OUTPUT_LIMIT
 MESSAGE_LIMIT = 100_000

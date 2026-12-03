@@ -15,13 +15,13 @@ from cli.tui.screens.permission_trust import PermissionTrustScreen
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry, UserEntry
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.hooks.runner import HookRun
 from src.hooks.setup import Hooks
 from src.hooks.setup import prepare as prepare_hooks
 from src.mcp.trust import TrustStore, trust_store_path
 from src.permissions.config import project_settings_path
 from src.permissions.setup import PermissionSetup, prepare
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import FakeRunner, Gate, exit_run
 from textual.widgets import Label, OptionList
 
@@ -102,9 +102,9 @@ def _tool_results(app: AgentApp) -> list[str]:
 
 
 async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_hub_run_it(launch: Launch) -> None:
+    from sdk.guardrails.setup import Guardrails
     from src.format.config import read_format
     from src.format.runner import FormatHub
-    from src.guardrails.setup import Guardrails
 
     launch.project(format={"servers": {"mine": {"command": "/bin/sh", "args": ["-c", "x  y"], "extensions": [".m"]}}})
     setup = prepare(launch.workspace, launch.global_path, launch.store)

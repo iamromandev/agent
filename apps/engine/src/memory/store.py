@@ -17,10 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from sdk.text import escape, escape_display
+
 from src.commands.loader import front_matter
 from src.fileio import read_regular
 from src.permissions.setup import MAX_WARNINGS
-from src.text import escape, escape_display
 
 Scope = Literal["project", "global"]
 SCOPES: tuple[Scope, ...] = ("project", "global")

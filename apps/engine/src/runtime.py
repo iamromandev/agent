@@ -19,6 +19,10 @@ from typing import TYPE_CHECKING, Any, Literal
 from src.plugins import Plugins
 
 if TYPE_CHECKING:
+    from sdk.guardrails.setup import Guardrails
+    from sdk.models import ModelCatalog, ModelInfo
+    from sdk.provider import SwitchableProvider
+
     from src import Agent
     from src.agents.loader import Agents
     from src.approval import Approver
@@ -30,7 +34,6 @@ if TYPE_CHECKING:
     from src.configguard import ConfigGuard, HeldGlobal
     from src.configwatch import ConfigWatch
     from src.format.runner import FormatHub
-    from src.guardrails.setup import Guardrails
     from src.hooks.runner import ProcessRunner
     from src.hooks.setup import Hooks
     from src.image_pull import ImagePuller
@@ -41,8 +44,6 @@ if TYPE_CHECKING:
     from src.mcp.setup import McpSetup
     from src.memory.store import MemoryStore
     from src.permissions.setup import PermissionSetup
-    from src.provider.base import SwitchableProvider
-    from src.provider.models import ModelCatalog, ModelInfo
     from src.provider.vision import VisionCheck
     from src.session import Recorder, SessionStore
     from src.skills.loader import Skills
@@ -254,6 +255,12 @@ def build_runtime(
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
     (for tests), and so does `connector` for the MCP servers. `images=True` (the app) offers `generate_image` to the main agent when
     mflux is found. `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`."""
+    from sdk.guardrails.setup import Guardrails
+    from sdk.guardrails.setup import prepare as prepare_guardrails
+    from sdk.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
+    from sdk.plugins import PluginContext
+    from sdk.tools.base import ToolContext
+
     from src import Agent
     from src.agents.loader import load_agents
     from src.checkpoints.setup import prepare_checkpoints
@@ -268,8 +275,6 @@ def build_runtime(
     from src.configwatch import Cause, ConfigWatch, WatchedSet
     from src.format.config import read_format
     from src.format.runner import FormatHub
-    from src.guardrails.setup import Guardrails
-    from src.guardrails.setup import prepare as prepare_guardrails
     from src.hooks.runner import ProcessRunner
     from src.hooks.setup import prepare as prepare_hooks
     from src.image_pull import HF_COMMAND, ImagePuller
@@ -284,15 +289,13 @@ def build_runtime(
     from src.memory.store import MemoryStore
     from src.permissions import setup as permission_setup
     from src.permissions.config import global_settings_path, project_settings_path
-    from src.plugins import PluginContext, discover, load_plugins, read_switches
-    from src.provider.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
+    from src.plugins import discover, load_plugins, read_switches
     from src.provider.ollama import OllamaProvider
     from src.provider.vision import VisionCheck
     from src.session import FileRecorder, SessionStore, sessions_root, workspace_dir
     from src.skills.loader import builtin_skills_dir, load_skills
     from src.terminal.manager import TerminalManager
     from src.tools import default_tools, read_only_tools
-    from src.tools.base import ToolContext
     from src.workflows.loader import load_workflows
 
     root = workspace.resolve()

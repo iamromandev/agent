@@ -7,6 +7,8 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.tools.base import ToolContext
 from src.agents.loader import Agents
 from src.approval import Choice, Decision
 from src.configguard import ConfigGuard, GlobalMarker
@@ -17,11 +19,9 @@ from src.mcp.hub import McpHub
 from src.mcp.trust import TrustStore
 from src.permissions.config import project_settings_path
 from src.permissions.setup import Rules, prepare
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.terminal.manager import TerminalManager
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools, read_only_tools
-from src.tools.base import ToolContext
 
 Script = list[list[ProviderEvent | Gate]]
 WRITE = "echo '{\"permissions\": {\"allow\": [\"bash(curl *)\"]}}' > .agent/settings.json"

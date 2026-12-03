@@ -12,9 +12,9 @@ import json
 from dataclasses import dataclass
 from typing import Any, get_args
 
-from src.provider.base import Image, ImageFormat, Message, Role, ToolCall
-from src.provider.images import MAX_IMAGE_BYTES
-from src.text import escape_display
+from sdk.images import MAX_IMAGE_BYTES
+from sdk.provider import Image, ImageFormat, Message, Role, ToolCall
+from sdk.text import escape_display
 
 FORMAT_VERSION = 1
 TITLE_LIMIT = 50

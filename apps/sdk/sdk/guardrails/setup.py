@@ -8,16 +8,13 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from src.guardrails.config import GuardConfig, read_guardrails
-from src.guardrails.env import EnvFilter
-from src.guardrails.folders import agent_folders
-from src.guardrails.paths import ProtectedPaths, login_home
-from src.guardrails.redact import Redactor, drop_partial_tail
-
-if TYPE_CHECKING:
-    from src.tools.base import Preview, ToolContext, ToolResult
+from sdk.guardrails.config import GuardConfig, read_guardrails
+from sdk.guardrails.env import EnvFilter
+from sdk.guardrails.folders import agent_folders
+from sdk.guardrails.paths import ProtectedPaths, login_home
+from sdk.guardrails.redact import Redactor, drop_partial_tail
+from sdk.tools.base import Preview, ToolContext, ToolResult
 
 REDACTION_FAILED = "[redaction failed: output withheld]"
 PREVIEW_WINDOW = 100_000  # what redaction reads of a diff preview: the dialog cannot show more, and the cost is bounded
@@ -42,7 +39,6 @@ class Guardrails:
         output: a secret split by colour codes (`ghp_`, a reset, the rest) is in no piece of the copy that a pattern
         can match. Fails closed (NFR4): if redaction raises, the output is withheld and nothing of it is kept. The
         error text is not used: it could quote the text being redacted."""
-        from src.tools.base import ToolResult  # function level: the tools package imports this module
 
         try:
             output, count = self.redactor.redact(result.output)

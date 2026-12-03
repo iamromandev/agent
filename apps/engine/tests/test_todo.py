@@ -6,12 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.provider.base import Message, ToolCall
+from sdk.provider import Message, ToolCall
+from sdk.tools.base import ToolContext, ToolResult
 from src.todo import (
     TodoItem,
     current_todos,
 )
-from src.tools.base import ToolContext, ToolResult
 from src.tools.todo import TodoTool
 
 

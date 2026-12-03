@@ -7,8 +7,9 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from src.provider.base import Message, ToolSpec
-from src.provider.images import IMAGE_TOKENS
+from sdk.images import IMAGE_TOKENS
+from sdk.provider import Message, ToolSpec
+
 from src.session.records import ToolMeta
 
 STOP_NOTE_PREFIX = "[hook Stop] "  # starts the user message a `Stop` hook block records: it continues a turn, it is not one

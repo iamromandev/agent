@@ -6,6 +6,8 @@ from collections.abc import Callable
 from typing import Any, cast, get_args
 
 from pydantic import TypeAdapter, ValidationError
+from sdk.events import ToolProgress
+from sdk.tools.base import Preview, ToolResult
 
 from src import events as ev
 from src.approval import Choice
@@ -13,7 +15,6 @@ from src.host import events as hev
 from src.host.queue import Queued
 from src.mode import Mode
 from src.todo import TodoItem
-from src.tools.base import Preview, ToolResult
 from src.trust import TrustAsk
 from src.wire import models as wm
 
@@ -145,7 +146,7 @@ def _build(event: WireEvent, head: dict[str, Any], redact: Callable[[str], str])
         case ev.TaskProgress():
             inner = _build(event.event, head, redact)
             return wm.TaskProgress(**head, call_id=event.call_id, event=inner)  # ty: ignore[invalid-argument-type]
-        case ev.ToolProgress():
+        case ToolProgress():
             return wm.ToolProgress(**head, text=redact(event.text))
         case ev.Phase():
             return wm.Phase(
@@ -244,7 +245,7 @@ def _event(message: wm.Message) -> WireEvent:
             # a nested event is one of the engine's (the model's `WireEvent` has no host arms)
             return ev.TaskProgress(message.call_id, cast(ev.AgentEvent, _event(message.event)))
         case wm.ToolProgress():
-            return ev.ToolProgress(message.text)
+            return ToolProgress(message.text)
         case wm.Phase():
             return ev.Phase(message.kind, message.step, message.max_steps, message.detail)
     raise WireError(f"{message.type} is not an engine event")

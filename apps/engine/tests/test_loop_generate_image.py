@@ -7,20 +7,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
 from src.checkpoints.store import CheckpointStore
 from src.events import AgentEvent
-from src.guardrails.setup import Guardrails
 from src.imagegen import MfluxGenerator
 from src.loop import Agent
 from src.mcp.trust import TrustStore
 from src.mode import Mode
 from src.permissions.setup import Rules, prepare
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.testing.image_fakes import fake_mflux
 from src.tools import default_tools
-from src.tools.base import ToolContext
 
 ONCE = Decision(Choice.ONCE)
 CALL: dict[str, Any] = {"prompt": "a plane", "path": "icon.png", "width": 256, "height": 256, "seed": 1}

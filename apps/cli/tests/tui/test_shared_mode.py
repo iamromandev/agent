@@ -12,8 +12,8 @@ from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED, RemotePort
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.transcript import NoticeEntry
+from sdk.provider import Done, TextDelta
 from src.client.daemon import DaemonClient
-from src.provider.base import Done, TextDelta
 from src.testing.daemon import data_home, serve
 from src.testing.fakes import Gate
 

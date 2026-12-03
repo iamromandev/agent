@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from cli.tui.screens.approval import ApprovalScreen
-from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from textual.widgets import OptionList, Static
 
 from tests.tui.conftest import AppFactory, dialog, scripted, settled, type_and_send
@@ -97,7 +97,7 @@ def _rules(tmp_path: Path):
 async def test_a_protected_read_dialog_names_the_path_and_offers_only_allow_once_and_deny(
     make_app: AppFactory, tmp_path: Path
 ) -> None:
-    from src.guardrails.setup import prepare as prepare_guard
+    from sdk.guardrails.setup import prepare as prepare_guard
 
     home = tmp_path / "home"
     (home / ".ssh").mkdir(parents=True)

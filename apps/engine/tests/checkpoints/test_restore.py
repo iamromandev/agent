@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.guardrails.setup import Guardrails
 from src.checkpoints.restore import git_blob_sha, restore_checkpoint, restore_unsnapshotted
 from src.checkpoints.store import CheckpointStore, DiffEntry
-from src.guardrails.setup import Guardrails
 from src.undo import CHANGED, UndoLog, UndoResult, UndoTurn
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")

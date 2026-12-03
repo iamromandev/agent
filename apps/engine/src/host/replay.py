@@ -7,10 +7,11 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from src.provider.images import size_text
+from sdk.images import size_text
+from sdk.text import escape_display
+
 from src.session.records import RecordError, message_from_obj
 from src.session.store import TranscriptItem, transcript_item
-from src.text import escape_display
 
 
 def snapshot_items(records: Iterable[dict[str, Any]]) -> list[TranscriptItem]:

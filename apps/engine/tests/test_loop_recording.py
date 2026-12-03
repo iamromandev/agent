@@ -8,10 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.compaction import message_tokens
-from src.events import AgentEvent, Notice, UsageUpdate
-from src.loop import Agent
-from src.provider.base import (
+from sdk.provider import (
     Done,
     Message,
     ProviderEvent,
@@ -19,9 +16,12 @@ from src.provider.base import (
     ToolCall,
     ToolCallEvent,
 )
+from sdk.tools.base import Tool, ToolContext
+from src.compaction import message_tokens
+from src.events import AgentEvent, Notice, UsageUpdate
+from src.loop import Agent
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools
-from src.tools.base import Tool, ToolContext
 
 TODAY = date(2026, 11, 12)
 

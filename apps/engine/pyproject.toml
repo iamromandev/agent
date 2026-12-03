@@ -4,6 +4,7 @@ version = "0.0.1"
 description = "Agent engine: loop, tools, providers, sessions"
 requires-python = "==3.15.2"
 dependencies = [
+    "agent-sdk",
     "httpx==0.28.1",
     "pydantic-settings==2.12.0",
     "mcp==2.3.0",
@@ -24,6 +25,9 @@ image = [
 # The agent is Unix-only (ptys). Without this, uv's universal lock fails on the `image` extra: mflux's other-platform
 # dependencies (mlx[cuda13]==0.32.2) have no cp315 wheels, even though the extra is limited to Apple Silicon.
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
+
+[tool.uv.sources]
+agent-sdk = { path = "../sdk", editable = true }
 
 [dependency-groups]
 dev = [

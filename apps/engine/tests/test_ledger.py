@@ -8,8 +8,8 @@ import shutil
 from pathlib import Path
 
 import pytest
+from sdk.guardrails.setup import Guardrails
 from src.checkpoints.store import CheckpointStore
-from src.guardrails.setup import Guardrails
 from src.ledger import TurnLedger
 from src.undo import CHANGED_BY_OTHER, FileChange, UndoTurn
 

@@ -9,11 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from sdk.text import escape
+
 from src.events import Notice
 from src.hooks.config import TOOL_EVENTS, Event, HookEntry, read_hooks
 from src.hooks.runner import REASON_CHARS, HookRun, Runner
 from src.permissions.setup import PermissionSetup
-from src.text import escape
 
 Outcome = Literal["ok", "blocked", "context", "warning", "timeout"]
 

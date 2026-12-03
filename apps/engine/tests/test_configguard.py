@@ -10,6 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
+from sdk.testing.helpers import assert_all_gone
 from src.configguard import ConfigGuard, GlobalMarker
 from src.configwatch import Cause, ConfigWatch, WatchedSet
 from src.format.runner import FormatHub
@@ -18,7 +19,6 @@ from src.lsp.hub import LspHub
 from src.mcp.trust import TrustStore
 from src.permissions.config import project_settings_path
 from src.permissions.setup import Rules, prepare
-from src.testing.helpers import assert_all_gone
 from src.testing.lsp_fakes import fake_lsp
 
 

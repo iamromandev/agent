@@ -10,6 +10,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from sdk.text import escape
+
 from src.lsp.config import (
     Fingerprint,
     Source,
@@ -20,7 +22,6 @@ from src.lsp.config import (
     find_on_path,
     take_fingerprint,
 )
-from src.text import escape
 
 PLACEHOLDER = "{file}"
 

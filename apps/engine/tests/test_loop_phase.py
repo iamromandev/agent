@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from datetime import date
 
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.tools.base import ToolContext
 from src.approval import Decision
 from src.events import AgentEvent, Phase
 from src.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
 from src.hooks.setup import Hooks
 from src.loop import Agent
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools, read_only_tools
-from src.tools.base import ToolContext
 
 Script = list[list[ProviderEvent | Gate]]
 

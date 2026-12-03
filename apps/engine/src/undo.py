@@ -16,8 +16,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from sdk.text import escape
+
 from src.events import Notice
-from src.text import escape
 
 SNAPSHOT_FILE_LIMIT = 8 * 1024 * 1024
 SNAPSHOT_TOTAL_LIMIT = 64 * 1024 * 1024

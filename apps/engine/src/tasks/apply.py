@@ -17,11 +17,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from sdk.text import escape
+from sdk.tools.base import FileJournal
+
 from src.checkpoints.restore import LINK_MODE, current_matches, remove_empty_folders, restore_checkpoint
 from src.checkpoints.store import DiffEntry
 from src.tasks.worktree import Worktree, WorktreeError, WorktreeStore
-from src.text import escape
-from src.tools.base import FileJournal
 from src.undo import CHANGED
 
 AGENT_CONFIG = "agent config: copy by hand"

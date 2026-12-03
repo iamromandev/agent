@@ -8,7 +8,7 @@ import pytest
 from cli.tui.app import AgentApp
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.path_suggestions import PathSuggestions
-from src.provider.base import Done, TextDelta
+from sdk.provider import Done, TextDelta
 from textual.pilot import Pilot
 
 from tests.tui.conftest import AppFactory, scripted, settled, until

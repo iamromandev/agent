@@ -15,8 +15,8 @@ from cli.tui.screens.apply_tasks import ApplyTasksScreen
 from cli.tui.screens.discard_tasks import DiscardTasksScreen
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.transcript import NoticeEntry
+from sdk.guardrails.setup import Guardrails
 from src.checkpoints.git import find_git
-from src.guardrails.setup import Guardrails
 from src.tasks.worktree import Worktree, WorktreeStore
 from textual.widgets import Button, Static
 

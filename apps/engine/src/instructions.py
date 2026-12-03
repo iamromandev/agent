@@ -10,9 +10,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from sdk.guardrails.paths import ProtectedPaths
+from sdk.text import escape
+
 from src.compaction import CHARS_PER_TOKEN
-from src.guardrails.paths import ProtectedPaths
-from src.text import escape
 
 AGENTS_MD = "AGENTS.md"
 AGENTS_MD_LIMIT = 32 * 1024  # bytes read from one file at most

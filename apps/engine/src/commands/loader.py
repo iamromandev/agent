@@ -9,9 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from sdk.text import escape
+
 from src.fileio import read_regular
 from src.permissions.setup import MAX_WARNINGS
-from src.text import escape
 
 Source = Literal["global", "project"]
 NAME = re.compile(r"[A-Za-z0-9_-]+")

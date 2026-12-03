@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.provider.base import Message
+from sdk.provider import Message
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 8
 JPEG = b"\xff\xd8\xff\xe0" + b"\0" * 8

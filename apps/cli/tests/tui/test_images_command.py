@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry
-from src.guardrails.setup import Guardrails
+from sdk.guardrails.setup import Guardrails
 from src.image_pull import ImagePuller, Role
 from src.imagegen import EDIT_EXTRA, UPSCALE_EXTRA, MfluxGenerator
 from src.testing.image_fakes import fake_mflux

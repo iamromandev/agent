@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from rich.text import Text
-from src.text import escape
+from sdk.text import escape
 from textual.message import Message
 from textual.widgets import OptionList
 from textual.widgets.option_list import Option

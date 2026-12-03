@@ -13,8 +13,9 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+from sdk.guardrails.setup import Guardrails
+
 from src.checkpoints.git import find_git
-from src.guardrails.setup import Guardrails
 
 INDEX_LIMIT = 50_000
 GIT_TIMEOUT = 10.0

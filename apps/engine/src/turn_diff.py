@@ -26,9 +26,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal
 
+from sdk.text import escape_display
+
 from src.checkpoints.git import GitError
 from src.checkpoints.store import CheckpointStore, DiffEntry
-from src.text import escape_display
 from src.undo import SNAPSHOT_FILE_LIMIT, FileChange, UndoTurn, read_nofollow
 
 LINE_LIMIT = 5_000

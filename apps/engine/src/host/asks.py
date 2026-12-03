@@ -7,10 +7,11 @@ from collections import deque
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from sdk.tools.base import Preview
+
 from src.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Decision
 from src.host.bus import EventBus
 from src.session.ulid import new_ulid
-from src.tools.base import Preview
 from src.trust import TrustAsk
 from src.wire import models as wm
 from src.wire.codec import WireError, trust_from_wire, trust_to_wire, validate_answer

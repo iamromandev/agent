@@ -10,12 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sdk.models import CatalogError, ModelInfo
+from sdk.provider import Message, ProviderError, ProviderEvent, ToolSpec
+
 from src.approval import ApplyDecision, ApplyRequest, ApprovalRequest, Choice, Decision
 from src.hooks.runner import HookRun
 from src.mcp.config import ServerConfig
 from src.mcp.contract import CallResult, ToolInfo
-from src.provider.base import Message, ProviderError, ProviderEvent, ToolSpec
-from src.provider.models import CatalogError, ModelInfo
 from src.search_web import SearchHit
 from src.session import SessionWriteError, ToolMeta
 from src.usage import UsageRecord

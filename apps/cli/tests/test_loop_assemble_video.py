@@ -8,20 +8,26 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from media import tools as tools_media
-from media.testing import fake_ffmpeg, fake_media, wav_bytes
-from media.tools import AssembleVideoTool
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.testing.image_fakes import png
+from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
-from src.guardrails.setup import Guardrails
 from src.loop import Agent
 from src.mcp.trust import TrustStore
 from src.mode import Mode
 from src.permissions.setup import Rules, prepare
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.testing.image_fakes import png
 from src.tools import default_tools
-from src.tools.base import ToolContext
+
+# Imported through importorskip, not `from media ...`: the media extra exists only on Apple Silicon, so ty on
+# Linux CI could not resolve a static import (the test is skipped there anyway).
+tools_media = pytest.importorskip("media.tools")
+media_testing = pytest.importorskip("media.testing")
+fake_ffmpeg = media_testing.fake_ffmpeg
+fake_media = media_testing.fake_media
+wav_bytes = media_testing.wav_bytes
+AssembleVideoTool = tools_media.AssembleVideoTool
 
 ONCE = Decision(Choice.ONCE)
 CALL: dict[str, Any] = {

@@ -6,13 +6,13 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from sdk.provider import ToolCall
+from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
 from src.events import AgentEvent
 from src.loop import Agent, AgentBusy
-from src.provider.base import ToolCall
 from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools
-from src.tools.base import ToolContext
 
 DENY = Decision(Choice.DENY)
 

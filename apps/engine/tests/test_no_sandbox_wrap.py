@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.tools.base import Prepared, ToolContext, ToolResult
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 from src.tools.shell import BashTool
 
 

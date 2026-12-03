@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from sdk.text import escape_display
 from src.host.queue import Queued
-from src.text import escape_display
 
 SHOWN_LINES = 5
 SHOWN_CHARS = 80

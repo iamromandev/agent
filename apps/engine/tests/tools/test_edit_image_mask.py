@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.guardrails.setup import Guardrails
+from sdk.guardrails.setup import Guardrails
+from sdk.testing.image_fakes import png
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 from src.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
-from src.testing.image_fakes import fake_composite, fake_mflux, png
-from src.tools.base import Prepared, ToolContext, ToolResult
+from src.testing.image_fakes import fake_composite, fake_mflux
 from src.tools.image import EditImageTool
 
 REGION = [{"shape": "rect", "x": 0, "y": 0, "w": 32, "h": 48}]

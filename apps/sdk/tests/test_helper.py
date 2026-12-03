@@ -6,8 +6,8 @@ import os
 import sys
 from pathlib import Path
 
-from src.guardrails.setup import Guardrails
-from src.imagegen import run_helper
+from sdk.guardrails.setup import Guardrails
+from sdk.helper import run_helper
 
 
 def _gone(pid: int) -> bool:

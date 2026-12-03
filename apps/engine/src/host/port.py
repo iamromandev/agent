@@ -8,6 +8,10 @@ from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, Protocol
 
+from sdk.models import ModelInfo
+from sdk.provider import Image
+from sdk.text import one_line
+
 from src.approval import ApprovalRequest, Choice, Decision
 from src.events import Notice
 from src.host.asks import Answer, AnswerResult, AskEvent
@@ -25,10 +29,7 @@ from src.host.session import (
 )
 from src.mentions_index import FileIndex
 from src.mode import Mode
-from src.provider.base import Image
-from src.provider.models import ModelInfo
 from src.session import SessionInfo
-from src.text import one_line
 from src.todo import TodoItem
 from src.turn_diff import DiffItem, FileDiff, TurnDiff
 

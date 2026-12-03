@@ -5,8 +5,8 @@ from __future__ import annotations
 import struct
 
 import pytest
-from src.image_inputs import InputImage, jpeg_orientation, oriented_size
-from src.provider.base import ImageFormat
+from sdk.image_inputs import InputImage, jpeg_orientation, oriented_size
+from sdk.provider import ImageFormat
 
 from tests.test_image_inputs import jpeg
 
@@ -47,7 +47,7 @@ def _pillow_image(fmt: str, width: int, height: int, orientation: int) -> bytes:
 
 @pytest.mark.parametrize(("fmt", "name"), [("PNG", "png")])
 def test_oriented_size_reads_png_and_webp_exif_orientation(fmt: str, name: ImageFormat) -> None:
-    from src.image_inputs import image_dimensions
+    from sdk.image_inputs import image_dimensions
 
     data = _pillow_image(fmt, 30, 20, 6)
     assert image_dimensions(name, data) == (30, 20)

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
+
 from src.todo import STATUSES, parse_items, summary
-from src.tools.base import Prepared, Tool, ToolContext, ToolResult
 
 MANY_IN_PROGRESS = " Note: keep one item in_progress at a time."
 

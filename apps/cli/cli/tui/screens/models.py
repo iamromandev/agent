@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 from rich.text import Text
-from src.provider.models import NAME_SHOWN, ModelInfo
-from src.text import escape_display
+from sdk.models import NAME_SHOWN, ModelInfo
+from sdk.text import escape_display
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

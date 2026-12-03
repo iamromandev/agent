@@ -6,8 +6,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Literal
 
+from sdk.events import ToolProgress
+from sdk.tools.base import Preview, ToolResult
+
 from src.todo import TodoItem
-from src.tools.base import Preview, ToolResult
 
 
 @dataclass(frozen=True)
@@ -72,13 +74,6 @@ class TaskProgress:
 
     call_id: str  # the parent's task call
     event: AgentEvent  # ToolStarted, ToolFinished, Notice, UsageUpdate or Compacting of the child
-
-
-@dataclass(frozen=True)
-class ToolProgress:
-    """A display-only status line of a running tool call (inside `TaskProgress`); never recorded."""
-
-    text: str
 
 
 @dataclass(frozen=True)

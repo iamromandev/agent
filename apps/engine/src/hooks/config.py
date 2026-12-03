@@ -7,8 +7,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, get_args
 
+from sdk.text import escape
+
 from src.permissions.rules import RuleError, Source, name_matcher
-from src.text import escape
 
 Event = Literal["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SessionStart"]
 EVENTS: tuple[Event, ...] = get_args(Event)

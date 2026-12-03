@@ -2,31 +2,13 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import multiprocessing
-import os
-import time
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
-import pytest
-
-
-def gone(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    return False
-
-
-async def wait_until(predicate: Callable[[], bool], timeout: float = 5.0) -> None:
-    deadline = time.monotonic() + timeout
-    while not predicate():
-        assert time.monotonic() < deadline, "condition not reached in time"
-        await asyncio.sleep(0.02)
+from sdk.testing.helpers import wait_until
 
 
 async def wait_for_pids(*files: Path) -> list[int]:
@@ -56,11 +38,3 @@ def session_held_elsewhere(directory: Path, session_id: str) -> Generator[None]:
     finally:
         release.set()
         proc.join(10)
-
-
-async def assert_all_gone(*pids: int) -> None:
-    # A killed orphan stays a zombie until init reaps it, so allow a moment.
-    await wait_until(lambda: all(gone(p) for p in pids), timeout=3.0)
-    for pid in pids:
-        with pytest.raises(ProcessLookupError):
-            os.kill(pid, 0)

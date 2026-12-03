@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from src.provider.base import Done, TextDelta
+from sdk.provider import Done, TextDelta
+
 from src.workflows.loader import parse_workflow
 from src.workflows.model import Workflow
 

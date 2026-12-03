@@ -17,10 +17,13 @@ import textwrap
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from src.tools.base import ToolContext, ToolResult
+from sdk.guardrails.paths import fd_path
+from sdk.guardrails.setup import guard_of
+from sdk.text import escape_display
+from sdk.tools.base import ToolContext, ToolResult
+from sdk.tools.paths import InvalidPath, inside_workspace, invalid_path_result, refuse_outside, resolve_path
+from sdk.tools.protected import refuse_protected
 
 VOICES = ["af_alloy", "af_aoede", "af_bella", "af_heart", "af_jessica", "af_kore", "af_nicole", "af_nova", "af_river", "af_sarah", "af_sky", "am_adam", "am_echo", "am_eric", "am_fenrir", "am_liam", "am_michael", "am_onyx", "am_puck", "am_santa", "bf_alice", "bf_emma", "bf_isabella", "bf_lily", "bm_daniel", "bm_fable", "bm_george", "bm_lewis"]
 DEFAULT_VOICE = "af_heart"
@@ -120,13 +123,6 @@ def resolve_audio(ref: str, ctx: ToolContext, kinds: Sequence[str]) -> InputAudi
     opened file's real path, not protected (refused without a dialog: its bytes go to another process), opened with
     `O_NOFOLLOW`, a regular file, at most `MAX_AUDIO_BYTES`, and one of `kinds` by its first bytes (never its name).
     `clipboard:N` is not accepted. An error is a `ToolResult`."""
-    from src.guardrails.paths import fd_path  # not at module level: these import the tools package
-    from src.guardrails.setup import guard_of
-    from src.text import escape_display
-    from src.tools.base import ToolResult
-    from src.tools.fs import _refuse_outside
-    from src.tools.paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
-    from src.tools.protected import refuse_protected
 
     shown = escape_display(ref)
 
@@ -140,7 +136,7 @@ def resolve_audio(ref: str, ctx: ToolContext, kinds: Sequence[str]) -> InputAudi
     except InvalidPath as exc:
         return invalid_path_result(exc)
     if not inside_workspace(path, ctx):
-        return _refuse_outside()
+        return refuse_outside()
     guard = guard_of(ctx)
     if guard.paths.is_protected(path):
         return refuse_protected()
@@ -158,7 +154,7 @@ def resolve_audio(ref: str, ctx: ToolContext, kinds: Sequence[str]) -> InputAudi
             return error(f"{shown} is not a regular file", "not a regular file")
         where = fd_path(fd)  # what was opened, not what was checked: a folder above may have been swapped
         if where is None or not inside_workspace(Path(where), ctx):
-            return _refuse_outside()
+            return refuse_outside()
         if guard.paths.is_protected_fd(fd):
             return refuse_protected()
         kind = sniff_audio(os.pread(fd, 12, 0))

@@ -7,6 +7,8 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.tools.base import Tool, ToolContext
 from src.approval import Choice, Decision
 from src.events import AgentEvent
 from src.hooks.setup import Hooks
@@ -14,7 +16,6 @@ from src.loop import Agent
 from src.mcp.trust import TrustStore
 from src.mode import Mode
 from src.permissions.setup import Rules, prepare
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.terminal.manager import TerminalManager
 from src.testing.fakes import (
     FakeFetcher,
@@ -24,7 +25,6 @@ from src.testing.fakes import (
     ScriptedProvider,
 )
 from src.tools import default_tools
-from src.tools.base import Tool, ToolContext
 
 Script = list[list[ProviderEvent | Gate]]
 DENY = Decision(Choice.DENY)

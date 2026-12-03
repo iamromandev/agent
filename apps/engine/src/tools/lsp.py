@@ -6,14 +6,14 @@ import asyncio
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
-from src.guardrails.setup import guard_of
+from sdk.guardrails.setup import guard_of
+from sdk.text import escape_display
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
+from sdk.tools.paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
+from sdk.tools.protected import NotRegular, ProtectedFile, as_text, open_checked, refuse_protected
+
 from src.lsp.hub import LspHub
 from src.lsp.navigate import locate_symbol, parse_locations, parse_symbols, render
-from src.text import escape_display
-
-from .base import Prepared, Tool, ToolContext, ToolResult
-from .paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
-from .protected import NotRegular, ProtectedFile, as_text, open_checked, refuse_protected
 
 ACTIONS: dict[str, tuple[Literal["def", "refs", "symbols"], str]] = {
     "definition": ("def", "textDocument/definition"),

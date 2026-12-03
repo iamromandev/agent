@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TypeVar
 
-from src.process import kill_group
+from sdk.process import kill_group
 
 T = TypeVar("T")
 

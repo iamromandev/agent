@@ -9,6 +9,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
+from sdk.text import escape
+
 from src.configguard import MAX_SHOWN, NEXT_LAUNCH, HeldGlobal, MarkerInfo
 from src.configwatch import TrustRevoked
 from src.format.config import FormatterSpec
@@ -16,7 +18,6 @@ from src.hooks.config import HookEntry
 from src.lsp.config import ServerSpec
 from src.mcp.config import ServerConfig, header_note, shown_url
 from src.permissions.rules import Rule
-from src.text import escape
 
 TrustKind = Literal["global_trust", "mcp_trust", "permission_trust"]
 Level = Literal["info", "warn"]

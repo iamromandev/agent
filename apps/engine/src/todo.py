@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast, get_args
 
-from src.provider.base import Message
+from sdk.provider import Message
 
 Status = Literal["pending", "in_progress", "done"]
 STATUSES: tuple[str, ...] = get_args(Status)

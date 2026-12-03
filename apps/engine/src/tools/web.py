@@ -6,11 +6,12 @@ import asyncio
 from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from sdk.tools.text import TOOL_OUTPUT_LIMIT
+
 from src.web import Fetcher, FetchError, FetchResponse
 
-from .base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
 from .html_text import html_to_text, meta_charset
-from .text import TOOL_OUTPUT_LIMIT
 
 DEFAULT_CHARS = 20_000
 # The loop cuts every tool output at TOOL_OUTPUT_LIMIT, so the spec's 100k hard limit is lowered to fit

@@ -5,10 +5,10 @@ from __future__ import annotations
 import signal
 from typing import Any, ClassVar
 
-from src.terminal.manager import Status, TerminalError, TerminalManager
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult
+from sdk.tools.text import TOOL_OUTPUT_LIMIT
 
-from .base import Prepared, Preview, Tool, ToolContext, ToolResult
-from .text import TOOL_OUTPUT_LIMIT
+from src.terminal.manager import Status, TerminalError, TerminalManager
 
 DEFAULT_LINES = 100
 MAX_LINES = 5_000

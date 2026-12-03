@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
+from sdk.text import escape_display
+
 from src.session.records import RecordError
-from src.text import escape_display
 
 MODEL_LIMIT = 1_000
 UNKNOWN_COUNTS = "unknown (the model reports no counts)"

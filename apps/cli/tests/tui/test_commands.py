@@ -6,9 +6,9 @@ from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.queue_panel import QueuePanel
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from src.commands.loader import Command, Commands
 from src.mode import Mode
-from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate
 
 from tests.tui.conftest import AppFactory, reached, scripted, settled, type_and_send, until

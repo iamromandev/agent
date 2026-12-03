@@ -9,19 +9,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Done, Image, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.testing.image_fakes import png
+from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
 from src.checkpoints.store import CheckpointStore
-from src.guardrails.setup import Guardrails
 from src.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
 from src.loop import Agent
 from src.mcp.trust import TrustStore
 from src.mode import Mode
 from src.permissions.setup import Rules, prepare
-from src.provider.base import Done, Image, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.testing.image_fakes import fake_mflux, png
+from src.testing.image_fakes import fake_mflux
 from src.tools import default_tools
-from src.tools.base import ToolContext
 from src.tools.image import EditImageTool
 
 ONCE = Decision(Choice.ONCE)

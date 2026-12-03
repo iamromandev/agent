@@ -7,13 +7,15 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.testing.helpers import wait_until
+from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
 from src.events import AgentEvent, TurnEnded
 from src.loop import Agent
 from src.mcp.config import ServerConfig
 from src.mcp.contract import CallResult, ToolInfo
 from src.mcp.hub import McpHub
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import (
     FakeConnection,
     FakeConnector,
@@ -22,9 +24,7 @@ from src.testing.fakes import (
     RecordingApprover,
     ScriptedProvider,
 )
-from src.testing.helpers import wait_until
 from src.tools import default_tools
-from src.tools.base import ToolContext
 
 ECHO = ToolInfo("echo", "Echo it", {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]})
 OTHER = ToolInfo("other", "Another", {"type": "object", "properties": {}})

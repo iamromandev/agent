@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.tools.base import Prepared, Tool, ToolContext, ToolResult
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
 from src.tools.fs import EditTool, WriteTool
 
 

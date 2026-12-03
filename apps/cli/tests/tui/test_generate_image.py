@@ -8,10 +8,11 @@ from pathlib import Path
 import pytest
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import Transcript
-from src.events import TaskProgress, ToolProgress
-from src.guardrails.setup import Guardrails
+from sdk.events import ToolProgress
+from sdk.guardrails.setup import Guardrails
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
+from src.events import TaskProgress
 from src.imagegen import MfluxGenerator
-from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.testing.image_fakes import fake_mflux
 
 from tests.tui.conftest import AppFactory, choose, dialog, type_and_send, until

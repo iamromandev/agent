@@ -5,14 +5,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.tools.base import Tool, ToolContext
 from src.events import (
     AgentEvent,
 )
 from src.loop import Agent
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate, RecordingApprover, ScriptedProvider
 from src.tools import default_tools
-from src.tools.base import Tool, ToolContext
 
 TODAY = date(2026, 11, 12)
 

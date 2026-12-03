@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.tools.base import ToolContext
 from src.approval import Decision
 from src.loop import Agent
 from src.memory.store import MemoryStore
@@ -13,9 +15,7 @@ from src.mode import Mode
 from src.permissions.config import RuleFile
 from src.permissions.rules import parse_rule
 from src.permissions.setup import Rules
-from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools.base import ToolContext
 
 
 @pytest.fixture

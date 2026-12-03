@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.provider.base import Message
+from sdk.provider import Message
 from src.session.paths import workspace_dir
 from src.session.recorder import FileRecorder, SessionWriteError
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 from src.skills.loader import Skill, Skills
-from src.tools.base import Prepared, ToolContext, ToolResult
 from src.tools.skill import SkillTool
 
 

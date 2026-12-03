@@ -4,8 +4,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.tools.base import Prepared, ToolContext, ToolResult
 from src.testing.fakes import FakeFetcher
-from src.tools.base import Prepared, ToolContext, ToolResult
 from src.tools.web import WebFetch
 from src.web import FetchResponse
 
