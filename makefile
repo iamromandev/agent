@@ -1,7 +1,7 @@
 ## core
 # variables
 # This is the only makefile and it owns no logic. Each target hands off to moon, which runs the project tasks defined
-# in apps/*/moon.yml.
+# in apps/*/moon.yml and plugins/*/moon.yml.
 # Variables given on the command line (TAG=..., ENV=..., ARGS=...) reach the tasks through the environment.
 # Tool versions (moon, uv) are in .prototools: run `proto install` once.
 MOON := moon
@@ -11,14 +11,15 @@ MOON := moon
 	api-check api-check-ci api-test api-run api-up api-down api-build api-build-prod api-restart api-ps api-logs \
 	api-migrate api-install api-install-dev api-export api-clean-all api-clean-volumes api-clean-host \
 	engine-sync engine-check engine-check-ci engine-test \
+	media-sync media-check media-check-ci media-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check engine:check cli:check
+	$(MOON) run api:check engine:check media:check cli:check
 
-test: # Run the API, engine and CLI test suites
-	$(MOON) run api:test engine:test cli:test
+test: # Run the API, engine, media plugin and CLI test suites
+	$(MOON) run api:test engine:test media:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -98,6 +99,19 @@ engine-check-ci: # Lint + typecheck engine without fixing anything (what CI runs
 
 engine-test: # Run the engine test suite
 	$(MOON) run engine:test
+
+## media plugin — delegates to plugins/media/moon.yml
+media-sync: # Install the media plugin dependencies into plugins/media/.venv
+	$(MOON) run media:sync
+
+media-check: # Lint + typecheck the media plugin
+	$(MOON) run media:check
+
+media-check-ci: # Lint + typecheck the media plugin without fixing anything (what CI runs)
+	$(MOON) run media:check-ci
+
+media-test: # Run the media plugin test suite
+	$(MOON) run media:test
 
 ## cli — delegates to apps/cli/moon.yml
 cli-sync: # Install the CLI dependencies into apps/cli/.venv

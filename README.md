@@ -44,6 +44,11 @@ agent/
 │       ├── src/
 │       ├── tests/
 │       └── pyproject.toml
+├── plugins/
+│   └── media/              # `media` plugin (speak, assemble_video; package `media`), optional `--extra media`
+│       ├── media/
+│       ├── tests/
+│       └── pyproject.toml
 ├── docs/                   # Design documents
 └── makefile                # the only makefile; delegates to moon
 ```
