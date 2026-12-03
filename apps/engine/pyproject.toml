@@ -2,7 +2,7 @@
 name = "agent-engine"
 version = "0.0.1"
 description = "Agent engine: loop, tools, providers, sessions"
-requires-python = "==3.15.0"
+requires-python = "==3.15.2"
 dependencies = [
     "httpx==0.28.1",
     "pydantic-settings==2.12.0",

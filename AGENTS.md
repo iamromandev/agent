@@ -30,7 +30,7 @@ Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer C
 
 ## Setup / test prerequisites
 
-- Python is pinned to exactly `3.15.0`; use `uv` for all Python tooling.
+- Python is pinned to exactly `3.15.2`; use `uv` for all Python tooling.
 - Copy `apps/api/.env.example` to `apps/api/.env` before tests or dev: `Settings` is instantiated at import, so even hermetic tests fail without it.
 - Compose publishes Postgres on **5410** and the API on **8000**.
 - `.env` and `uv.lock` are gitignored, so CI resolves fresh dependencies; direct deps are pinned in `pyproject.toml`.
