@@ -1,19 +1,17 @@
 # AGENTS.md
 
-Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer CLI + React SPA. Same architecture as `exateks/auth`. `apps/api/`, `apps/engine/`, `apps/cli/` and `apps/ui/` are self-contained; the root `makefile` only delegates. `apps/engine/` (package `src`, distribution `agent-engine`, moon project `engine`; after a package rename re-run `make cli-install` so the installed `agent` tool picks up the new package) holds the UI-free coding-agent engine, runtime, settings and the Ollama/web/SearXNG/MCP/clipboard clients; `apps/cli/` (package `cli`) depends on it by path and must never be imported by it (`apps/engine/tests/test_boundary.py`). Shared test helpers live in `src.testing` (`apps/engine/src/testing/`: autouse fixtures plugin, fakes).
+Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer CLI + agent engine. Same architecture as `exateks/auth`. `apps/api/`, `apps/engine/` and `apps/cli/` are self-contained; the root `makefile` only delegates. `apps/engine/` (package `src`, distribution `agent-engine`, moon project `engine`; after a package rename re-run `make cli-install` so the installed `agent` tool picks up the new package) holds the UI-free coding-agent engine, runtime, settings and the Ollama/web/SearXNG/MCP/clipboard clients; `apps/cli/` (package `cli`) depends on it by path and must never be imported by it (`apps/engine/tests/test_boundary.py`). Shared test helpers live in `src.testing` (`apps/engine/src/testing/`: autouse fixtures plugin, fakes).
 
 ## Commands (run from the repo root)
 
 | Command | What it does |
 | --- | --- |
-| `make check` | API, engine and CLI `ruff check --fix` + `ty check`, then UI `tsc`. **Fixes Python files**; does not check UI formatting. |
-| `proto install` | Once per clone: installs moon and uv at the versions in `.prototools`. The root `makefile` owns no logic: every target runs `moon run <id>:<task>` (projects `api`, `engine`, `cli`, `ui` in `apps/*/moon.yml`; the tasks run the commands themselves, or bun for the UI). It is the only makefile.. |
+| `make check` | API, engine and CLI `ruff check --fix` + `ty check`. **Fixes Python files**. |
+| `proto install` | Once per clone: installs moon and uv at the versions in `.prototools`. The root `makefile` owns no logic: every target runs `moon run <id>:<task>` (projects `api`, `engine`, `cli` in `apps/*/moon.yml`; the tasks run the commands themselves). It is the only makefile.. |
 | `moon run <id>:<task>` | Run a project task directly, e.g. `moon run api:test`, `moon run cli:run -- health check` (arguments after `--` go to `uv run agent`). |
 | `moon run api:check-ci engine:check-ci cli:check-ci` (or `make api-check-ci` / `make engine-check-ci` / `make cli-check-ci`) | Lint + types without fixes — what CI runs. Use this before committing. |
-| `make test` | API, engine and CLI pytest suites (engine and CLI are kept at about 200 tests each, so a full run is quick). Not run in CI (CI only lints, type-checks and checks formatting): run it, and `bun run --cwd apps/ui web:test`, before committing. |
+| `make test` | API, engine and CLI pytest suites (engine and CLI are kept at about 200 tests each, so a full run is quick). Not run in CI (CI only lints and type-checks): run it before committing. |
 | `uv run --directory apps/api pytest tests/path/test_file.py::test_name -q` | One API test. |
-| `bun run --cwd apps/ui web:test` | UI tests (`bun test test/`). |
-| `bun run --cwd apps/ui web:format` / `web:format.check` | Prettier write / check. |
 | `make api-up` / `make api-migrate` | Start Postgres + API containers / run migrations in the container. |
 | `make cli-run ARGS="health check"` | Run the CLI. |
 | `make cli-run` (bare `agent`) | Open the terminal coding agent (Textual TUI); needs Ollama at `AGENT_OLLAMA_URL`. Its workspace is the directory it runs in: `apps/cli/` for `make cli-run` and `cd apps/cli && uv run agent`. For another folder run `uv run --project <repo>/apps/cli agent` from it (`--project` keeps the cwd; `--directory` changes it). |
@@ -24,21 +22,21 @@ Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer C
 | `agent --shared [--continue \| --resume [id]] [--model m]` | Open the app on this folder's daemon (started in the background when none runs, logging to `<run>/<h>.log`), so two or more `--shared` clients share one live session. Plain `agent` never touches the daemon. See the "Shared sessions" bullet. |
 | `agent serve [--workspace DIR]` / `agent stop` | Run the folder's daemon in the foreground (logs to stderr; a second one exits 1 naming the pid) / stop it (`no agent daemon for this folder`, exit 0, when none runs; it never makes the run folder; an unusable run folder is one `agent stop: <reason>` line, exit 1). |
 | `make cli-install` / `make cli-uninstall` | Install `agent` on the PATH as an editable uv tool (`agent-cli`; `'.[image,media]'` on Apple Silicon) / remove it. Rerun the install after dependency changes or moving the checkout. |
-| `uv run --directory apps/api pre-commit install` | Install hooks once; mirrors CI (`ruff check`, `ty`, `prettier --check`). |
+| `uv run --directory apps/api pre-commit install` | Install hooks once; mirrors CI (`ruff check`, `ty`). |
 
 - Prefer `make api-up` over raw `docker compose up`: the compose project name is pinned to `agent`.
 - Do not run `ruff format`: the formatter rewrites valid `except (A, B)` into invalid Python. `make`/CI/pre-commit use `ruff check` only.
 
 ## Setup / test prerequisites
 
-- Python is pinned to exactly `3.15.0`; use `uv` for all Python tooling. Bun handles `apps/ui/`.
+- Python is pinned to exactly `3.15.0`; use `uv` for all Python tooling.
 - Copy `apps/api/.env.example` to `apps/api/.env` before tests or dev: `Settings` is instantiated at import, so even hermetic tests fail without it.
 - Compose publishes Postgres on **5410** and the API on **8000**.
-- `.env`, `uv.lock` and `bun.lock` are gitignored, so CI resolves fresh dependencies; direct deps are pinned in `pyproject.toml` / `package.json`.
+- `.env` and `uv.lock` are gitignored, so CI resolves fresh dependencies; direct deps are pinned in `pyproject.toml`.
 
 ## Architecture that is not obvious from filenames
 
-- API entrypoint is `cli.main:app`. Routers mount at the root (`/health/check`); there is no `/api` prefix. The Vite dev proxy owns `/api/*` and strips `/api` on the way out.
+- API entrypoint is `src.main:app`. Routers mount at the root (`/health/check`); there is no `/api` prefix.
 - Layering is `route/` → `service/` → `data/repo/`; Pydantic schemas live in `data/schema/`, enums in `data/type/`, domain logic in `lib/`, FastAPI dependencies in `deps/`. API tests mirror `src/`.
 - Services are provided by `get_<name>_service` factories in `src/service/__init__.py`; repos by `get_<name>_database_repo` in `src/data/repo/__init__.py`, with interfaces in `<domain>/interface/` and implementations in `<domain>/<name>_db.py`.
 - Every response is an envelope: `Success.ok(data=...).to_resp()` (`src/core/success.py`) or a raised `Error` (`src/core/error.py`), rendered by `init_global_errors`.
@@ -81,8 +79,3 @@ Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer C
 
 - Tortoise ORM + asyncpg on PostgreSQL. Migrations live in `apps/api/src/data/db/migration/` (`0001_initial.py` is empty); `generate_schemas` is off, and `make api-migrate` runs `python -m scripts.migrate` in the container.
 - Register every model in `apps/api/src/data/db/model/__init__.py` and document it in `apps/api/docs/model.md`.
-
-## UI conventions
-
-- Only `src/lib/api/*` calls `fetch`.
-- No ESLint: formatting is Prettier (`.prettierrc.json`, with the Tailwind plugin) and typing is `tsc --noEmit`. Use the `@/*` aliases, not relative paths across directories.

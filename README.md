@@ -1,7 +1,7 @@
 # Agent
 
 Placeholder project: purpose to be defined. The skeleton follows the same architecture as `exateks/auth`:
-a FastAPI API, a Python CLI, and a React SPA, each self-contained, with a root `makefile`
+a FastAPI API, a Python CLI and its agent engine, each self-contained, with a root `makefile`
 that only delegates.
 
 ## Prerequisites
@@ -13,7 +13,6 @@ that only delegates.
 | moon | 2.6.6 | Task runner; the root `makefile` delegates to it |
 | uv | 0.13.10 | Python package manager |
 | Docker | latest | PostgreSQL database, API container |
-| Bun | latest | UI package manager & runtime |
 
 ## Repository structure
 
@@ -41,12 +40,10 @@ agent/
 │   │   ├── cli/            # main.py, command/, client/, config/, tui/
 │   │   ├── tests/
 │   │   └── pyproject.toml
-│   ├── engine/             # Python agent engine (package `src`), used by the CLI
-│   │   ├── src/
-│   │   ├── tests/
-│   │   └── pyproject.toml
-│   └── ui/                 # TypeScript React frontend (Bun workspace)
-│       └── apps/web/       # Vite + React Router SPA
+│   └── engine/             # Python agent engine (package `src`), used by the CLI
+│       ├── src/
+│       ├── tests/
+│       └── pyproject.toml
 ├── docs/                   # Design documents
 └── makefile                # the only makefile; delegates to moon
 ```
@@ -279,11 +276,4 @@ Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]
 | `make cli-eval` | Real-model smoke test (needs Ollama) |
 
 `make cli-eval` runs four fixed tasks (`find`, `rename`, `rules`, `command`) without the UI, each in a throwaway copy of `apps/cli/evals/fixtures/sample`. It prints pass counts and median steps, tokens and time, and writes `apps/cli/.eval/<UTC timestamp>.json`. Settings: `EVAL_RUNS` (default 3), `EVAL_TASKS=find,rename`, `EVAL_TIMEOUT` (seconds, default 300), `EVAL_KEEP=1` (keep the temp folders). Without Ollama it prints a skip line and exits 0. `bash` runs with your real environment, so the tasks allow only fixed commands. It is not part of `make test` or CI.
-
-## UI
-
-```bash
-bun install --cwd apps/ui
-bun run --cwd apps/ui web:dev   # http://localhost:3000, proxies /api/* to the API
-```
 
