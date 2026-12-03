@@ -8,7 +8,7 @@ that only delegates.
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| Python | 3.15.0 | API and CLI runtime |
+| Python | 3.15.2 | API and CLI runtime |
 | proto | latest | Installs moon and uv at the versions in `.prototools` (`proto install`) |
 | moon | 2.6.6 | Task runner; the root `makefile` delegates to it |
 | uv | 0.13.10 | Python package manager |
@@ -44,6 +44,11 @@ agent/
 │       ├── src/
 │       ├── tests/
 │       └── pyproject.toml
+├── plugins/
+│   └── media/              # `media` plugin (speak, assemble_video; package `media`), optional `--extra media`
+│       ├── media/
+│       ├── tests/
+│       └── pyproject.toml
 ├── docs/                   # Design documents
 └── makefile                # the only makefile; delegates to moon
 ```
@@ -73,7 +78,7 @@ curl http://localhost:8000/health/check
 
 | Tool | Why | Install (macOS) |
 | --- | --- | --- |
-| [uv](https://docs.astral.sh/uv/) | Python tooling; fetches Python 3.15.0 if missing | `brew install uv` |
+| [uv](https://docs.astral.sh/uv/) | Python tooling; fetches Python 3.15.2 if missing | `brew install uv` |
 | [Ollama](https://ollama.com) | Runs the model | `brew install ollama` |
 | git 2.20+ | `/undo` and `/diff` checkpoints (without it, `/undo` only restores `write`/`edit` changes) | `xcode-select --install` or `brew install git` |
 | Docker | Only for `agent health check` (it needs the API) | Docker Desktop |

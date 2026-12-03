@@ -4,7 +4,7 @@ enum and fixed names."""
 from __future__ import annotations
 
 import pytest
-from src.media import scene_argv
+from media.core import scene_argv
 
 FF = "/x/ffmpeg"
 TAIL = "d=1:s=1080x1920:fps=30,format=yuv420p"

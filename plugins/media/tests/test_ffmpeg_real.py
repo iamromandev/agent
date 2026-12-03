@@ -10,7 +10,7 @@ import wave
 from pathlib import Path
 
 import pytest
-from src.media import FPS, FRAME, final_argv, find_ffmpeg, mp4_info, plan_timeline, scene_argv
+from media.core import FPS, FRAME, final_argv, find_ffmpeg, mp4_info, plan_timeline, scene_argv
 from src.testing.image_fakes import png
 
 # Loaded through importorskip, not `import`: CI has no media extra, and ty must not need Pillow to check this file.
@@ -18,7 +18,7 @@ pytest.importorskip("PIL.Image")
 FFMPEG = find_ffmpeg()
 pytestmark = pytest.mark.skipif(FFMPEG is None, reason="no ffmpeg (media extra on Apple Silicon)")
 
-HELPER = Path(__file__).resolve().parents[1] / "src" / "media_helper.py"
+HELPER = Path(__file__).resolve().parents[1] / "media" / "media_helper.py"
 ONE_FRAME = 1 / FPS + 1e-3
 
 

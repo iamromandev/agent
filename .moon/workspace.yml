@@ -2,6 +2,7 @@
 projects:
   globs:
     - "apps/*"
+    - "plugins/*"
 
 # Configures the version control system (VCS).
 vcs:

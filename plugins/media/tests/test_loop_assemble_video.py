@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from media import tools as tools_media
+from media.testing import fake_ffmpeg, fake_media, wav_bytes
+from media.tools import AssembleVideoTool
 from src.approval import Choice, Decision
 from src.guardrails.setup import Guardrails
 from src.loop import Agent
@@ -17,11 +20,8 @@ from src.permissions.setup import Rules, prepare
 from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.testing.image_fakes import png
-from src.testing.media_fakes import fake_ffmpeg, fake_media, wav_bytes
 from src.tools import default_tools
-from src.tools import media as tools_media
 from src.tools.base import ToolContext
-from src.tools.media import AssembleVideoTool
 
 ONCE = Decision(Choice.ONCE)
 CALL: dict[str, Any] = {

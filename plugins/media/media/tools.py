@@ -19,7 +19,12 @@ from typing import Any, ClassVar
 
 from src.image_inputs import InputImage, resolve_input, stage_one
 from src.imagegen import PROGRESS_TICK, ImageGenError, _tail, model_cached, run_helper
-from src.media import (
+from src.provider.images import size_text
+from src.text import escape_display
+from src.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from src.tools.outputs import TooBig, check_output_path, finish_placement, place_bytes, place_file, read_nofollow
+
+from media.core import (
     DEFAULT_CROSSFADE,
     DEFAULT_MOTION,
     DEFAULT_SPEED,
@@ -54,17 +59,12 @@ from src.media import (
     scene_argv,
     wav_info,
 )
-from src.media import (
+from media.core import (
     MEDIA_HELPER as _FOUND_MEDIA_HELPER,
 )
-from src.media import (
+from media.core import (
     SPEECH_HELPER as _FOUND_HELPER,
 )
-from src.provider.images import size_text
-from src.text import escape_display
-
-from .base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
-from .outputs import TooBig, check_output_path, finish_placement, place_bytes, place_file, read_nofollow
 
 SPEECH_HELPER: Path | None = _FOUND_HELPER  # a module constant so tests can swap in a fake helper
 MEDIA_HELPER: Path | None = _FOUND_MEDIA_HELPER  # the same for assemble_video's frame and caption helper

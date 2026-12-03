@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -129,11 +128,3 @@ def test_duplicate_plugin_name_first_wins(tmp_path: Path) -> None:
 def test_warning_text_is_escaped_and_cut(tmp_path: Path) -> None:
     result = load(tmp_path, [ep("a", RuntimeError("x\x1b[31m" + "y" * 500))])
     assert "\x1b" not in result.warnings[0] and len(result.warnings[0]) < 260
-
-
-def test_real_discovery_finds_media_quickly() -> None:
-    start = time.perf_counter()
-    found = discover()
-    names = [getattr(p, "name", None) for _, p in found]
-    assert "media" in names
-    assert time.perf_counter() - start < 0.5

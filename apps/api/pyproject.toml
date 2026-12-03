@@ -2,7 +2,7 @@
 name = "agent-api"
 version = "0.0.1"
 description = "Agent API"
-requires-python = "==3.15.0"
+requires-python = "==3.15.2"
 dependencies = [
     ### core ###
     "toml==0.10.2",
