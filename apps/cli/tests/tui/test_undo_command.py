@@ -6,11 +6,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from src.tui.app import HELP
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.status import StatusBar
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.app import HELP
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry
+from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 
 from tests.tui.conftest import AppFactory, settled, type_and_send
 

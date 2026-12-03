@@ -9,15 +9,15 @@ import time
 from pathlib import Path
 
 import pytest
-from core.engine.configguard import GlobalMarker, marker_path
-from core.engine.configwatch import Cause
-from core.engine.provider.base import Done, ProviderEvent, TextDelta
-from core.runtime import Runtime, build_runtime
-from core.testing.fakes import FakeCatalog, FakeConnection, FakeConnector, Gate, ScriptedProvider
-from src.tui.app import AgentApp
-from src.tui.screens.global_trust import GlobalTrustScreen
-from src.tui.screens.mcp_trust import McpTrustScreen
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.app import AgentApp
+from cli.tui.screens.global_trust import GlobalTrustScreen
+from cli.tui.screens.mcp_trust import McpTrustScreen
+from cli.tui.widgets.transcript import NoticeEntry
+from src.configguard import GlobalMarker, marker_path
+from src.configwatch import Cause
+from src.provider.base import Done, ProviderEvent, TextDelta
+from src.runtime import Runtime, build_runtime
+from src.testing.fakes import FakeCatalog, FakeConnection, FakeConnector, Gate, ScriptedProvider
 from textual.widgets import OptionList
 
 from tests.tui.conftest import AppFactory, type_and_send, until
@@ -147,7 +147,7 @@ def _held_world() -> None:
 
 def _held_extras() -> None:
     """A deny rule, a keepEnv name and one global command, skill, agent and workflow (hostile names escaped)."""
-    from core.engine.workflows.loader import builtin_dir
+    from src.workflows.loader import builtin_dir
 
     config = _config()
     body = json.loads((config / "settings.json").read_text())

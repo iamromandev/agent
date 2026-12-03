@@ -1,3 +1,3 @@
 from __future__ import annotations
 
-pytest_plugins = ["core.testing.plugin"]
+pytest_plugins = ["src.testing.plugin"]

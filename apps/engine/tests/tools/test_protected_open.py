@@ -1,0 +1,96 @@
+"""A symlink changed between the path check and the open must not get a protected file past the read tools."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from src.guardrails.setup import prepare
+from src.tools import fs
+from src.tools.base import Prepared, ToolContext, ToolResult
+from src.tools.fs import ReadTool
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    folder = tmp_path / "home"
+    (folder / ".aws").mkdir(parents=True)
+    (folder / ".aws" / "credentials").write_text("aws_secret=hunter2\n")
+    return folder.resolve()
+
+
+@pytest.fixture
+def gctx(workspace: Path, home: Path) -> ToolContext:
+    return ToolContext(workspace, 5.0, guard=prepare(workspace, None, None, {}, home=home))
+
+
+@pytest.fixture
+def link(workspace: Path) -> Path:
+    """`link.txt` points at a harmless file now; the tests move it to a secret just before the file is opened."""
+    (workspace / "harmless.txt").write_text("aws_secret=nothing\n")
+    link = workspace / "link.txt"
+    link.symlink_to(workspace / "harmless.txt")
+    return link
+
+
+@pytest.fixture
+def swap_on_open(monkeypatch: pytest.MonkeyPatch, link: Path) -> Callable[[Path], None]:
+    """`swap_on_open(secret)`: the first `os.open` of the link finds it pointing at `secret`."""
+
+    def arm(secret: Path) -> None:
+        real_open = os.open
+        done = []
+
+        def hooked(path: str | os.PathLike[str], *args: int, **kwargs: int) -> int:
+            if not done and Path(path) == link:
+                done.append(True)
+                link.unlink()
+                link.symlink_to(secret)
+            return real_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(os, "open", hooked)
+        # `resolve_path` would resolve the link to the harmless file at check time and the open would never see it
+        monkeypatch.setattr(fs, "resolve_path", lambda ctx, raw: link)
+        monkeypatch.setattr("src.tools.search.resolve_path", lambda ctx, raw: link)
+
+    return arm
+
+
+@pytest.fixture(params=["named", "in_folder"])
+def secret(request: pytest.FixtureRequest, workspace: Path, home: Path) -> Path:
+    if request.param == "named":
+        target = workspace.parent / "outside" / "prod.pem"  # outside, so the folder listing does not skip it itself
+        target.parent.mkdir()
+        target.write_text("aws_secret=hunter2\n")
+        return target
+    return home / ".aws" / "credentials"
+
+
+async def _read(ctx: ToolContext) -> ToolResult:
+    result = await ReadTool().prepare({"path": "link.txt"}, ctx)
+    assert not isinstance(result, Prepared)
+    return result
+
+
+async def test_a_fifo_swapped_in_after_the_check_is_not_opened_blocking(
+    gctx: ToolContext, workspace: Path, link: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fifo = workspace / "pipe"
+    os.mkfifo(fifo)
+    real_open = os.open
+
+    def hooked(path: str | os.PathLike[str], *args: int, **kwargs: int) -> int:
+        if Path(path) == link:
+            link.unlink()
+            link.symlink_to(fifo)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", hooked)
+    monkeypatch.setattr(fs, "resolve_path", lambda ctx, raw: link)
+
+    result = await _read(gctx)
+
+    assert result.is_error
+    assert "not a regular file" in result.output

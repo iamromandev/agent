@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from core.config.settings import Settings
 from evals.runner import Options, run_all
+from src.config.settings import Settings
 
 
 def _settings() -> Settings:

@@ -6,11 +6,11 @@ import asyncio
 import base64
 from pathlib import Path
 
-from core.engine.provider.base import Done, TextDelta
-from core.engine.session import FileRecorder
-from core.testing.fakes import FakeCatalog
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.transcript import NoticeEntry
+from src.provider.base import Done, TextDelta
+from src.session import FileRecorder
+from src.testing.fakes import FakeCatalog
 
 from tests.tui.conftest import AppFactory, scripted, settled, type_and_send, until
 
@@ -64,8 +64,8 @@ async def test_the_session_file_holds_the_image_and_undo_puts_back_the_typed_tex
 
 
 import pytest  # noqa: E402
-from core.client import clipboard  # noqa: E402
-from src.tui.widgets.attachment_panel import AttachmentPanel  # noqa: E402
+from cli.tui.widgets.attachment_panel import AttachmentPanel  # noqa: E402
+from src.client import clipboard  # noqa: E402
 
 VISION_CAT = FakeCatalog(["fake"], capabilities={"fake": ("vision",)})
 
@@ -140,7 +140,7 @@ async def test_a_message_that_never_sends_keeps_the_chips(
 
 
 async def _block(text, emit):
-    from core.engine.hooks.setup import HookDecision
+    from src.hooks.setup import HookDecision
 
     return HookDecision(True, "no", [], [])
 
@@ -148,7 +148,7 @@ async def _block(text, emit):
 async def test_images_come_back_when_the_turn_is_cancelled_before_the_agent_started(
     make_app: AppFactory, clip, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.tui.widgets.transcript import Transcript
+    from cli.tui.widgets.transcript import Transcript
 
     app = make_app([REPLY], context_window=20_000, catalog=VISION_CAT)
     async with app.run_test() as pilot:

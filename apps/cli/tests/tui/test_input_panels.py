@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import pytest
-from core.engine.todo import TodoItem
-from core.host.queue import Queued
-from src.tui.widgets.attachment_panel import AttachmentPanel
-from src.tui.widgets.queue_panel import QueuePanel
-from src.tui.widgets.todo_panel import TodoPanel
+from cli.tui.widgets.attachment_panel import AttachmentPanel
+from cli.tui.widgets.queue_panel import QueuePanel
+from cli.tui.widgets.todo_panel import TodoPanel
+from src.host.queue import Queued
+from src.todo import TodoItem
 from textual.color import Color
 from textual.widget import Widget
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 import time
 
-from src.tui.hints import hint_text
+from cli.tui.hints import hint_text
 
 IDLE = "enter send · ctrl+j newline · tab mode · / commands · @ files · ctrl+t terminal"
 BUSY = "esc interrupt · enter queue message · tab mode · ctrl+t terminal"

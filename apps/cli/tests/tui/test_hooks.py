@@ -9,20 +9,20 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-from core.engine.hooks.runner import HookRun
-from core.engine.hooks.setup import Hooks
-from core.engine.hooks.setup import prepare as prepare_hooks
-from core.engine.mcp.trust import TrustStore, trust_store_path
-from core.engine.permissions.config import project_settings_path
-from core.engine.permissions.setup import PermissionSetup, prepare
-from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from core.testing.fakes import FakeRunner, Gate, exit_run
-from src.tui import StartChoice
-from src.tui.app import HELP, AgentApp
-from src.tui.screens.permission_trust import PermissionTrustScreen
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.status import StatusBar
-from src.tui.widgets.transcript import NoticeEntry, UserEntry
+from cli.tui import StartChoice
+from cli.tui.app import HELP, AgentApp
+from cli.tui.screens.permission_trust import PermissionTrustScreen
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry, UserEntry
+from src.hooks.runner import HookRun
+from src.hooks.setup import Hooks
+from src.hooks.setup import prepare as prepare_hooks
+from src.mcp.trust import TrustStore, trust_store_path
+from src.permissions.config import project_settings_path
+from src.permissions.setup import PermissionSetup, prepare
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import FakeRunner, Gate, exit_run
 from textual.widgets import Label, OptionList
 
 from tests.tui.conftest import AppFactory, scripted, settled, type_and_send, until
@@ -39,7 +39,7 @@ def _done() -> list[ProviderEvent | Gate]:
 
 
 class Launch:
-    """What `src.tui.run` wires for hooks: both settings files, the trust store, a FakeRunner and the app."""
+    """What `cli.tui.run` wires for hooks: both settings files, the trust store, a FakeRunner and the app."""
 
     def __init__(self, make_app: AppFactory, tmp_path: Path) -> None:
         self.make_app = make_app
@@ -102,9 +102,9 @@ def _tool_results(app: AgentApp) -> list[str]:
 
 
 async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_hub_run_it(launch: Launch) -> None:
-    from core.engine.format.config import read_format
-    from core.engine.format.runner import FormatHub
-    from core.engine.guardrails.setup import Guardrails
+    from src.format.config import read_format
+    from src.format.runner import FormatHub
+    from src.guardrails.setup import Guardrails
 
     launch.project(format={"servers": {"mine": {"command": "/bin/sh", "args": ["-c", "x  y"], "extensions": [".m"]}}})
     setup = prepare(launch.workspace, launch.global_path, launch.store)

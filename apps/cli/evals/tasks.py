@@ -11,12 +11,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.engine.approval import ApprovalRequest
+from src.approval import ApprovalRequest
 
 from evals.record import RunRecord
 
 # The names of the TUI's built-in slash commands, which a custom command may not take. A copy: importing
-# `src.tui.app` would pull in Textual. A test keeps it equal to `BUILTINS` there.
+# `cli.tui.app` would pull in Textual. A test keeps it equal to `BUILTINS` there.
 RESERVED = frozenset({"agents", "clear", "compact", "diff", "format", "guardrails", "help", "hooks", "images", "init", "lsp", "mcp", "memory", "model", "new", "permissions", "quit", "sessions", "skills", "tasks", "undo", "usage", "workflow"})
 TEST_COMMAND = "python -m pytest"
 PYTEST_TIMEOUT = 60.0

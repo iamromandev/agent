@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.engine.memory.store import MemoryStore
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.widgets.transcript import NoticeEntry
+from src.memory.store import MemoryStore
 
 from tests.tui.conftest import AppFactory, type_and_send, until
 

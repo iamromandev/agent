@@ -8,14 +8,14 @@ import os
 from pathlib import Path
 
 import pytest
-from core.client.daemon import DaemonClient
-from core.engine.provider.base import Done, TextDelta
-from core.testing.daemon import data_home, serve
-from core.testing.fakes import Gate
-from src.tui.app import AgentApp
-from src.tui.remote import NOT_SHARED, RemotePort
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.app import AgentApp
+from cli.tui.remote import NOT_SHARED, RemotePort
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.transcript import NoticeEntry
+from src.client.daemon import DaemonClient
+from src.provider.base import Done, TextDelta
+from src.testing.daemon import data_home, serve
+from src.testing.fakes import Gate
 
 from tests.tui.conftest import type_and_send, until
 
@@ -71,7 +71,7 @@ def _review(ws: Path) -> None:
 
 
 async def test_a_message_queued_by_another_client_shows_as_queued_1(serve) -> None:
-    from src.tui.widgets.queue_panel import QueuePanel
+    from cli.tui.widgets.queue_panel import QueuePanel
 
     gate = Gate()
     served = await serve([[gate, *REPLY]])
@@ -90,8 +90,8 @@ async def test_a_message_queued_by_another_client_shows_as_queued_1(serve) -> No
 
 
 async def test_an_ask_that_arrives_while_quitting_is_left_for_the_other_clients(serve) -> None:
-    from core.engine.approval import ApprovalRequest
-    from core.host.asks import AskEvent
+    from src.approval import ApprovalRequest
+    from src.host.asks import AskEvent
 
     served = await serve()
     app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
@@ -107,8 +107,8 @@ async def test_an_ask_that_arrives_while_quitting_is_left_for_the_other_clients(
 
 @pytest.mark.parametrize("choice", ["wait", "quit"])
 async def test_a_daemon_that_does_not_come_back_asks_keep_waiting_or_quit(serve, monkeypatch, choice: str) -> None:
-    import src.tui.remote as remote
-    from src.tui.screens.daemon_gone import DaemonGoneScreen
+    import cli.tui.remote as remote
+    from cli.tui.screens.daemon_gone import DaemonGoneScreen
     from textual.widgets import OptionList
 
     monkeypatch.setattr(remote, "RECONNECT_WAIT", 0.3)
@@ -197,7 +197,7 @@ async def test_a_message_or_command_typed_during_the_hook_gets_the_busy_line_and
 
 
 async def test_a_failed_command_listing_keeps_the_previous_set_and_warns_once(serve) -> None:
-    from core.client.daemon import DaemonError
+    from src.client.daemon import DaemonError
 
     served = await serve([REPLY], setup=_review)
     app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))

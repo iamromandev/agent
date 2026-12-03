@@ -4,14 +4,14 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
+import cli.tui
+import cli.tui.app as tui_app
 import pytest
-import src.tui
-import src.tui.app as tui_app
-from core.client import OllamaClient, SearxClient, WebClient
-from core.config.settings import get_settings
-from core.engine.terminal import manager as terminal_manager
-from core.engine.terminal.manager import TerminalManager
-from src.tui.app import AgentApp
+from cli.tui.app import AgentApp
+from src.client import OllamaClient, SearxClient, WebClient
+from src.config.settings import get_settings
+from src.terminal import manager as terminal_manager
+from src.terminal.manager import TerminalManager
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +47,7 @@ def test_the_search_client_is_closed_on_quit_and_if_setup_fails(monkeypatch: pyt
     monkeypatch.setattr(tui_app, "AgentApp", failing_app)
     try:
         with pytest.raises(RuntimeError, match="no app"):
-            src.tui.run(tmp_path)
+            cli.tui.run(tmp_path)
     finally:
         get_settings.cache_clear()
 
@@ -57,7 +57,7 @@ def test_the_search_client_is_closed_on_quit_and_if_setup_fails(monkeypatch: pyt
 def _run_app(monkeypatch: pytest.MonkeyPatch, workspace: Path, **kwargs: object) -> AgentApp:
     ran: list[AgentApp] = []
     monkeypatch.setattr(AgentApp, "run", lambda self, **_: ran.append(self))
-    src.tui.run(workspace, **kwargs)  # ty: ignore[invalid-argument-type]
+    cli.tui.run(workspace, **kwargs)  # ty: ignore[invalid-argument-type]
     (app,) = ran
     return app
 
@@ -103,7 +103,7 @@ def wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Wired:
     monkeypatch.setattr(WebClient, "aclose", web_aclose)
     monkeypatch.setattr(tui_app, "AgentApp", FakeApp)
     monkeypatch.setattr(OllamaClient, "aclose", aclose)
-    src.tui.run(tmp_path)
+    cli.tui.run(tmp_path)
     seen.order.clear()  # the launch's own probe client was closed during `run`; the tests look at the quit order
     return seen
 

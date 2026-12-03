@@ -5,13 +5,13 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from core.engine.workflows.loader import Workflows
-from core.engine.workflows.runs import RunIndex
-from core.testing.fakes import Gate
-from core.testing.workflow_data import answer, reel_data, scenes, workflow
-from core.testing.workflow_fakes import AssembleVideo, GenerateImage, SlowTool, Speak
-from src.tui.screens.approval import ApprovalScreen
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.screens.approval import ApprovalScreen
+from cli.tui.widgets.transcript import NoticeEntry
+from src.testing.fakes import Gate
+from src.testing.workflow_data import answer, reel_data, scenes, workflow
+from src.testing.workflow_fakes import AssembleVideo, GenerateImage, SlowTool, Speak
+from src.workflows.loader import Workflows
+from src.workflows.runs import RunIndex
 
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
 
@@ -108,7 +108,7 @@ async def test_a_failed_run_is_resumed_after_the_fix(make_app: AppFactory, tmp_p
 
 
 async def test_the_usage_line_names_the_input_as_optional() -> None:
-    from src.tui.app import WORKFLOW_USAGE
+    from cli.tui.app import WORKFLOW_USAGE
 
     assert "run <name> [input]" in WORKFLOW_USAGE
     assert "resume [id] [--redo <step>]" in WORKFLOW_USAGE

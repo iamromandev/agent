@@ -1,0 +1,100 @@
+"""assemble_video inside the loop: approval rules, plan mode, Esc, redaction and /undo through the journal."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+from src.approval import Choice, Decision
+from src.guardrails.setup import Guardrails
+from src.loop import Agent
+from src.mcp.trust import TrustStore
+from src.mode import Mode
+from src.permissions.setup import Rules, prepare
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.testing.image_fakes import png
+from src.testing.media_fakes import fake_ffmpeg, fake_media, wav_bytes
+from src.tools import default_tools
+from src.tools import media as tools_media
+from src.tools.base import ToolContext
+from src.tools.media import AssembleVideoTool
+
+ONCE = Decision(Choice.ONCE)
+CALL: dict[str, Any] = {
+    "scenes": [{"image": "a.png", "audio": "n.wav", "text": "Hello there"}, {"image": "a.png", "duration": 2}],
+    "path": "out.mp4",
+}
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> Path:
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "a.png").write_bytes(png(40, 30))
+    (root / "n.wav").write_bytes(wav_bytes(2.0))
+    return root.resolve()
+
+
+@pytest.fixture
+def ctx(workspace: Path) -> ToolContext:
+    return ToolContext(workspace=workspace, bash_timeout=5.0)
+
+
+@pytest.fixture(autouse=True)
+def _fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    monkeypatch.setattr(tools_media, "MEDIA_HELPER", fake_media(folder))
+    fake_ffmpeg(folder)
+    (folder / "temp").mkdir()
+    monkeypatch.setenv("TMPDIR", str(folder / "temp"))
+    monkeypatch.setattr("tempfile.tempdir", None)
+
+
+def _script() -> list[list[ProviderEvent | Gate]]:
+    return [[ToolCallEvent(ToolCall("c1", "assemble_video", CALL)), Done(10, 5)], [TextDelta("done"), Done(1, 1)]]
+
+
+def _agent(
+    ctx: ToolContext,
+    tmp_path: Path,
+    decisions: list[Decision] | None = None,
+    *,
+    mode: Mode = Mode.BUILD,
+    rules: Rules | None = None,
+) -> tuple[Agent, ScriptedProvider, RecordingApprover]:
+    provider = ScriptedProvider(_script(), context_window=100_000)
+    approver = RecordingApprover(decisions)
+    video = AssembleVideoTool(tmp_path / "bin" / "ffmpeg-fake", 20, Guardrails.off(ctx.workspace))
+    agent = Agent(
+        provider,
+        default_tools(video=video),
+        approver,
+        ctx,
+        25,
+        today=lambda: date(2026, 11, 22),
+        recorder=MemoryRecorder(),
+        rules=rules,
+    )
+    agent.set_mode(mode)
+    return agent, provider, approver
+
+
+def _tool_message(agent: Agent) -> str:
+    return next(m.content for m in agent.history if m.role == "tool")
+
+
+def _rules(workspace: Path, tmp_path: Path, **settings: list[str]) -> Rules:
+    path = tmp_path / "global.json"
+    path.write_text(json.dumps({"permissions": settings}))
+    return prepare(workspace, path, TrustStore(tmp_path / "trust.json"), {}).rules
+
+
+async def test_accept_edits_mode_still_asks(ctx: ToolContext, workspace: Path, tmp_path: Path) -> None:
+    agent, _, approver = _agent(ctx, tmp_path, [Decision(Choice.DENY)], mode=Mode.EDITS)
+    await agent.run_turn("make a reel", lambda event: None)
+    assert len(approver.requests) == 1 and not (workspace / "out.mp4").exists()

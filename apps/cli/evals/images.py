@@ -8,7 +8,7 @@ files). The pixel checks run in `pixel_compare.py` in their own processes, so no
 
 Cleanup: mflux and `hf` run in their own sessions, so killing the worker's group does not reach them. The worker
 therefore records the group id of every process it starts in a file (`_track_groups`, a wrapper around
-`asyncio.create_subprocess_exec` installed only in the worker, so `apps/cli/src/` is untouched) and the orchestrator
+`asyncio.create_subprocess_exec` installed only in the worker, so `apps/cli/cli/` is untouched) and the orchestrator
 SIGKILLs those groups whenever a worker ends abnormally, times out or is interrupted. The worker's `TMPDIR` is a
 folder inside the eval's workspace, so the `agent-image-*` folders of a killed worker go with it.
 """
@@ -106,9 +106,9 @@ def options_from_env(env: Mapping[str, str]) -> Options | str:
 
 def discover(settings: Any) -> Tools | str:
     """The commands and models of this machine, or the reason the eval cannot run here."""
-    from core.engine.image_pull import HF_COMMAND
-    from core.engine.imagegen import EDIT_COMMAND, find_mflux
-    from core.engine.tools import image as image_tools
+    from src.image_pull import HF_COMMAND
+    from src.imagegen import EDIT_COMMAND, find_mflux
+    from src.tools import image as image_tools
 
     if sys.platform != "darwin" or platform.machine() != "arm64":
         return "needs an Apple Silicon Mac"
@@ -224,12 +224,12 @@ async def run_case(name: str, workspace: Path, tools: Tools) -> CaseResult:
 
 
 async def _run_case(name: str, workspace: Path, tools: Tools) -> str | None:
-    from core.engine.guardrails.setup import prepare
-    from core.engine.image_pull import ImagePuller, grey_png
-    from core.engine.imagegen import EDIT_EXTRA, MfluxGenerator, png_size
-    from core.engine.tools import image as image_tools
-    from core.engine.tools.base import Prepared, ToolContext, ToolResult
-    from core.engine.tools.image import EditImageTool, GenerateImageTool
+    from src.guardrails.setup import prepare
+    from src.image_pull import ImagePuller, grey_png
+    from src.imagegen import EDIT_EXTRA, MfluxGenerator, png_size
+    from src.tools import image as image_tools
+    from src.tools.base import Prepared, ToolContext, ToolResult
+    from src.tools.image import EditImageTool, GenerateImageTool
 
     guard = prepare(workspace, None, None, os.environ)
     ctx = ToolContext(workspace=workspace, bash_timeout=120.0, guard=guard)
@@ -466,7 +466,7 @@ def main(
     signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         if settings_factory is None:
-            from core.config.settings import Settings
+            from src.config.settings import Settings
 
             settings_factory = Settings
         found = discover(settings_factory())
@@ -474,7 +474,7 @@ def main(
             print(f"image-eval skipped: {found}")
             return 0
         tools = found
-        from core.engine.imagegen import model_cached
+        from src.imagegen import model_cached
 
         plan = plan_cases(opts, tools, lambda model: model_cached(model, env))
     except KeyboardInterrupt:

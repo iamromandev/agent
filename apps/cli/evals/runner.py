@@ -15,19 +15,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from core.client import OllamaClient, OllamaError
-from core.config.settings import Settings
-from core.engine import Agent
-from core.engine.commands.loader import load_commands
-from core.engine.guardrails.setup import prepare as prepare_guardrails
-from core.engine.mcp.trust import TrustStore, trust_store_path
-from core.engine.permissions import setup as permission_setup
-from core.engine.permissions.config import global_settings_path, project_settings_path
-from core.engine.provider.base import Provider
-from core.engine.provider.ollama import OllamaProvider
-from core.engine.session import NullRecorder
-from core.engine.tools import default_tools, read_only_tools
-from core.engine.tools.base import ToolContext
+from src import Agent
+from src.client import OllamaClient, OllamaError
+from src.commands.loader import load_commands
+from src.config.settings import Settings
+from src.guardrails.setup import prepare as prepare_guardrails
+from src.mcp.trust import TrustStore, trust_store_path
+from src.permissions import setup as permission_setup
+from src.permissions.config import global_settings_path, project_settings_path
+from src.provider.base import Provider
+from src.provider.ollama import OllamaProvider
+from src.session import NullRecorder
+from src.tools import default_tools, read_only_tools
+from src.tools.base import ToolContext
 
 from evals.approver import AutoApprover
 from evals.record import RunRecord, sink

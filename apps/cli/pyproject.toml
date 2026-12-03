@@ -4,7 +4,7 @@ version = "0.0.1"
 description = "Agent command-line client"
 requires-python = "==3.15.0"
 dependencies = [
-    "agent-core",
+    "agent-engine",
     "typer==0.29.1",
     "httpx==0.28.1",
     "textual==8.2.8",
@@ -12,9 +12,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Image generation and reel media tools (Apple Silicon Macs only): the dependencies live in agent-core.
-image = ["agent-core[image]"]
-media = ["agent-core[media]"]
+# Image generation and reel media tools (Apple Silicon Macs only): the dependencies live in agent-engine.
+image = ["agent-engine[image]"]
+media = ["agent-engine[media]"]
 
 [tool.uv]
 # The CLI is Unix-only (ptys). Without this, uv's universal lock fails on the `image` extra: mflux's other-platform
@@ -22,10 +22,10 @@ media = ["agent-core[media]"]
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 
 [tool.uv.sources]
-agent-core = { path = "../core", editable = true }
+agent-engine = { path = "../engine", editable = true }
 
 [project.scripts]
-agent = "src.main:main"
+agent = "cli.main:main"
 
 [dependency-groups]
 dev = [
@@ -40,7 +40,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src"]
+packages = ["cli"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

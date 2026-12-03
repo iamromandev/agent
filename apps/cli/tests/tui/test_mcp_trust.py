@@ -7,15 +7,15 @@ import time
 from pathlib import Path
 
 import pytest
-from core.engine.mcp.config import ServerConfig
-from core.engine.mcp.contract import ToolInfo
-from core.engine.mcp.hub import McpHub
-from core.engine.mcp.setup import McpSetup, prepare
-from core.engine.mcp.trust import TrustStore, trust_store_path
-from core.testing.fakes import FakeConnection, FakeConnector
-from src.tui.app import AgentApp
-from src.tui.screens.mcp_trust import McpTrustScreen, describe
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.app import AgentApp
+from cli.tui.screens.mcp_trust import McpTrustScreen, describe
+from cli.tui.widgets.transcript import NoticeEntry
+from src.mcp.config import ServerConfig
+from src.mcp.contract import ToolInfo
+from src.mcp.hub import McpHub
+from src.mcp.setup import McpSetup, prepare
+from src.mcp.trust import TrustStore, trust_store_path
+from src.testing.fakes import FakeConnection, FakeConnector
 from textual.widgets import OptionList
 
 from tests.tui.conftest import AppFactory, type_and_send, until
@@ -25,7 +25,7 @@ QUERY = ToolInfo("query", "Run it", {"type": "object"})
 
 
 class Launch:
-    """What `src.tui.run` wires for a folder: both config files, the trust store, the hub and the app."""
+    """What `cli.tui.run` wires for a folder: both config files, the trust store, the hub and the app."""
 
     def __init__(self, make_app: AppFactory, tmp_path: Path, connector: FakeConnector) -> None:
         self.make_app = make_app

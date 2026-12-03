@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from core.engine.terminal.manager import TerminalManager
-from src.tui.widgets.terminal import MAX_PENDING, TerminalPane, TerminalView, _Tab
+from cli.tui.widgets.terminal import MAX_PENDING, TerminalPane, TerminalView, _Tab
+from src.terminal.manager import TerminalManager
 from textual import events
 from textual.app import App, ComposeResult
 from textual.pilot import Pilot

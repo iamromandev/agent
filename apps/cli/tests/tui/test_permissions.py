@@ -7,15 +7,15 @@ import time
 from pathlib import Path
 
 import pytest
-from core.engine.mcp.trust import TrustStore, trust_store_path
-from core.engine.permissions.config import RuleFile, project_settings_path
-from core.engine.permissions.rules import parse_rule
-from core.engine.permissions.setup import PermissionSetup, Rules, prepare
-from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from core.testing.fakes import Gate
-from src.tui.app import AgentApp
-from src.tui.screens.permission_trust import PermissionTrustScreen
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.app import AgentApp
+from cli.tui.screens.permission_trust import PermissionTrustScreen
+from cli.tui.widgets.transcript import NoticeEntry
+from src.mcp.trust import TrustStore, trust_store_path
+from src.permissions.config import RuleFile, project_settings_path
+from src.permissions.rules import parse_rule
+from src.permissions.setup import PermissionSetup, Rules, prepare
+from src.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from src.testing.fakes import Gate
 from textual.widgets import OptionList
 
 from tests.tui.conftest import AppFactory, until
@@ -32,7 +32,7 @@ def _done() -> list[ProviderEvent | Gate]:
 
 
 class Launch:
-    """What `src.tui.run` wires for a folder: both settings files, the trust store and the app."""
+    """What `cli.tui.run` wires for a folder: both settings files, the trust store and the app."""
 
     def __init__(self, make_app: AppFactory, tmp_path: Path) -> None:
         self.make_app = make_app
@@ -99,7 +99,7 @@ async def _answer(pilot, option_id: str) -> None:
 
 
 def _tool_results(app: AgentApp) -> list[str]:
-    from core.engine.provider.base import Message
+    from src.provider.base import Message
 
     return [m.content for m in app.agent.history if isinstance(m, Message) and m.role == "tool"]
 

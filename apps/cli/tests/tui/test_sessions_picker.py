@@ -7,10 +7,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from src.tui import StartChoice
-from src.tui.screens.sessions import SessionPicker, relative
-from src.tui.styles import ICONS
-from src.tui.widgets.transcript import NoticeEntry, UserEntry
+from cli.tui import StartChoice
+from cli.tui.screens.sessions import SessionPicker, relative
+from cli.tui.styles import ICONS
+from cli.tui.widgets.transcript import NoticeEntry, UserEntry
 
 from tests.tui.conftest import AppFactory, chat, settled, until
 
@@ -59,8 +59,8 @@ def test_relative_wording(moment: datetime, expected: str) -> None:
 
 
 def test_a_session_open_in_another_process_is_marked() -> None:
-    from core.engine.session import SessionInfo
-    from src.tui.screens.sessions import describe
+    from cli.tui.screens.sessions import describe
+    from src.session import SessionInfo
 
     info = SessionInfo("01X", Path("/s/01X.jsonl"), "hello", NOW, NOW, 2, open_elsewhere=True)
     assert "(open elsewhere)" in str(describe(info, NOW))

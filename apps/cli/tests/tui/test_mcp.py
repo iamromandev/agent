@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.engine.mcp.config import ServerConfig
-from core.engine.mcp.contract import ToolInfo
-from core.engine.mcp.hub import McpHub
-from core.engine.provider.base import Done, TextDelta
-from core.testing.fakes import FakeConnection, FakeConnector
-from src.tui.app import AgentApp
-from src.tui.widgets.transcript import NoticeEntry
+from cli.tui.app import AgentApp
+from cli.tui.widgets.transcript import NoticeEntry
+from src.mcp.config import ServerConfig
+from src.mcp.contract import ToolInfo
+from src.mcp.hub import McpHub
+from src.provider.base import Done, TextDelta
+from src.testing.fakes import FakeConnection, FakeConnector
 
 from tests.tui.conftest import AppFactory, until
 
@@ -50,8 +50,8 @@ from typing import Any  # noqa: E402
 from urllib.parse import parse_qs, urlsplit  # noqa: E402
 
 import pytest  # noqa: E402
-from core.engine.mcp.contract import InteractiveAuth, McpNeedsLogin  # noqa: E402
-from src.tui import app as app_module  # noqa: E402
+from cli.tui import app as app_module  # noqa: E402
+from src.mcp.contract import InteractiveAuth, McpNeedsLogin  # noqa: E402
 
 from tests.tui.conftest import type_and_send  # noqa: E402
 
@@ -89,7 +89,7 @@ def _browser(opened: list[str], state: str = "S1") -> Any:
 async def test_a_failed_login_is_a_warning_and_the_server_keeps_needing_login(
     make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from core.engine.mcp import hub as hub_module
+    from src.mcp import hub as hub_module
 
     monkeypatch.setattr(hub_module, "LOGIN_TIMEOUT", 0.5)
     monkeypatch.setattr(app_module, "open_browser", _browser([], state="EVIL"))  # a callback with another state is ignored

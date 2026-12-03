@@ -8,14 +8,14 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from core.engine.checkpoints.store import CheckpointStore
-from core.engine.guardrails.setup import Guardrails
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from core.engine.turn_diff import DiffItem
+from cli.tui.screens.diff import DiffScreen, describe
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.transcript import Transcript
 from rich.text import Text
-from src.tui.screens.diff import DiffScreen, describe
-from src.tui.widgets.chat_input import ChatInput
-from src.tui.widgets.transcript import Transcript
+from src.checkpoints.store import CheckpointStore
+from src.guardrails.setup import Guardrails
+from src.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from src.turn_diff import DiffItem
 from textual.widgets import OptionList, Static
 
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
