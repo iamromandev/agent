@@ -80,36 +80,6 @@ def made(tmp_path: Path):
     return build
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_new_session_is_refused_during_a_turn(made) -> None:
     gate = Gate()
     host, _ = made([[gate, *REPLY]])
@@ -118,23 +88,3 @@ async def test_new_session_is_refused_during_a_turn(made) -> None:
     assert await host.new_session("/clear") == "busy — press Esc to interrupt, then /clear"
     gate.release.set()
     await host.idle()
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

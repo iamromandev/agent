@@ -91,18 +91,6 @@ def result_of(agent: Agent, call_id: str = "c1") -> str:
 WRITE = call("c1", "write", path="a.txt", content="one\ntwo\n")
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_ac8_the_language_server_gets_the_formatted_text(ctx: ToolContext, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     folder = tmp_path / "lspbin"
     folder.mkdir()
@@ -120,13 +108,3 @@ async def test_ac8_the_language_server_gets_the_formatted_text(ctx: ToolContext,
     await run(agent)
     assert seen == ["ONE\nTWO\n"]
     await lsp.close()
-
-
-
-
-
-
-
-
-
-

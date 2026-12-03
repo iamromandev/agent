@@ -21,15 +21,3 @@ def test_the_run_folder_is_made_private_and_holds_the_files(data_home: Path, tmp
         assert path.parent == folder
     assert socket_path(ws).name.endswith(".sock") and len(socket_path(ws).stem) == 16
     assert socket_path(tmp_path / "other") != socket_path(ws)
-
-
-
-
-
-
-
-
-
-
-
-

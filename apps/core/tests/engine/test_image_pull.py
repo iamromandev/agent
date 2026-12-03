@@ -15,18 +15,6 @@ from core.testing.image_fakes import fake_mflux
 HUB = "hub"
 
 
-class Notes:
-    def __init__(self) -> None:
-        self.items: list[tuple[str, str]] = []
-        self.progress: list[str] = []
-
-    async def emit(self, level: str, text: str) -> None:
-        self.items.append((level, text))
-
-    def texts(self) -> list[str]:
-        return [text for _, text in self.items]
-
-
 def _cache(tmp_path: Path, model: str) -> None:
     folder = tmp_path / HUB / f"models--{model.replace('/', '--')}"
     (folder / "blobs").mkdir(parents=True)
@@ -57,53 +45,11 @@ def _ignore(text: str) -> None:
     pass
 
 
-async def _pull(puller: ImagePuller, roles: tuple[Role, ...], notes: Notes) -> None:
-    await puller.pull(roles, notes.emit, _ignore)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_release_frees_an_unused_reservation(tmp_path: Path) -> None:
     puller = _puller(tmp_path)
     puller.reserve()
     puller.release()
     assert not puller.busy
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def _pids(path: Path) -> list[int]:
@@ -128,11 +74,3 @@ async def _all_gone(pids: list[int]) -> None:
             return
         await asyncio.sleep(0.05)
     raise AssertionError("process still alive")
-
-
-
-
-
-
-
-

@@ -5,7 +5,6 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-import struct
 from pathlib import Path
 from typing import Any
 
@@ -27,13 +26,6 @@ class Journal:
 
     def after(self, path: Path) -> None:
         self.calls.append(("after", path))
-
-
-def huge_png(width: int, height: int) -> bytes:
-    """A PNG header that claims a size (the IDAT is not valid): only the dimensions are read."""
-    data = bytearray(png(8, 8))
-    data[16:24] = struct.pack(">II", width, height)
-    return bytes(data)
 
 
 @pytest.fixture
@@ -82,24 +74,6 @@ async def _prepared(tool: UpscaleImageTool, ctx: ToolContext, **args: Any) -> Pr
     return result
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_a_pasted_source_is_staged_with_exactly_the_pasted_bytes(
     tool: UpscaleImageTool, ctx: ToolContext, workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -114,10 +88,6 @@ async def test_a_pasted_source_is_staged_with_exactly_the_pasted_bytes(
     assert png_size((workspace / "b.png").read_bytes()) == (80, 80)
 
 
-
-
-
-
 @pytest.mark.parametrize("scale, short", [(2, 7), (3, 5), (4, 3)])
 async def test_a_source_too_small_for_the_scale_is_refused_before_any_process(
     tool: UpscaleImageTool, ctx: ToolContext, workspace: Path, scale: int, short: int
@@ -127,25 +97,3 @@ async def test_a_source_too_small_for_the_scale_is_refused_before_any_process(
     assert result.summary == "invalid"
     assert "the output would be 0\u00d70" in result.output
     assert f"{scale}\u00d7" in result.output and "the shorter side must be at least" in result.output
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

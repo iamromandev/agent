@@ -40,8 +40,6 @@ def run(workspace: Path, *steps: tuple[str, bytes], seed: dict[str, bytes] | Non
     return finished(log)
 
 
-
-
 def test_a_file_deleted_afterwards_is_skipped_when_the_turn_edited_it(workspace: Path) -> None:
     turn = run(workspace, ("a.py", b"new"), seed={"a.py": b"old"})
     (workspace / "a.py").unlink()
@@ -52,18 +50,4 @@ def test_a_file_deleted_afterwards_is_skipped_when_the_turn_edited_it(workspace:
     assert result.entries == [("skipped", "a.py", CHANGED)]
 
 
-
-
-
-
-
-
 # --- notices -----------------------------------------------------------------------------------
-
-
-
-
-
-
-
-

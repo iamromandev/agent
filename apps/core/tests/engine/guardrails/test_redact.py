@@ -8,21 +8,6 @@ NONE = Redactor({})
 
 GITHUB = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-PEM = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA7\nabcdef==\n-----END RSA PRIVATE KEY-----"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 ORDINARY = [
@@ -53,31 +38,7 @@ def test_ordinary_text_is_not_touched() -> None:
         assert NONE.redact(text) == (text, 0), text
 
 
-
-
 # --- review fixes -------------------------------------------------------------------------------------------------
 
 
-
-
-
-
-
-
-
-
 # --- second review ------------------------------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-
-
-
-
-

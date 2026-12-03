@@ -30,25 +30,13 @@ def test_format_elapsed(seconds: float, text: str) -> None:
     assert format_elapsed(seconds) == text
 
 
-
-
-
-
 def test_format_phase_with_tokens_and_rate() -> None:
     assert format_phase("writing", "", 1, 50, 2, 48, 21) == "● writing reply · step 1/50 · 2s · 48 tok · 21 tok/s"
     assert format_phase("writing", "", 1, 50, 0, 48, None) == "● writing reply · step 1/50 · 0s · 48 tok"
 
 
-
-
-
-
 def test_markup_in_a_tool_name_shows_literally() -> None:
     assert "[bold]" in format_phase("running", "[bold]x", 1, 50, 0, None, None)
-
-
-
-
 
 
 async def test_tokens_grow_and_a_rate_shows_after_half_a_second() -> None:
@@ -69,10 +57,6 @@ async def test_tokens_grow_and_a_rate_shows_after_half_a_second() -> None:
         assert activity(bar).endswith("· 60 tok · 30 tok/s")
 
 
-
-
-
-
 async def test_no_tokens_outside_the_writing_phase() -> None:
     async with Harness().run_test() as pilot:
         bar = pilot.app.query_one(StatusBar)
@@ -81,10 +65,6 @@ async def test_no_tokens_outside_the_writing_phase() -> None:
         bar.add_reply_chars(400)
         bar._tick()
         assert " tok" not in bar.line
-
-
-
-
 
 
 async def test_clear_phase_and_idle_remove_the_dot() -> None:
@@ -100,5 +80,3 @@ async def test_clear_phase_and_idle_remove_the_dot() -> None:
         assert "●" not in bar.line
         bar.busy = True
         assert "● working" in bar.line
-
-

@@ -27,29 +27,5 @@ def _snapshot(tmp_path: Path, model: str, blob_sizes: list[int], incomplete: boo
         (folder / "blobs" / "zz.incomplete").write_bytes(b"yy")
 
 
-
-
-
-
-
-
-
-
-
-
 def test_a_folder_is_a_local_folder(tmp_path: Path) -> None:
     assert model_status("edit", str(tmp_path), _env(tmp_path)) == ModelStatus("edit", str(tmp_path), "local folder", None)
-
-
-
-
-
-
-
-
-
-
-
-
-
-

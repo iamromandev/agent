@@ -84,10 +84,6 @@ async def _answer(pilot, option_id: str) -> None:
     await pilot.press("enter")
 
 
-
-
-
-
 async def test_after_trusting_a_relaunch_does_not_ask_and_starts_the_servers(launch: Launch) -> None:
     launch.write_project({"db": {"command": "psql"}})
     first = launch.app()
@@ -100,12 +96,6 @@ async def test_after_trusting_a_relaunch_does_not_ask_and_starts_the_servers(lau
     async with second.run_test() as pilot:
         await until(pilot, lambda: launch.hub.states()[0].status == "ready")
         assert not _is_prompt(second)
-
-
-
-
-
-
 
 
 async def test_mcp_without_servers_says_so(make_app: AppFactory, tmp_path: Path) -> None:
@@ -151,8 +141,6 @@ def test_every_non_printable_or_non_ascii_character_is_escaped_in_the_prompt(whe
         assert char not in plain, repr(char)
         assert f"a{shown}b" in plain, repr(char)
         assert all(c.isascii() and (c.isprintable() or c == "\n") for c in plain), repr(char)  # only our own line break
-
-
 
 
 def test_the_trust_prompt_shows_header_templates_for_a_remote_server_but_no_literal_values() -> None:

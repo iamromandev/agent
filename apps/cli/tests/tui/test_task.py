@@ -50,5 +50,3 @@ async def test_a_task_shows_one_block_with_child_lines_then_steps_and_report(
         block.collapsed = False
         await pilot.pause()
         assert not block.collapsed
-
-

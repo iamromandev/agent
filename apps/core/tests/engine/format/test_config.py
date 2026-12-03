@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.engine.format.config import FormatSetup, read_format
+from core.engine.format.config import FormatSetup
 
 
 def found(*names: str):
@@ -24,33 +24,3 @@ def program(folder: Path, name: str) -> str:
     path.write_text("#!/bin/sh\n")
     path.chmod(0o755)
     return str(path)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def prettier_spec(workspace: Path):
-    return read_format({"format": True}, None, workspace, which=found("prettier")).formatters[0]
-
-
-
-
-
-
-
-
-
-

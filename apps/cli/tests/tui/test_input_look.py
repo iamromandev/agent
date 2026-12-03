@@ -30,10 +30,6 @@ def _fg_at(widget: Widget, row: int, col: int) -> Color:
     raise AssertionError("cell outside the strip")
 
 
-def _luminance(color: Color) -> float:
-    return color.brightness
-
-
 @pytest.mark.parametrize("width", [40])
 async def test_lines_above_and_below_fill_the_width_without_a_box(make_app: AppFactory, width: int) -> None:
     app = make_app()
@@ -66,10 +62,6 @@ async def test_lines_are_accent_with_focus_and_panel_without(make_app: AppFactor
         assert row.styles.border_top[1] == accent
 
 
-
-
-
-
 async def test_second_line_starts_under_the_text_without_a_marker(make_app: AppFactory) -> None:
     app = make_app()
     async with app.run_test(size=(80, 24)) as pilot:
@@ -86,15 +78,9 @@ async def test_second_line_starts_under_the_text_without_a_marker(make_app: AppF
         assert prompt.region.right == chat.region.x
 
 
-
-
-
-
 async def test_input_is_still_found_by_id_inside_its_row(make_app: AppFactory) -> None:
     app = make_app()
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()
         assert isinstance(app.query_one("#input", ChatInput), ChatInput)
         assert isinstance(app.query_one("#input-row"), InputRow)
-
-

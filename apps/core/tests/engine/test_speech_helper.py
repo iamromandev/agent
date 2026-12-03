@@ -25,21 +25,5 @@ class Token:
     whitespace: str = " "
 
 
-
-
-
-
-
-
 def test_silent_symbols_with_empty_phonemes_are_not_skipped() -> None:
     assert load_helper().skipped_words([Token("$", ""), Token("#", "")], "❓") == []
-
-
-
-
-
-
-
-
-
-

@@ -26,10 +26,6 @@ async def _ready(hub: McpHub, events: list[HubEvent]) -> None:
     await wait_until(lambda: sum(e[0] == "ready" for e in events) == 2)
 
 
-
-
-
-
 async def test_a_stopped_server_is_not_restarted_by_start() -> None:
     connector = FakeConnector({"a": FakeConnection(), "b": FakeConnection()})
     hub, events = _hub(connector)
@@ -41,17 +37,3 @@ async def test_a_stopped_server_is_not_restarted_by_start() -> None:
 
     assert [c for c, _ in connector.connects].count("a") == 1
     await hub.close_all()
-
-
-
-
-
-
-
-
-
-
-
-
-
-

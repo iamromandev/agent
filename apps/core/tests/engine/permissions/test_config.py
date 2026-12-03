@@ -18,29 +18,13 @@ def _write(path: Path, data: object) -> bytes:
     return raw
 
 
-def _texts(rules: tuple) -> list[str]:
-    return [r.text for r in rules]
-
-
-
-
 DEEP = b"[" * 200_000 + b"]" * 200_000
 
 
 # add_allow
 
 
-def _allow_list(path: Path) -> list[str]:
-    return json.loads(path.read_text())["permissions"]["allow"]
-
-
-
-
-
-
 # set_top_key
-
-
 
 
 @pytest.mark.parametrize("content", [b"[1]"])
@@ -52,9 +36,3 @@ def test_set_top_key_never_overwrites_a_file_it_cannot_understand(tmp_path: Path
         set_top_key(path, "model", "m")
 
     assert path.read_bytes() == content
-
-
-
-
-
-

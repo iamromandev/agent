@@ -53,20 +53,8 @@ def params(workspace: Path) -> dict[str, Any]:
     return {"textDocument": {"uri": (workspace / "a.py").as_uri()}, "position": {"line": 0, "character": 0}}
 
 
-
-
-
-
-
-
-
-
 async def test_an_rpc_error_is_a_nav_failure_with_its_text(make: Any, workspace: Path) -> None:
     server = make("pull", FAKE_LSP_NAVERR="1")
     got = await server.navigate(workspace / "a.py", "x\n", "textDocument/definition", params(workspace), wait=3, start_wait=5)
     assert got == NavFail("answered with an error: " + got.reason.split(": ", 1)[1]) and "nav boom" in got.reason
     await server.stop()
-
-
-
-

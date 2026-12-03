@@ -83,10 +83,6 @@ async def test_a_user_message_is_marked_and_wraps_under_its_text() -> None:
         assert first.styles.background.a == 0
 
 
-
-
-
-
 async def test_every_row_of_a_streamed_and_a_finished_reply_sits_at_column_2() -> None:
     async with at() as pilot:
         t = pilot.app.query_one(Transcript)
@@ -102,10 +98,6 @@ async def test_every_row_of_a_streamed_and_a_finished_reply_sits_at_column_2() -
             await settle(pilot)
 
 
-
-
-
-
 async def test_a_tool_row_is_one_row_with_a_dim_running_mark_then_the_outcome() -> None:
     async with at() as pilot:
         t = pilot.app.query_one(Transcript)
@@ -119,10 +111,6 @@ async def test_a_tool_row_is_one_row_with_a_dim_running_mark_then_the_outcome() 
         assert rows(entry) == ["  ✓ read a.py · 120 lines"]
         assert entry.region.height == 1
         assert not any(c in rows(entry)[0] for c in "▶▼─")
-
-
-
-
 
 
 async def test_a_bash_result_opens_and_folds_on_click_and_on_enter() -> None:
@@ -150,10 +138,6 @@ async def test_a_bash_result_opens_and_folds_on_click_and_on_enter() -> None:
         assert entry.collapsed
 
 
-
-
-
-
 async def test_markup_in_every_kind_is_drawn_literally() -> None:
     raw = "[bold]x[/] [$var]"
     async with at() as pilot:
@@ -167,10 +151,6 @@ async def test_markup_in_every_kind_is_drawn_literally() -> None:
         assert out[0] == f"› {raw}"
         assert out[1] == f"  ✓ read {raw} · {raw}"
         assert out[2] == f"  ℹ {raw}"
-
-
-
-
 
 
 class Marked(GutterMark, Static):
@@ -193,16 +173,12 @@ async def test_the_gutter_mark_is_skipped_when_the_widget_is_too_narrow() -> Non
         assert "●" not in "".join(rows(pilot.app.query_one(Marked)))
 
 
-
-
 TAILS = {
     "bullet list": ["Steps:\n\n- one\n", "- two\n", "- three"],
     "ordered list": ["Steps:\n\n1. one\n", "2. two\n", "3. three"],
     "table": ["T:\n\n| a | b |\n|---|---|\n", "| 1 | 2 |\n", "| 3 | 4 |"],
     "blockquote": ["Q:\n\n> one\n", "> two\n", "> three"],
 }
-
-
 
 
 @pytest.mark.parametrize("tail", list(TAILS))
@@ -215,5 +191,3 @@ async def test_only_the_last_block_of_a_streaming_reply_is_newest(tail: str) -> 
             (entry,) = pilot.app.query(AssistantEntry)
             flags = [c.has_class("newest") for c in entry.children]
             assert flags == [False] * (len(flags) - 1) + [True]
-
-

@@ -41,22 +41,10 @@ def _text(terminal: Terminal) -> str:
 # term_start
 
 
-
-
-
-
 # term_read
 
 
-
-
-
-
-
-
 # term_stop
-
-
 
 
 async def test_stop_says_so_when_a_process_of_the_terminal_could_not_be_killed(
@@ -75,9 +63,3 @@ async def test_stop_says_so_when_a_process_of_the_terminal_could_not_be_killed(
     assert result.is_error
     assert result.output == "stopped api (exited: SIGTERM), but some of its processes are still running"
     survivor = False
-
-
-
-
-
-

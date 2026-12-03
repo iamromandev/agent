@@ -74,12 +74,6 @@ async def _read(ctx: ToolContext) -> ToolResult:
     return result
 
 
-
-
-
-
-
-
 async def test_a_fifo_swapped_in_after_the_check_is_not_opened_blocking(
     gctx: ToolContext, workspace: Path, link: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

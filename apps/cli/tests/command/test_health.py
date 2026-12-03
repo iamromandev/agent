@@ -31,5 +31,3 @@ def test_check_prints_the_report(monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 0
     assert "1.2.3" in result.output
     assert "success (18)" in result.output
-
-

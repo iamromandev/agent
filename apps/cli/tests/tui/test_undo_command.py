@@ -12,7 +12,7 @@ from src.tui.widgets.chat_input import ChatInput
 from src.tui.widgets.status import StatusBar
 from src.tui.widgets.transcript import NoticeEntry
 
-from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
+from tests.tui.conftest import AppFactory, settled, type_and_send
 
 SaveSession = Callable[..., Path]
 REPLY = [TextDelta("ok"), Done(1, 1)]
@@ -35,25 +35,6 @@ async def _undo(pilot, app) -> None:
     app.query_one(ChatInput).clear()
     await type_and_send(pilot, "/undo")
     await pilot.pause()
-
-
-def _left(app, screen) -> Callable[[], bool]:
-    return lambda: app.screen is not screen
-
-
-async def _approve(pilot, app, times: int = 1) -> None:
-    for _ in range(times):
-        await dialog(pilot)
-        screen = app.screen
-        await choose(pilot, "once")
-        await until(pilot, _left(app, screen))
-
-
-
-
-def _newest(app) -> str:
-    info = app.store.latest()
-    return info.id if info else ""
 
 
 @pytest.mark.parametrize("key", ["escape"])
@@ -80,10 +61,6 @@ async def test_interrupt_keys_during_an_undo_do_nothing_to_it(
         assert app.is_running
         assert _box(app) == "hello"
         assert not app.host.turn_active and not app.query_one(StatusBar).busy
-
-
-
-
 
 
 async def test_help_lists_undo(make_app: AppFactory) -> None:

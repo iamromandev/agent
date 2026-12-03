@@ -31,17 +31,9 @@ def test_header_from_obj_rejects_malformed_objects(obj: Any) -> None:
         SessionHeader.from_obj(obj)
 
 
-
-
-
-
 # --- images -----------------------------------------------------------------------------------
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"data"
-
-
-
-
 
 
 def test_images_round_trip() -> None:
@@ -50,14 +42,8 @@ def test_images_round_trip() -> None:
     assert message.images == images
 
 
-
-
 def _record(images: Any) -> dict[str, Any]:
     return {"type": "message", "role": "user", "content": "x", "images": images}
-
-
-
-
 
 
 STAMP = "2026-11-12T15:03:18Z"

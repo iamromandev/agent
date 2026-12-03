@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from core.config.settings import get_settings
 from core.engine.imagegen import COMMAND, EDIT_COMMAND, UPSCALE_COMMAND
-from core.engine.tools.image import EditImageTool, GenerateImageTool, UpscaleImageTool
 from core.runtime import Runtime, build_runtime
 from core.testing.fakes import FakeCatalog, ScriptedProvider
 from core.testing.image_fakes import fake_mflux
@@ -45,45 +44,10 @@ def _build(ws: Path, **kwargs: object) -> Runtime:
     return rt
 
 
-def _image_tools(rt: Runtime) -> list[GenerateImageTool]:
-    agent = rt.agent_factory(_NoApprover())
-    return [t for t in agent.tools if isinstance(t, GenerateImageTool)]
-
-
-def _edit_tools(rt: Runtime) -> list[EditImageTool]:
-    agent = rt.agent_factory(_NoApprover())
-    return [t for t in agent.tools if isinstance(t, EditImageTool)]
-
-
-def _upscale_tools(rt: Runtime) -> list[UpscaleImageTool]:
-    agent = rt.agent_factory(_NoApprover())
-    return [t for t in agent.tools if isinstance(t, UpscaleImageTool)]
-
-
 def _finder(generate: Path | None, edit: Path | str | None = "same", upscale: Path | None = None):
     """A `find_mflux` stand-in: one answer per command name."""
     answers = {COMMAND: generate, EDIT_COMMAND: generate if edit == "same" else edit, UPSCALE_COMMAND: upscale}
     return lambda command=COMMAND: answers.get(command)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def test_close_cancels_a_running_pull_and_kill_all_reaches_the_puller(
@@ -118,29 +82,3 @@ def test_close_cancels_a_running_pull_and_kill_all_reaches_the_puller(
     monkeypatch.setattr(puller, "kill_all", lambda: called.append(True))
     rt.kill_all()
     assert called == [True]
-
-
-
-
-
-
-def _speak_tools(rt: Runtime) -> list:
-    from core.engine.tools.media import SpeakTool
-
-    agent = rt.agent_factory(_NoApprover())
-    return [t for t in agent.tools if isinstance(t, SpeakTool)]
-
-
-
-
-
-
-def _video_tools(rt: Runtime) -> list:
-    from core.engine.tools.media import AssembleVideoTool
-
-    agent = rt.agent_factory(_NoApprover())
-    return [t for t in agent.tools if isinstance(t, AssembleVideoTool)]
-
-
-
-

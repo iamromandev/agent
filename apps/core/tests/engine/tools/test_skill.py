@@ -25,12 +25,6 @@ async def run(t: SkillTool, ctx: ToolContext, **args: object) -> ToolResult:
     return await prepared.execute()
 
 
-
-
-
-
-
-
 async def test_header_names_a_builtin_skill_and_its_folder(ctx: ToolContext, tmp_path: Path) -> None:
     from core.engine.skills.loader import load_skills
 

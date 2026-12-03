@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import struct
-import zlib
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +17,6 @@ from core.testing.helpers import assert_all_gone, wait_until
 from core.testing.image_fakes import png
 from core.testing.media_fakes import fake_ffmpeg, fake_media, wav_bytes
 
-HOSTILE = "it's 100% \\n done; drawtext=x %{pts}"
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\0" * 64
 
 
@@ -95,30 +92,6 @@ def _runs(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
-def _png_header(width: int, height: int) -> bytes:
-    def chunk(kind: bytes, body: bytes) -> bytes:
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-
-    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IEND", b"")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def _guard(workspace: Path, tmp_path: Path) -> Guardrails:
     from core.engine.guardrails.setup import prepare
 
@@ -127,54 +100,10 @@ def _guard(workspace: Path, tmp_path: Path) -> Guardrails:
     return prepare(workspace, None, None, {}, home=home)
 
 
-
-
 async def test_a_pasted_image_can_be_a_scene(tool: AssembleVideoTool, workspace: Path) -> None:
     ctx = ToolContext(workspace, 5.0, guard=Guardrails.off(workspace), pasted=(Image("png", png(8, 8), "clipboard"),))
     result = await (await _prepared(tool, ctx, scenes=[{"image": "clipboard:1", "duration": 2}])).execute()
     assert not result.is_error, result
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def test_a_cancel_kills_the_process_group(
@@ -191,11 +120,3 @@ async def test_a_cancel_kills_the_process_group(
     await assert_all_gone(*(int(v) for v in pids.read_text().split()))
     assert not (workspace / "out.mp4").exists()
     assert list((tmp_path / "bin" / "temp").iterdir()) == []
-
-
-
-
-
-
-
-

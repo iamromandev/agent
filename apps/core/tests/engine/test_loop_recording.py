@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
-import json
-from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
-from core.engine.compaction import CHARS_PER_TOKEN, message_tokens
-from core.engine.events import AgentEvent, Notice, TurnEnded, UsageUpdate
+from core.engine.compaction import message_tokens
+from core.engine.events import AgentEvent, Notice, UsageUpdate
 from core.engine.loop import Agent
 from core.engine.provider.base import (
     Done,
@@ -21,11 +18,9 @@ from core.engine.provider.base import (
     TextDelta,
     ToolCall,
     ToolCallEvent,
-    ToolSpec,
 )
-from core.engine.session import ToolMeta
 from core.engine.tools import default_tools
-from core.engine.tools.base import Prepared, Tool, ToolContext, ToolResult
+from core.engine.tools.base import Tool, ToolContext
 from core.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 
 TODAY = date(2026, 11, 12)
@@ -97,14 +92,6 @@ def recorded(recorder: MemoryRecorder) -> list[Message]:
     return [m for m, _ in recorder.messages]
 
 
-def meta_of(recorder: MemoryRecorder, call_id: str) -> ToolMeta | None:
-    return next(meta for m, meta in recorder.messages if m.tool_call_id == call_id)
-
-
-def spec_tokens(specs: Sequence[ToolSpec]) -> int:
-    return len(json.dumps([dataclasses.asdict(t) for t in specs], separators=(",", ":"))) // CHARS_PER_TOKEN
-
-
 async def cancel(task: asyncio.Task[None]) -> None:
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -112,10 +99,6 @@ async def cancel(task: asyncio.Task[None]) -> None:
 
 
 # --- AC2: what was recorded equals the in-memory history, whatever happened ------------------
-
-
-
-
 
 
 class BreakingProvider:
@@ -130,44 +113,7 @@ class BreakingProvider:
         return None
 
 
-
-
 # --- tool meta -------------------------------------------------------------------------------
-
-
-class ExplodingExecute(Tool):
-    name: ClassVar[str] = "explode"
-    description: ClassVar[str] = "Raises while preparing."
-    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {"x": {"type": "string"}}, "required": []}
-
-    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
-        raise RuntimeError("disk on fire")
-
-
-class Colorful(Tool):
-    """Returns plain output with a colored display copy, like bash does."""
-
-    name: ClassVar[str] = "colorful"
-    description: ClassVar[str] = "Colored output."
-    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": []}
-
-    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
-        n = int(args.get("n", 5))
-        return ToolResult("x" * n, summary="ok", display="\x1b[32m" + "x" * n + "\x1b[0m")
-
-
-class BrokenLabel(Tool):
-    name: ClassVar[str] = "broken"
-    description: ClassVar[str] = "Its label raises."
-    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {"x": {"type": "string"}}, "required": []}
-
-    def label(self, args: dict[str, Any]) -> str:
-        raise RuntimeError("no label for you")
-
-    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
-        return ToolResult("unreachable", False, "")
-
-
 
 
 # --- write errors never stop the turn --------------------------------------------------------
@@ -175,44 +121,6 @@ class BrokenLabel(Tool):
 
 def notices(events: Events) -> list[Notice]:
     return events.of(Notice)
-
-
-class FailWhen(MemoryRecorder):
-    """Fails only the records the predicate picks, so earlier flush points have nothing to report."""
-
-    def __init__(self, predicate: Callable[[Message], bool]) -> None:
-        super().__init__()
-        self.predicate = predicate
-
-    def message(self, message: Message, meta: ToolMeta | None) -> None:
-        self.fail = 1 if self.predicate(message) else 0
-        super().message(message, meta)
-
-
-def save_notices(events: Events) -> list[Notice]:
-    return [n for n in events.of(Notice) if n.text.startswith("Could not save")]
-
-
-def assert_save_notice_once_before_turn_end(events: Events) -> None:
-    assert len(save_notices(events)) == 1
-    assert events.items.index(save_notices(events)[0]) < events.items.index(events.of(TurnEnded)[0])
-    assert len(events.of(TurnEnded)) == 1
-
-
-class FlakySink:
-    """Collects events, but raises on the first save-error notice it is given."""
-
-    def __init__(self) -> None:
-        self.events = Events()
-        self.raised = False
-
-    def __call__(self, event: AgentEvent) -> None:
-        if isinstance(event, Notice) and event.text.startswith("Could not save") and not self.raised:
-            self.raised = True
-            raise RuntimeError("sink broke")
-        self.events(event)
-
-
 
 
 # --- usage tracking --------------------------------------------------------------------------
@@ -243,11 +151,7 @@ async def test_a_reply_that_was_never_recorded_does_not_hide_the_next_message_af
 # --- reset() ---------------------------------------------------------------------------------
 
 
-
-
 # --- estimate() ------------------------------------------------------------------------------
 
 
 # --- colored display copy: the model and the session file only get the plain text ------------
-
-

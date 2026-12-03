@@ -16,7 +16,6 @@ from tests.tui.conftest import AppFactory, scripted, settled, type_and_send, unt
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 2048
 REPLY = [TextDelta("ok"), Done(1, 1)]
-VISION = FakeCatalog(["fake", "plain"], capabilities={"fake": ("completion", "vision")})
 
 
 def _notices(app) -> list[str]:
@@ -25,8 +24,6 @@ def _notices(app) -> list[str]:
 
 def _user_messages(app):
     return [m for m in scripted(app).requests[-1][0] if m.role == "user"]
-
-
 
 
 async def test_without_vision_the_text_goes_and_a_warning_replaces_the_image(
@@ -44,10 +41,6 @@ async def test_without_vision_the_text_goes_and_a_warning_replaces_the_image(
         notices = _notices(app)
         assert "not attached a.png (model 'fake' has no vision)" in notices
         assert not any(n.startswith("attached a.png") for n in notices)
-
-
-
-
 
 
 async def test_the_session_file_holds_the_image_and_undo_puts_back_the_typed_text(
@@ -68,7 +61,6 @@ async def test_the_session_file_holds_the_image_and_undo_puts_back_the_typed_tex
 
 
 # pasted images (ctrl+v)
-
 
 
 import pytest  # noqa: E402
@@ -110,10 +102,6 @@ async def _paste(pilot, app, count: int = 1) -> None:
         await until(pilot, lambda want=i + 1: _chips(app).count("[image") >= want)
 
 
-
-
-
-
 async def test_mentions_and_pasted_images_share_the_cap_of_ten(make_app: AppFactory, clip, tmp_path: Path) -> None:
     for i in range(9):
         (tmp_path / f"{i}.png").write_bytes(PNG)
@@ -129,14 +117,6 @@ async def test_mentions_and_pasted_images_share_the_cap_of_ten(make_app: AppFact
         assert "not attached clipboard (image limit (10 per message))" in _notices(app)
 
 
-
-
-
-
-
-
-
-
 async def test_a_pasted_image_over_the_limit_is_refused(make_app: AppFactory, clip) -> None:
     app = make_app([REPLY], context_window=20_000, catalog=VISION_CAT)
     async with app.run_test() as pilot:
@@ -144,10 +124,6 @@ async def test_a_pasted_image_over_the_limit_is_refused(make_app: AppFactory, cl
         await pilot.press("ctrl+v")
         await until(pilot, lambda: "not attached clipboard (image limit (10 per message))" in _notices(app))
         assert _chips(app).count("[image") == 10
-
-
-
-
 
 
 async def test_a_message_that_never_sends_keeps_the_chips(
@@ -169,10 +145,6 @@ async def _block(text, emit):
     return HookDecision(True, "no", [], [])
 
 
-
-
-
-
 async def test_images_come_back_when_the_turn_is_cancelled_before_the_agent_started(
     make_app: AppFactory, clip, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -190,8 +162,6 @@ async def test_images_come_back_when_the_turn_is_cancelled_before_the_agent_star
         await until(pilot, lambda: "[image 1" in _chips(app))
         await settled(app)
         assert "[image 1" in _chips(app)
-
-
 
 
 @pytest.mark.parametrize("command", ["/new", "/clear"])

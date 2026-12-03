@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 from pathlib import Path
 from typing import Any
@@ -85,32 +84,6 @@ async def _go(run: Prepared) -> ToolResult:
     return await run.execute()
 
 
-def _dump(tmp_path: Path, name: str) -> dict[str, Any]:
-    return json.loads((tmp_path / name).read_text())
-
-
-def _opt(argv: list[str], name: str) -> str:
-    return argv[argv.index(name) + 1]
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_esc_during_the_upscale_step_kills_it_and_removes_the_folder(
     tool: EditImageTool, ctx: ToolContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -139,25 +112,3 @@ async def test_esc_during_the_upscale_step_kills_it_and_removes_the_folder(
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
     assert list(temp.iterdir()) == []
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

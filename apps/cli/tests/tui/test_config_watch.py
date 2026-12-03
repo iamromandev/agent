@@ -22,9 +22,6 @@ from textual.widgets import OptionList
 
 from tests.tui.conftest import AppFactory, type_and_send, until
 
-SPACES = chr(0x2420) + chr(0xD7)  # how the dialog writes a run of spaces: the sign, a times sign, the count
-RLO = chr(0x202E)  # right-to-left override
-
 
 def _notices(app: AgentApp) -> list[str]:
     return [e.text for e in app.query(NoticeEntry)]
@@ -104,10 +101,6 @@ async def test_a_change_during_a_turn_is_one_warning_in_the_transcript(launch: L
         assert ".agent/settings.json" in text and "project trust revoked" in text
 
 
-
-
-
-
 async def _guardrails(pilot, app: AgentApp, count: int) -> str:
     await type_and_send(pilot, "/guardrails")
     await until(pilot, lambda: sum("Protected:" in n for n in _notices(app)) == count)
@@ -152,8 +145,6 @@ def _held_world() -> None:
     GlobalMarker(marker_path()).write(["~/.config/agent/settings.json"])
 
 
-
-
 def _held_extras() -> None:
     """A deny rule, a keepEnv name and one global command, skill, agent and workflow (hostile names escaped)."""
     from core.engine.workflows.loader import builtin_dir
@@ -173,8 +164,6 @@ def _held_extras() -> None:
     (config / "workflows" / "gw.json").write_bytes((builtin_dir() / "reel.json").read_bytes())
 
 
-
-
 async def test_trust_says_what_returns_only_at_the_next_launch(launch: Launch) -> None:
     _held_world()
     _held_extras()
@@ -188,10 +177,6 @@ async def test_trust_says_what_returns_only_at_the_next_launch(launch: Launch) -
         [line] = [n for n in _notices(app) if "global config trusted" in n]
         assert "keepEnv and the global commands, skills, agents and workflows return at the next launch" in line
         assert app.commands.get("gc") is None  # read once at launch: not before the next one
-
-
-
-
 
 
 async def test_dont_trust_keeps_the_global_config_off_and_the_marker(launch: Launch) -> None:
@@ -211,10 +196,6 @@ async def test_dont_trust_keeps_the_global_config_off_and_the_marker(launch: Lau
     assert GlobalMarker(marker_path()).exists()
 
 
-
-
-
-
 async def test_the_global_dialog_comes_before_the_project_server_prompt_which_lists_only_project_servers(
     launch: Launch,
 ) -> None:
@@ -230,10 +211,6 @@ async def test_the_global_dialog_comes_before_the_project_server_prompt_which_li
         assert [s.name for s in app.screen.servers] == ["p"]  # ty: ignore[unresolved-attribute]
 
 
-
-
-
-
 async def test_without_a_marker_there_is_no_global_dialog(launch: Launch) -> None:
     _global(["bash(ls)"], {"g": {"command": "srv"}})
     app = launch.app()
@@ -242,7 +219,3 @@ async def test_without_a_marker_there_is_no_global_dialog(launch: Launch) -> Non
 
         assert not isinstance(app.screen, GlobalTrustScreen)
         assert launch.rt.permissions.rules.allow("bash", {"command": "ls"}, None) is not None
-
-
-
-

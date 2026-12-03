@@ -33,10 +33,6 @@ def _text(widget: Static) -> str:
     return content.plain if isinstance(content, Text) else str(content)
 
 
-
-
-
-
 async def test_descriptions_and_file_names_are_shown_as_plain_escaped_text_never_markup() -> None:
     app = Host()
     async with app.run_test() as pilot:
@@ -48,10 +44,6 @@ async def test_descriptions_and_file_names_are_shown_as_plain_escaped_text_never
     assert "\x1b" not in str(label.label) and "\\x1b" in str(label.label)
     assert "A [red]x\\x1b[0m.py +1" in rows and "\x1b" not in rows
     assert "step limit" in str(label.label)
-
-
-
-
 
 
 def test_the_apply_dialog_is_one_of_the_screens_that_keep_the_apps_own_keys_out() -> None:

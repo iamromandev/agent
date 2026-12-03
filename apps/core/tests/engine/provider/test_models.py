@@ -24,13 +24,7 @@ class Cfg:
         self.model_fields_set = {"model"} if explicit else set()
 
 
-
-
 async def launch_notices(cfg: Cfg, flag: str | None, project: object, catalog: FakeCatalog) -> tuple[str, int, list[str], list[str]]:
     notices: list[str] = []
     model, window, warnings = await launch_model(cfg, flag, {"model": project}, catalog, notices=notices)
     return model, window, warnings, notices
-
-
-
-

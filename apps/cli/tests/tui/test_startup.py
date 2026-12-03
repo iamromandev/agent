@@ -8,13 +8,9 @@ from src.tui.widgets.transcript import NoticeEntry, UserEntry
 
 from tests.tui.conftest import AppFactory, reached, scripted, type_and_send, until
 
-UNREACHABLE = "Cannot reach Ollama at http://localhost:11434 — start it with `ollama serve`"
-
 
 def _notices(app) -> list[str]:
     return [e.text for e in app.query(NoticeEntry)]
-
-
 
 
 async def test_a_message_cancelled_during_the_recheck_stays_in_the_input(make_app: AppFactory) -> None:

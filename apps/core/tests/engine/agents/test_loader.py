@@ -33,53 +33,9 @@ def test_ac1_a_global_agent_is_loaded(dirs, tmp_path: Path) -> None:
     assert agents.names() == ["reviewer"]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_a_blank_model_warns_and_is_dropped(dirs, tmp_path: Path) -> None:
     glob, _, env = dirs
     (glob / "a.md").write_text("---\ndescription: d\nmodel:  \n---\nb")
     agents = load_agents(tmp_path / "ws", env)
     assert agents.get("a").model is None  # ty: ignore[unresolved-attribute]
     assert len(agents.warnings) == 1 and "model is empty" in agents.warnings[0]
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

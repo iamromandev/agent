@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 from core.engine.agents.loader import AgentDef, Agents
 from core.engine.approval import Decision
@@ -12,8 +12,7 @@ from core.engine.events import AgentEvent
 from core.engine.loop import Agent
 from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from core.engine.tools import default_tools, read_only_tools
-from core.engine.tools.base import Prepared, Tool, ToolContext, ToolResult
-from core.engine.web import FetchResponse
+from core.engine.tools.base import Tool, ToolContext
 from core.testing.fakes import FakeFetcher, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 
 URL = "https://example.com/docs"
@@ -24,16 +23,8 @@ def _call(call_id: str, name: str, **args: object) -> list[ProviderEvent | Gate]
     return [ToolCallEvent(ToolCall(call_id, name, dict(args))), Done(10, 5)]
 
 
-def _task(call_id: str = "t1", prompt: str = "find it") -> list[ProviderEvent | Gate]:
-    return _call(call_id, "task", description="look around", prompt=prompt)
-
-
 def _say(text: str, used: int = 2) -> list[ProviderEvent | Gate]:
     return [TextDelta(text), Done(used, 1)]
-
-
-def _page() -> FetchResponse:
-    return FetchResponse(URL, 200, "OK", "text/plain", None, b"hello", 5)
 
 
 def _make(
@@ -77,27 +68,6 @@ def _tool_message(agent: Agent, call_id: str) -> str:
     return next(m.content for m in agent.history if m.role == "tool" and m.tool_call_id == call_id)
 
 
-
-
-
-
-
-
-
-
-class _Extra(Tool):
-    name: ClassVar[str] = "ext_echo"
-    description: ClassVar[str] = "an extra tool"
-    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {}, "required": []}
-    needs_approval: ClassVar[bool] = True
-
-    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
-        async def run() -> ToolResult:
-            return ToolResult("echoed", False, "ok")
-
-        return Prepared(None, run)
-
-
 def _agents(*items: AgentDef) -> Agents:
     return Agents({a.name: a for a in items}, ())
 
@@ -110,29 +80,7 @@ def _agent_task(agent: object, call_id: str = "t1", prompt: str = "p") -> list[P
     return _call(call_id, "task", description="review", prompt=prompt, agent=agent)
 
 
-
-
-
-
-
-
-
-
-
-
 async def test_a_custom_agent_with_no_valid_tools_gets_none(ctx: ToolContext) -> None:
     agent, provider, _ = _make(ctx, [_agent_task("a"), _say("r"), _say("done")], agents=_agents(_def("a", tools=())))
     await _run(agent)
     assert provider.requests[1][1] == []
-
-
-
-
-
-
-
-
-
-
-
-

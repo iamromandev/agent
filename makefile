@@ -23,7 +23,6 @@ check: # Lint + typecheck every stack
 test: # Run the API, core and CLI test suites
 	$(MOON) run api:test core:test cli:test
 
-
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
 
@@ -76,7 +75,6 @@ api-logs: # Follow the API container logs
 api-migrate: # Run database migrations
 	$(MOON) run api:migrate
 
-
 api-install: # Install API dependencies
 	$(MOON) run api:install
 
@@ -108,7 +106,6 @@ core-check-ci: # Lint + typecheck core without fixing anything (what CI runs)
 core-test: # Run the core test suite
 	$(MOON) run core:test
 
-
 ## cli — delegates to apps/cli/moon.yml
 cli-sync: # Install the CLI dependencies into apps/cli/.venv
 	$(MOON) run cli:sync
@@ -124,7 +121,6 @@ cli-check-ci: # Lint + typecheck the CLI without fixing anything (what CI runs)
 
 cli-test: # Run the CLI test suite
 	$(MOON) run cli:test
-
 
 cli-run: # Run the CLI, e.g. make cli-run ARGS="health check"
 	$(MOON) run cli:run -- $(ARGS)

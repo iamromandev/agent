@@ -130,34 +130,6 @@ async def test_a_bash_that_rewrites_the_project_settings_warns_once_and_revokes(
     assert not world.allowed()
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_undo_still_reports_a_watched_file_the_turn_did_not_change(world: World) -> None:
     agent, _ = world.agent([_call("w1", "write", path=".agent/settings.json", content="{}"), _say()], [ONCE])
     await _run(agent)
@@ -168,5 +140,3 @@ async def test_undo_still_reports_a_watched_file_the_turn_did_not_change(world: 
     [text] = world.warnings
     assert ".agent/mcp.json" in text and ".agent/settings.json" not in text
     assert not world.allowed()
-
-

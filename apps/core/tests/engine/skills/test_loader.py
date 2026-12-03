@@ -33,29 +33,9 @@ def make(base: Path, name: str, text: str | bytes | None = None, description: st
     return folder
 
 
-def gdir(home: Path) -> Path:
-    return home / "agent" / "skills"
-
-
-def pdir(ws: Path) -> Path:
-    return ws / ".agent" / "skills"
-
-
-
-
-
-
-
-
-
-
 def test_ac5_symlinked_project_skills_dir_is_refused(ws: Path, home: Path, tmp_path: Path) -> None:
     make(tmp_path / "other", "x")
     (ws / ".agent").mkdir()
     (ws / ".agent" / "skills").symlink_to(tmp_path / "other")
     skills = load_skills(ws, env(home))
     assert not skills.by_name and len(skills.warnings) == 1
-
-
-
-

@@ -43,8 +43,6 @@ def opened(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[Path, 
     return calls
 
 
-
-
 def test_resume_without_a_value_opens_the_picker(opened: list[tuple[Path, StartChoice]]) -> None:
     result = runner.invoke(app, ["--resume"])
 
@@ -52,18 +50,10 @@ def test_resume_without_a_value_opens_the_picker(opened: list[tuple[Path, StartC
     assert opened == [(Path.cwd(), StartChoice("pick"))]
 
 
-
-
-
-
 def test_without_model_run_gets_none(opened: Opened) -> None:
     runner.invoke(app, [])
 
     assert opened.models == [None]
-
-
-
-
 
 
 @pytest.mark.parametrize(
@@ -117,10 +107,6 @@ def test_serve_runs_the_daemon_for_this_folder_and_passes_its_exit_code(
     assert daemon_calls[-1] == ("serve", other)
 
 
-
-
-
-
 def test_stop_reports_an_unusable_run_folder_in_one_line_and_exits_1(
     daemon_calls: DaemonCalls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -134,7 +120,3 @@ def test_stop_reports_an_unusable_run_folder_in_one_line_and_exits_1(
     result = runner.invoke(app, ["stop"])
     assert result.exit_code == 1
     assert result.output.strip() == "agent stop: /x/agent/run is not owned by the current user"
-
-
-
-

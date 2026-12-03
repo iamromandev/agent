@@ -73,9 +73,6 @@ def launch(make_app: AppFactory, tmp_path: Path) -> Launch:
     return Launch(make_app, tmp_path)
 
 
-PRE = {"PreToolUse": [{"matcher": "read", "command": "check-read"}]}
-
-
 def _is_prompt(app: AgentApp) -> bool:
     screen = app.screen
     if not isinstance(screen, PermissionTrustScreen):
@@ -102,10 +99,6 @@ def _labels(app: AgentApp) -> list[str]:
 
 def _tool_results(app: AgentApp) -> list[str]:
     return [m.content for m in app.agent.history if m.role == "tool"]
-
-
-
-
 
 
 async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_hub_run_it(launch: Launch) -> None:
@@ -135,10 +128,6 @@ async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_hub_run_i
         assert hub.untrusted() == []
 
 
-
-
-
-
 async def test_lsp_command_says_it_is_off_and_help_lists_it(launch: Launch) -> None:
     app = launch.app()
     async with app.run_test() as pilot:
@@ -147,15 +136,7 @@ async def test_lsp_command_says_it_is_off_and_help_lists_it(launch: Launch) -> N
     assert "/lsp" in HELP
 
 
-
-
-
-
 # UserPromptSubmit, Stop, SessionStart
-
-
-def _system_notes(app: AgentApp, request: int = 0) -> list[str]:
-    return [m.content for m in scripted(app).requests[request][0][1:] if m.role == "system"]
 
 
 async def test_ac9_a_blocking_prompt_hook_leaves_the_history_alone_and_puts_the_prompt_back(launch: Launch) -> None:
@@ -175,10 +156,6 @@ async def test_ac9_a_blocking_prompt_hook_leaves_the_history_alone_and_puts_the_
         assert launch.runner.calls[0][1]["prompt"] == "hello there"
 
 
-
-
-
-
 def _start(launch: Launch, script: Script | None = None, **kwargs: object) -> AgentApp:
     launch.write(launch.global_path, hooks={"SessionStart": [{"command": "hello"}]})
     return launch.app(script, **kwargs)
@@ -193,10 +170,6 @@ async def test_continue_with_nothing_to_resume_is_startup(launch: Launch) -> Non
     async with app.run_test() as pilot:
         await settled(app)
         await until(pilot, lambda: _sources(launch) == ["startup"])
-
-
-
-
 
 
 class SlowStart(FakeRunner):
@@ -241,10 +214,6 @@ async def test_a_message_typed_while_a_session_start_hook_runs_is_bounced_and_ke
         assert [m.role for m in app.agent.history] == ["user", "assistant"]
 
 
-
-
-
-
 async def test_without_session_start_hooks_no_worker_is_started_and_ctrl_c_right_at_launch_quits(
     launch: Launch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -262,5 +231,3 @@ async def test_without_session_start_hooks_no_worker_is_started_and_ctrl_c_right
         await until(pilot, lambda: not app.is_running)
 
     assert "session-start" not in groups
-
-

@@ -25,21 +25,9 @@ async def run(searcher: FakeSearcher, ctx: ToolContext, **args: object) -> ToolR
     return await prepared.execute()
 
 
-
-
-
-
-
-
-
-
-
-
 async def test_501_char_query_is_refused_and_500_is_accepted(ctx: ToolContext) -> None:
     searcher = FakeSearcher([hit(1)])
     result = await WebSearch(searcher).prepare({"query": "q" * 501}, ctx)
     assert isinstance(result, ToolResult) and result.is_error and "longer than 500" in result.output
     assert searcher.calls == []
     assert isinstance(await WebSearch(searcher).prepare({"query": "q" * 500}, ctx), Prepared)
-
-

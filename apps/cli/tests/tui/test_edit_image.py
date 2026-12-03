@@ -45,10 +45,6 @@ async def _paste(pilot, app) -> None:
     await until(pilot, lambda: "[image 1" in app.query_one(AttachmentPanel).plain)
 
 
-
-
-
-
 REPLY = [TextDelta("ok"), Done(1, 1)]
 NOTE = PASTED_NOTE.format(labels="clipboard:1 (PNG, 40\u00d730)")
 
@@ -78,5 +74,3 @@ async def test_a_merged_queue_turn_labels_the_images_that_turn_took(
         await settled(app)
         await pilot.pause()
         assert _user_contents(app) == ["first", f"second\n\n{NOTE}"]
-
-

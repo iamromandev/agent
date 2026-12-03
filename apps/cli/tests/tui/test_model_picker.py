@@ -36,10 +36,6 @@ def _catalog(**kwargs) -> FakeCatalog:
     return FakeCatalog(models, lengths={"fake": 32768}, **kwargs)
 
 
-
-
-
-
 async def test_escape_changes_nothing(make_app: AppFactory) -> None:
     app = make_app(catalog=_catalog())
     async with app.run_test() as pilot:
@@ -52,14 +48,6 @@ async def test_escape_changes_nothing(make_app: AppFactory) -> None:
         assert not app.host.switching
 
 
-
-
-
-
-def _busy(app) -> bool:
-    return any("busy" in n for n in _notices(app))
-
-
 async def test_a_second_bare_model_while_the_picker_is_open_is_refused(make_app: AppFactory) -> None:
     app = make_app(catalog=_catalog())
     async with app.run_test() as pilot:
@@ -68,10 +56,6 @@ async def test_a_second_bare_model_while_the_picker_is_open_is_refused(make_app:
         await pilot.pause(0.1)
         assert sum(isinstance(s, ModelPicker) for s in app.screen_stack) == 1
         assert any("already" in n for n in _notices(app))
-
-
-
-
 
 
 class _Slow(FakeCatalog):
@@ -93,22 +77,6 @@ async def test_a_lookup_timeout_shows_a_question_mark_and_a_warning(make_app: Ap
         await pilot.press("down", "enter")
         await until(pilot, lambda: app.query_one(StatusBar).model == "other")
         assert any("did not answer" in n for n in _notices(app))
-
-
-class _Boom(FakeCatalog):
-    where = "list"
-
-    async def list(self):
-        if self.where == "list":
-            raise RuntimeError("boom")
-        return await super().list()
-
-    async def context_length(self, name: str):
-        raise RuntimeError("boom")
-
-
-
-
 
 
 async def test_a_picker_is_not_opened_over_another_dialog(make_app: AppFactory) -> None:

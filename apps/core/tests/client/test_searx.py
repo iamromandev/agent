@@ -15,23 +15,3 @@ def _client(handler: Callable[[httpx.Request], httpx.Response], base: str = BASE
 
 def _json(results: Any) -> Callable[[httpx.Request], httpx.Response]:
     return lambda request: httpx.Response(200, json={"results": results})
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

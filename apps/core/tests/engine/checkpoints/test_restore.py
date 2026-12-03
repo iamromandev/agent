@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from core.engine.checkpoints import restore as restore_module
 from core.engine.checkpoints.restore import git_blob_sha, restore_checkpoint, restore_unsnapshotted
 from core.engine.checkpoints.store import CheckpointStore, DiffEntry
 from core.engine.guardrails.setup import Guardrails
@@ -69,89 +68,16 @@ async def test_an_added_file_the_user_changed_is_kept(store: CheckpointStore, ws
     assert kinds(result) == {"n.py": ("skipped", CHANGED)}
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # --- an added file is not always one the turn created ------------------------------------------------------
-
-
-
-
-
-
 
 
 # --- hard links, permissions -------------------------------------------------------------------------------
 
 
-@pytest.fixture
-def umask_077() -> object:
-    old = os.umask(0o077)
-    yield None
-    os.umask(old)
-
-
-
-
 # --- the folder is checked and used through one descriptor -------------------------------------------------
 
 
-@pytest.fixture
-def swap_parent(monkeypatch: pytest.MonkeyPatch, ws: Path, tmp_path: Path) -> Callable[[str, str], Path]:
-    """Right after the restore has checked a file inside `sub` (`_state`), or just before it writes one (`_write`),
-    replace `sub` by a link to an outside folder that holds the same file: what a path-based restore would touch."""
-    outside = tmp_path / "outside"
-
-    def arm(name: str, hook: str) -> Path:
-        outside.mkdir()
-        (outside / name).write_text("same")
-        real = getattr(restore_module, hook)
-        done: list[bool] = []
-
-        def swap() -> None:
-            if not done:
-                done.append(True)
-                os.rename(ws / "sub", ws / "sub-moved")
-                os.symlink(outside, ws / "sub")
-
-        def spying(*args: object, **kwargs: object) -> object:
-            if hook == "_write":
-                swap()
-            result = real(*args, **kwargs)
-            if hook == "_state":
-                swap()
-            return result
-
-        monkeypatch.setattr(restore_module, hook, spying)
-        return outside
-
-    return arm
-
-
 # --- folders and what the user made ------------------------------------------------------------------------
-
-
-@pytest.fixture
-def no_birth_times(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A file system without birth times (tmpfs on older kernels, NFS, FUSE): only `ctime` is left."""
-    monkeypatch.setattr(restore_module, "birth_time", lambda *_: None)
-
-
 
 
 # --- files the checkpoints leave out, changed through write/edit ------------------------------------------
@@ -173,8 +99,6 @@ def write_turn(ws: Path, *changes: tuple[str, bytes]) -> UndoTurn:
     return turn
 
 
-
-
 def test_a_file_the_checkpoint_diff_already_covers_is_left_to_it(ws: Path) -> None:
     (ws / "a.py").write_text("old")
     turn = write_turn(ws, ("a.py", b"new"))
@@ -186,34 +110,4 @@ def test_a_file_the_checkpoint_diff_already_covers_is_left_to_it(ws: Path) -> No
     assert (ws / "a.py").read_text() == "new"
 
 
-
-
-
-
 FILE = 0o100644
-
-
-def _entry(path: str, write: bytes | None, now: bytes | None) -> DiffEntry:
-    """A forward entry: `write` is what goes in (None: delete), `now` what the workspace must hold (None: absent)."""
-    return DiffEntry(
-        path,
-        FILE if write is not None else 0,
-        None if write is None else git_blob_sha(write),
-        FILE if now is not None else 0,
-        None if now is None else git_blob_sha(now),
-    )
-
-
-def _forward(ws: Path, entries: list[DiffEntry], *contents: bytes) -> UndoResult:
-    blobs = {git_blob_sha(c): c for c in contents}
-    return restore_checkpoint(entries, blobs, ws, forward=True)
-
-
-
-
-
-
-
-
-
-

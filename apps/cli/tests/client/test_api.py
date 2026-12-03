@@ -14,7 +14,3 @@ def test_health_returns_the_envelope_data() -> None:
         return httpx.Response(200, json={"status": "success", "code": 200, "data": {"version": "1.2.3"}})
 
     assert _client(handler).health() == {"version": "1.2.3"}
-
-
-
-

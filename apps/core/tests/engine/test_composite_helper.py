@@ -24,12 +24,6 @@ def run(*args: object) -> subprocess.CompletedProcess[str]:
     return subprocess.run(argv, capture_output=True, text=True, timeout=60)
 
 
-def gradient(width: int, height: int) -> Image.Image:
-    x = np.arange(width, dtype=np.uint8)[None, :].repeat(height, 0)
-    y = np.arange(height, dtype=np.uint8)[:, None].repeat(width, 1)
-    return Image.fromarray(np.stack([x, y, (x // 2 + y // 2).astype(np.uint8)], axis=2), "RGB")
-
-
 def solid(width: int, height: int, color: tuple[int, int, int]) -> Image.Image:
     return Image.new("RGB", (width, height), color)
 
@@ -64,12 +58,6 @@ def composite(
 RED = (255, 0, 0)
 
 
-
-
-
-
-
-
 def test_feather_blends_the_edge_and_leaves_pixels_beyond_it_exact(tmp_path: Path) -> None:
     src = solid(200, 100, (0, 0, 0))
     src.save(tmp_path / "s.png")
@@ -79,24 +67,6 @@ def test_feather_blends_the_edge_and_leaves_pixels_beyond_it_exact(tmp_path: Pat
     assert (row[109:] == 0).all()
     assert any(0 < v < 240 for v in row[92:109])
     assert all(a >= b for a, b in itertools.pairwise(row))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _mflux_load(path: Path) -> np.ndarray:
@@ -119,17 +89,3 @@ def test_a_16_bit_grayscale_source_is_decoded_exactly_like_mflux(tmp_path: Path,
     (tmp_path / "s.png").write_bytes(buffer.getvalue())
     out = composite(tmp_path, tmp_path / "s.png", solid(10, 10, RED), (10, 10), region=[rect(0, 0, 5, 10)])
     assert (out[:, 5:] == _mflux_load(tmp_path / "s.png")[:, 5:]).all()
-
-
-
-
-
-
-
-
-
-
-
-
-
-

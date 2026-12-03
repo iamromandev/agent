@@ -35,16 +35,6 @@ async def _bash(command: str, workspace: Path) -> ToolResult:
     return await prepared.execute()
 
 
-
-
-
-
-
-
-
-
-
-
 async def _terminal_argv(monkeypatch: pytest.MonkeyPatch, workspace: Path, command: str | None) -> list[str]:
     from core.engine.terminal import manager as terminal_manager
     from core.engine.terminal.manager import TerminalError, TerminalManager
@@ -63,9 +53,3 @@ async def _terminal_argv(monkeypatch: pytest.MonkeyPatch, workspace: Path, comma
 
 async def test_term_start_spawns_the_shell_directly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert await _terminal_argv(monkeypatch, tmp_path, "true") == ["/bin/sh", "-c", "true"]
-
-
-
-
-
-

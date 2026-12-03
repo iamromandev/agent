@@ -16,11 +16,8 @@ from core.engine.imagegen import (
 )
 
 FILES = ("seedvr2_ema_3b_fp16.safetensors", "ema_vae_fp16.safetensors")
-FILES_7B = ("seedvr2_ema_7b_fp16.safetensors", "ema_vae_fp16.safetensors")
 REPO = "numz/SeedVR2_comfyUI"
 REVISION = "09ced71023636e9bc8cdf9cdecfb2625d1e691e8"
-
-
 
 
 def test_the_constants_are_the_spiked_ones() -> None:
@@ -29,16 +26,6 @@ def test_the_constants_are_the_spiked_ones() -> None:
     assert UPSCALE_EXTRA == ("--low-ram", "--quantize", "8")
     assert UPSCALE_SCALES == (2, 3, 4)
     assert MAX_UPSCALE_SIDE == 2048
-
-
-
-
-
-
-
-
-
-
 
 
 def _snapshot(hub: Path, names: list[str], nested: bool = True, rev: str = REVISION) -> Path:
@@ -57,22 +44,6 @@ def _snapshot(hub: Path, names: list[str], nested: bool = True, rev: str = REVIS
         else:
             (snap / name).write_bytes(b"x" * 10)
     return repo
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _generator(tmp_path: Path, **kwargs: object) -> MfluxGenerator:
@@ -94,15 +65,3 @@ def test_the_upscale_argv_is_one_item_per_value(tmp_path: Path) -> None:
         "--output", str(out / "image.png"),
         "--no-exif",
     ]  # fmt: skip
-
-
-
-
-
-
-
-
-
-
-
-

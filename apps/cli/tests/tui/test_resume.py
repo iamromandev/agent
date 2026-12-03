@@ -27,10 +27,6 @@ def _files(tmp_path: Path) -> list[Path]:
     return sorted(root.rglob("*.jsonl")) if root.exists() else []
 
 
-
-
-
-
 async def test_an_unreadable_session_file_is_skipped_with_a_warning(
     make_app: AppFactory, save_session: SaveSession, tmp_path: Path
 ) -> None:
@@ -43,10 +39,6 @@ async def test_an_unreadable_session_file_is_skipped_with_a_warning(
 
         assert "⚠ Skipped 1 unreadable session file(s)" in _notices(app)
         assert [e.text for e in app.query(UserEntry)] == ["good"]
-
-
-
-
 
 
 # --- the start worker holds the session switch from the first line ------------------------------

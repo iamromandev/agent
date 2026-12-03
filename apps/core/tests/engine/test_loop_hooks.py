@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from core.engine.approval import Decision
-from core.engine.events import AgentEvent, Notice, TurnEnded
+from core.engine.events import AgentEvent, TurnEnded
 from core.engine.guardrails.setup import prepare as prepare_guard
 from core.engine.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
 from core.engine.hooks.runner import HookRun
@@ -98,30 +98,6 @@ def tool_message(agent: Agent, call_id: str) -> str:
     return next(m.content for m in agent.history if m.role == "tool" and m.tool_call_id == call_id)
 
 
-
-
-
-
-
-
-def post_calls(runner: FakeRunner) -> list[str]:
-    return [c[1]["tool"] for c in runner.calls if c[1]["event"] == "PostToolUse"]
-
-
-class RaisingEmit:
-    """An event sink that fails for the hook's notices, as a broken UI callback might."""
-
-    def __init__(self) -> None:
-        self.events: list[AgentEvent] = []
-
-    def __call__(self, event: AgentEvent) -> None:
-        if isinstance(event, Notice) and event.text.startswith("hook PostToolUse") and "context" in event.text:
-            raise RuntimeError("sink broke")
-        self.events.append(event)
-
-
-
-
 class HangingRunner:
     """A runner whose hooks never finish: the test cancels the turn while one runs."""
 
@@ -139,31 +115,11 @@ class HangingRunner:
         raise AssertionError("unreachable")
 
 
-
-
-
-
 # UserPromptSubmit, Stop and SessionStart
 
 
 def reply(text: str = "ok") -> list[ProviderEvent | Gate]:
     return [TextDelta(text), Done(1, 1)]
-
-
-def system_texts(messages: list) -> list[str]:
-    return [m.content for m in messages[1:] if m.role == "system"]
-
-
-
-
-def user_notes(agent: Agent) -> list[str]:
-    return [m.content for m in agent.history if m.role == "user" and m.content.startswith("[hook Stop]")]
-
-
-
-
-
-
 
 
 async def test_esc_during_a_stop_hook_kills_it_and_interrupts_the_turn(ctx: ToolContext) -> None:
@@ -179,15 +135,3 @@ async def test_esc_during_a_stop_hook_kills_it_and_interrupts_the_turn(ctx: Tool
         await task
 
     assert runner.cancelled and TurnEnded("interrupted") in events and not agent.busy
-
-
-
-
-async def _cancel_at(agent: Agent, gate: Gate, text: str, context: list[str]) -> None:
-    task = asyncio.ensure_future(agent.run_turn(text, lambda e: None, context=context))
-    await asyncio.wait_for(gate.reached.wait(), 5)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-
-

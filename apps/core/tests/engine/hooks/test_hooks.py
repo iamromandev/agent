@@ -21,20 +21,6 @@ def make(runner: FakeRunner, *entries: HookEntry, active: bool = True) -> Hooks:
     return Hooks(entries, [], runner, lambda: active, WORKSPACE)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_a_runner_that_raises_is_a_warning_never_an_exception() -> None:
     def boom(command: str, payload: dict) -> HookRun:
         raise RuntimeError("kaput")
@@ -43,5 +29,3 @@ async def test_a_runner_that_raises_is_a_warning_never_an_exception() -> None:
 
     [outcome] = decision.outcomes
     assert not decision.blocked and outcome.outcome == "warning" and "kaput" in outcome.text
-
-

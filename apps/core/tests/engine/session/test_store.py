@@ -8,15 +8,11 @@ from typing import Any
 import pytest
 from core.engine.provider.base import Message, ToolCall
 from core.engine.session.paths import workspace_dir
-from core.engine.session.recorder import FileRecorder
 from core.engine.session.records import SessionHeader, ToolMeta, dumps, message_to_obj
 from core.engine.session.store import (
-    LoadedSession,
     SessionStore,
 )
-from core.engine.usage import UsageRecord
 
-CLI_DIR = Path(__file__).resolve().parents[3]
 STAMP = "2026-11-12T15:03:18Z"
 
 
@@ -97,28 +93,10 @@ def embedded(message: Message, meta: ToolMeta | None = None) -> dict[str, Any]:
 # --- list -------------------------------------------------------------------------------------
 
 
-
-
-
-
-
-
 # --- find -------------------------------------------------------------------------------------
 
 
-@pytest.fixture
-def two_sessions(root: Path, workspace: Path) -> None:
-    write_session(root, workspace, "01JF3KAAAAAAAAAAAAAAAAAAAA", [user("a")], mtime=1_000)
-    write_session(root, workspace, "01JF3MBBBBBBBBBBBBBBBBBBBB", [user("b")], mtime=2_000)
-
-
-
-
-
-
 # --- load -------------------------------------------------------------------------------------
-
-
 
 
 def test_load_ignores_blank_lines_and_unknown_record_types(
@@ -130,18 +108,6 @@ def test_load_ignores_blank_lines_and_unknown_record_types(
     loaded = store.load("01AAAAAAAAAAAAAAAAAAAAAAAA")
     assert [m.content for m in loaded.history] == ["one"]
     assert loaded.skipped_lines == 0
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # --- crash safety (NFR1) ----------------------------------------------------------------------
@@ -165,91 +131,25 @@ while True:
 
 # --- lone surrogates and non-UTF-8 workspace paths ----------------------------------------------
 
-LONE = "bad \ud800 text \udfff end"
-
-
-def record_and_load(root: Path, workspace: Path, messages: list[Message]) -> LoadedSession:
-    recorder = FileRecorder(workspace_dir(root, workspace), workspace)
-    try:
-        for message in messages:
-            recorder.message(message, None)
-    finally:
-        recorder.close()
-    [info] = SessionStore(root, workspace).list()
-    return SessionStore(root, workspace).load(info.id)
-
 
 # --- resuming after a cut tail ------------------------------------------------------------------
-
-
-def started_session(root: Path, workspace: Path, messages: list[Message]) -> Path:
-    recorder = FileRecorder(workspace_dir(root, workspace), workspace)
-    for message in messages:
-        recorder.message(message, None)
-    recorder.close()
-    assert recorder.path is not None
-    return recorder.path
 
 
 # --- deeply nested JSON and absurd timestamps ---------------------------------------------------
 
 DEEP = b"[" * 200_000
-DEEP_ID = "01DDDDDDDDDDDDDDDDDDDDDDDD"
-
-
 
 
 # --- the id is the file name --------------------------------------------------------------------
 
-ORIGINAL_ID = "01OOOOOOOOOOOOOOOOOOOOOOOO"
-COPY_ID = "01CCCCCCCCCCCCCCCCCCCCCCCC"
-
-
-
-
-
 
 # --- symlinks and special files -----------------------------------------------------------------
-
-LINK_ID = "01LLLLLLLLLLLLLLLLLLLLLLLL"
-
-
-def symlinked_session(root: Path, workspace: Path, tmp_path: Path) -> tuple[Path, Path]:
-    """A valid session file kept elsewhere, with a symlink to it where the store looks."""
-    real = write_session(root, workspace, LINK_ID, [user("x")], title="t")
-    target = real.rename(tmp_path / "elsewhere.jsonl")
-    real.symlink_to(target)
-    return real, target
-
-
-
-
 
 
 # --- undo records ------------------------------------------------------------------------------
 
 
-def undo_record(keep: object) -> dict[str, Any]:
-    return {"type": "undo", "keep": keep, "at": STAMP}
-
-
-def three_turns() -> list[dict[str, Any]]:
-    return [user("one"), assistant("a1"), user("two"), assistant("a2"), user("three"), assistant("a3")]
-
-
-
-
-
-
 # --- todo list ---------------------------------------------------------------------------------
-
-
-def todo_turn(call_id: str, *pairs: tuple[str, str], ok: bool = True) -> list[dict[str, Any]]:
-    items = [{"content": c, "status": s} for c, s in pairs]
-    records = [assistant("", [ToolCall(call_id, "todo", {"items": items})])]
-    if ok:
-        records.append(tool(call_id, "todo", "Updated", ToolMeta("todo", "x")))
-    return records
 
 
 # --- model switches ---------------------------------------------------------------------------
@@ -257,8 +157,6 @@ def todo_turn(call_id: str, *pairs: tuple[str, str], ok: bool = True) -> list[di
 
 def model_record(name: str, window: int) -> dict[str, Any]:
     return {"type": "model", "at": STAMP, "model": name, "window": window}
-
-
 
 
 def test_an_undo_that_cuts_back_past_a_model_notice_removes_it(
@@ -278,39 +176,6 @@ def test_an_undo_that_cuts_back_past_a_model_notice_removes_it(
 # --- usage records -----------------------------------------------------------------------------
 
 
-def usage_obj(model: str = "m", i: int = 100, o: int = 20, ms: int = 1000, compaction: bool = False) -> dict[str, Any]:
-    return UsageRecord(model, i, o, ms, compaction, STAMP).to_obj()
-
-
-def load_records(store: SessionStore, root: Path, workspace: Path, records: list[dict[str, Any]]) -> LoadedSession:
-    write_session(root, workspace, "01AAAAAAAAAAAAAAAAAAAAAAAA", records)
-    return store.load("01AAAAAAAAAAAAAAAAAAAAAAAA")
-
-
-
-
-
-
-def new_header(workspace: Path) -> dict[str, Any]:
-    return SessionHeader("01AAAAAAAAAAAAAAAAAAAAAAAA", str(workspace.resolve()), STAMP, tracks_usage=True).to_obj()
-
-
 # --- images -----------------------------------------------------------------------------------
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"data"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

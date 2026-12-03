@@ -21,30 +21,6 @@ async def _collect(client: OllamaClient) -> list[dict]:
     return [chunk async for chunk in client.chat({"model": "m"})]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_models_read_timeout_is_not_unreachable() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ReadTimeout("slow", request=request)
@@ -54,23 +30,7 @@ async def test_models_read_timeout_is_not_unreachable() -> None:
     assert not isinstance(info.value, OllamaUnreachable)
 
 
-
-
 # tags, show and the catalog
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 @pytest.mark.parametrize(
@@ -84,13 +44,3 @@ async def test_catalog_reads_the_context_length(info: dict, expected: int | None
         return httpx.Response(200, json={"model_info": info})
 
     assert await OllamaCatalog(_client(handler)).context_length("m") == expected
-
-
-
-
-
-
-
-
-
-

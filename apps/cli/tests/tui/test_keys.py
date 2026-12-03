@@ -12,7 +12,3 @@ from src.tui.keys import encode
 )
 def test_a_key_is_encoded_as_a_terminal_would_send_it(key: str, character: str | None, expected: bytes) -> None:
     assert encode(key, character, app_cursor=False) == expected
-
-
-
-

@@ -24,29 +24,9 @@ def rows(s) -> dict[str, str]:
     return dict(s.lines)
 
 
-
-
-
-
-
-
-
-
 # --- workflow calls ---------------------------------------------------------------------------
-
-
-def wf_rec(i=40, o=10) -> UsageRecord:
-    return UsageRecord("m", i, o, 500, False, "2026-11-18T10:00:00Z", workflow=True)
-
-
-
-
 
 
 def test_workflow_flag_must_be_a_bool():
     with pytest.raises(RecordError):
         usage_from_obj({**rec().to_obj(), "workflow": 1})
-
-
-
-

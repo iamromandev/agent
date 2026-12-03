@@ -12,13 +12,6 @@ from textual.app import App, ComposeResult
 
 from tests.tui.conftest import AppFactory, reached, settled, until
 
-ENTRIES = [
-    ("review", "Review the diff", "project"),
-    ("redo", "Again", "global"),
-    ("help", "this help", None),
-    ("zed", "bad\x1b[31m", "global"),
-]
-
 
 class Host(App[None]):
     def compose(self) -> ComposeResult:
@@ -43,8 +36,6 @@ def _popup(app) -> CommandSuggestions:
     return app.query_one(CommandSuggestions)
 
 
-
-
 async def test_escape_closes_the_popup_and_does_not_interrupt_a_running_turn(make_app: AppFactory) -> None:
     gate = Gate()
     app = make_app([[gate, TextDelta("late"), Done(1, 1)]], commands=_commands())
@@ -67,10 +58,6 @@ async def test_escape_closes_the_popup_and_does_not_interrupt_a_running_turn(mak
         assert not any("interrupt" in n.text for n in app.query(NoticeEntry))
 
 
-
-
-
-
 async def test_tab_and_escape_with_the_terminal_focused_go_to_the_terminal(make_app: AppFactory) -> None:
     app = make_app(commands=_commands(), terminals=True)
     async with app.run_test() as pilot:
@@ -84,5 +71,3 @@ async def test_tab_and_escape_with_the_terminal_focused_go_to_the_terminal(make_
         assert app.agent.mode is Mode.BUILD
         assert not _popup(app).is_open
         assert app.query_one(ChatInput).text == "/re"
-
-

@@ -35,12 +35,6 @@ async def test_launch_warnings_about_agents_are_shown(make_app: AppFactory) -> N
         await until(pilot, lambda: any("a.md: no front matter" in n for n in _notices(app)))
 
 
-
-
-
-
-
-
 async def test_agents_marks_a_model_that_is_not_installed(make_app: AppFactory) -> None:
     import dataclasses
 

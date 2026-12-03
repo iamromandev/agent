@@ -50,10 +50,6 @@ async def test_before_any_turn_there_is_nothing_to_diff(make_app: AppFactory) ->
         assert not isinstance(app.screen, DiffScreen)
 
 
-
-
-
-
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 async def test_a_text_turn_with_checkpoints_says_no_files_changed_without_a_banner(
     make_app: AppFactory, tmp_path: Path
@@ -65,10 +61,6 @@ async def test_a_text_turn_with_checkpoints_says_no_files_changed_without_a_bann
         await type_and_send(pilot, "/diff")
         await until(pilot, lambda: "The last turn changed no files" in _notices(app))
         assert not any(n.startswith("checkpoints off") for n in _notices(app))
-
-
-
-
 
 
 @pytest.fixture
@@ -108,7 +100,3 @@ async def test_a_diff_still_building_when_a_message_is_sent_never_opens_over_the
 
         assert not isinstance(app.screen, DiffScreen)
         assert app.query_one(ChatInput).text == ""
-
-
-
-

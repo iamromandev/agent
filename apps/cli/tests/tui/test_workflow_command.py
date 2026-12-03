@@ -40,18 +40,12 @@ def _files(tmp_path: Path) -> list[str]:
     return sorted(p.name for p in tmp_path.glob(f"{RUN_GLOB}/*"))
 
 
-
-
 async def test_workflow_lists_the_loaded_workflows(make_app: AppFactory, tmp_path: Path) -> None:
     app, _ = _make(make_app, tmp_path, [])
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/workflow")
         await until(pilot, lambda: any("reel" in n for n in _notices(app)))
         assert any("make a reel" in n for n in _notices(app))
-
-
-
-
 
 
 async def test_a_run_needs_a_known_workflow_and_an_input(make_app: AppFactory, tmp_path: Path) -> None:
@@ -62,10 +56,6 @@ async def test_a_run_needs_a_known_workflow_and_an_input(make_app: AppFactory, t
         await type_and_send(pilot, "/workflow bogus")
         await until(pilot, lambda: any("usage: /workflow" in n for n in _notices(app)))
         assert not app.host.workflow_active
-
-
-
-
 
 
 def _slow(data):
@@ -93,10 +83,6 @@ async def test_esc_stops_a_run_and_resume_finishes_it(make_app: AppFactory, tmp_
         assert "slow.txt" in _files(tmp_path)
 
 
-
-
-
-
 async def test_a_failed_run_is_resumed_after_the_fix(make_app: AppFactory, tmp_path: Path) -> None:
     failing = {"on": True}
 
@@ -121,17 +107,11 @@ async def test_a_failed_run_is_resumed_after_the_fix(make_app: AppFactory, tmp_p
         assert "reel.mp4" in _files(tmp_path)
 
 
-
-
-
-
 async def test_the_usage_line_names_the_input_as_optional() -> None:
     from src.tui.app import WORKFLOW_USAGE
 
     assert "run <name> [input]" in WORKFLOW_USAGE
     assert "resume [id] [--redo <step>]" in WORKFLOW_USAGE
-
-
 
 
 async def _finish_reel(pilot, app) -> None:
@@ -142,8 +122,6 @@ async def _finish_reel(pilot, app) -> None:
     await settled(app)  # the run ended and its outcome is applied
 
 
-
-
 async def test_redo_flag_may_come_before_the_id(make_app: AppFactory, tmp_path: Path) -> None:
     app, _ = _make(make_app, tmp_path, [answer(scenes(1)), answer(scenes(1))])
     async with app.run_test() as pilot:
@@ -151,10 +129,6 @@ async def test_redo_flag_may_come_before_the_id(make_app: AppFactory, tmp_path: 
         run_id = next(tmp_path.glob(RUN_GLOB)).name
         await type_and_send(pilot, f"/workflow resume --redo story {run_id}")
         await until(pilot, lambda: any("nothing changed" in n for n in _notices(app)))
-
-
-
-
 
 
 async def _held(pilot, app, gate: Gate) -> None:
@@ -191,16 +165,10 @@ async def test_image_pull_is_refused_during_a_run_but_status_and_cancel_work(
         await until(pilot, lambda: not app.host.workflow_active)
 
 
-
-
 def _plan_screen(app) -> ApprovalScreen:
     screen = app.screen
     assert isinstance(screen, ApprovalScreen)
     return screen
-
-
-
-
 
 
 async def test_the_plan_dialog_lists_at_most_forty_calls(make_app: AppFactory, tmp_path: Path) -> None:
@@ -223,10 +191,6 @@ async def test_the_plan_dialog_lists_at_most_forty_calls(make_app: AppFactory, t
         await pilot.press("enter")
 
 
-
-
-
-
 async def test_esc_during_a_call_says_resume_continues_the_run(make_app: AppFactory, tmp_path: Path) -> None:
     gate = Gate()
     app, _ = _held_app(make_app, tmp_path, gate)
@@ -236,9 +200,3 @@ async def test_esc_during_a_call_says_resume_continues_the_run(make_app: AppFact
         await settled(app)  # the run ended and its outcome is applied
         assert any("/workflow resume continues" in n for n in _notices(app))
         assert not any("nothing was saved" in n for n in _notices(app))
-
-
-
-
-
-

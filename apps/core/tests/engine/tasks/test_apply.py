@@ -14,7 +14,7 @@ from core.engine.checkpoints.git import find_git
 from core.engine.guardrails.setup import Guardrails
 from core.engine.tasks.apply import ApplyReport, ChosenJob, apply_jobs
 from core.engine.tasks.worktree import WorktreeStore
-from core.engine.undo import UndoLog, restore_turn
+from core.engine.undo import UndoLog
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 
@@ -52,25 +52,6 @@ def _tree(root: Path) -> dict[str, str]:
     }
 
 
-async def _jobs(
-    store: WorktreeStore, edits: list[dict[str, str | None]]
-) -> list[ChosenJob]:
-    """One copy per entry of `edits` (path -> new content, None deletes), all from one base."""
-    base = await store.base()
-    chosen = []
-    for number, files in enumerate(edits, 1):
-        wt = await store.create(base, f"job {number}")
-        for rel, content in files.items():
-            target = wt.folder / rel
-            if content is None:
-                target.unlink()
-            else:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(content)
-        chosen.append(ChosenJob(number, wt, await store.end(wt)))
-    return chosen
-
-
 def _never(path: Path) -> bool:
     return False
 
@@ -79,16 +60,6 @@ async def _apply(
     store: WorktreeStore, jobs: list[ChosenJob], repo: Path, log: UndoLog | None = None, protected=_never
 ) -> ApplyReport:
     return await apply_jobs(store, jobs, repo, protected, log)
-
-
-
-
-
-
-
-
-
-
 
 
 async def _jobs_with(store: WorktreeStore, *mutations: Callable[[Path], object]) -> list[ChosenJob]:
@@ -117,23 +88,6 @@ def _names(root: Path) -> dict[str, str]:
     return out
 
 
-async def _applied_and_undone(
-    store: WorktreeStore, jobs: list[ChosenJob], repo: Path
-) -> tuple[ApplyReport, dict[str, str], dict[str, str]]:
-    """(report, tree before, tree after the apply); then the file-level undo ran (checkpoints off)."""
-    before = _names(repo)
-    log = UndoLog(repo)
-    log.begin(0, "go")
-    report = await _apply(store, jobs, repo, log)
-    log.finish()
-    after = _names(repo)
-    turn = log.pop()
-    assert turn is not None
-    restore_turn(turn, repo)
-    assert _names(repo) == before
-    return report, before, after
-
-
 async def test_a_file_the_end_snapshot_leaves_out_because_it_grew_past_the_cap_is_not_deleted_and_the_copy_stays(
     repo: Path, tmp_path: Path
 ) -> None:
@@ -149,37 +103,3 @@ async def test_a_file_the_end_snapshot_leaves_out_because_it_grew_past_the_cap_i
     assert "left out of its snapshot" in report.skipped[0][2] and "copy by hand" in report.skipped[0][2]
     assert (repo / "b.txt").read_text() == "b2\n" and report.removed == [2]
     assert [w.id for w in store.list()] == [jobs[0].wt.id]
-
-
-
-
-
-
-
-
-
-
-def _link_new(w: Path) -> None:
-    (w / "link").symlink_to("a.txt")
-
-
-def _file_to_link(w: Path) -> None:
-    (w / "a.txt").unlink()
-    (w / "a.txt").symlink_to("b.txt")
-
-
-def _link_to_file(w: Path) -> None:
-    (w / "ln").unlink()
-    (w / "ln").write_text("plain\n")
-
-
-
-
-
-
-
-
-
-
-
-

@@ -53,35 +53,9 @@ def plan(workspace: Path, ctx: ToolContext, wf: Workflow | None = None, s: Scope
     return plan_calls(wf or workflow(**kw), s or scope(), tools(), ctx, rules or Rules.empty(), folder)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def test_the_run_folder_itself_is_not_a_valid_path(workspace: Path, ctx: ToolContext) -> None:
     with pytest.raises(PlanError, match="path leaves the run folder"):
         plan(workspace, ctx, wf=workflow(pic_path="{folder}"))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # --- input confinement ------------------------------------------------------------------------
@@ -104,20 +78,6 @@ def plan_video(workspace: Path, ctx: ToolContext, scene: dict[str, Any], **kw: A
     return plan(workspace, ctx, wf=video_wf(scene), s=scope(1, **kw))
 
 
-
-
-
-
 def test_an_input_in_a_list_is_checked(workspace: Path, ctx: ToolContext) -> None:
     with pytest.raises(PlanError, match="input"):
         plan_video(workspace, ctx, {"image": "{folder}/a.png", "references": ["{folder}/a.png", ".agent/x.png"]})
-
-
-
-
-
-
-
-
-
-

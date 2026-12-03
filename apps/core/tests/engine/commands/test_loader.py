@@ -12,26 +12,12 @@ from core.engine.commands.loader import (
 BUILTINS = {"help", "new"}
 
 
-
-
-
-
 def test_parse_last_description_wins_and_key_is_case_sensitive() -> None:
     assert parse("---\ndescription: a\nDescription: z\ndescription: b\n---\nx")[0] == "b"
 
 
-
-
-
-
-
-
 def cmd(body: str) -> Command:
     return Command("x", body, None, "project")
-
-
-
-
 
 
 @pytest.fixture
@@ -47,12 +33,6 @@ def load(dirs: tuple[Path, Path, dict[str, str]], builtins=BUILTINS):
     return load_commands(dirs[1].parent.parent, builtins, dirs[2])
 
 
-
-
-
-
-
-
 def test_project_symlink_file_refused_global_followed(dirs, tmp_path: Path) -> None:
     glob, proj, _ = dirs
     target = tmp_path / "t.md"
@@ -62,9 +42,3 @@ def test_project_symlink_file_refused_global_followed(dirs, tmp_path: Path) -> N
     result = load(dirs)
     assert list(result.by_name) == ["g"]
     assert len(result.warnings) == 1 and "symlink" in result.warnings[0]
-
-
-
-
-
-

@@ -15,13 +15,7 @@ def test_panel_lines_show_five_then_the_count() -> None:
     assert lines == [f"{n}" for n in range(5)] + ["and 2 more"]
 
 
-
-
-
-
 def test_panel_lines_escape_control_and_bidi_characters() -> None:
     (line,) = panel_lines([_q("a\x1b[2Jb‮c")])
     assert "\x1b" not in line and "‮" not in line
     assert line.startswith("a")
-
-

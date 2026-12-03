@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from core.engine.guardrails.setup import Guardrails
-from core.engine.imagegen import ImageGenError, ImageProgress, ImageRequest, MfluxGenerator
+from core.engine.imagegen import ImageGenError, ImageRequest, MfluxGenerator
 from core.testing.image_fakes import fake_mflux
 
 REQUEST = ImageRequest("a red --flag; $(touch x) 'q'", 512, 256, 7, 1234)
@@ -33,10 +33,6 @@ def out_dir(tmp_path: Path) -> Path:
 
 def _generator(tmp_path: Path, guard: Guardrails | None = None, timeout: float = 20, model: str = "x/y") -> MfluxGenerator:
     return MfluxGenerator(fake_mflux(tmp_path), model, timeout, guard or Guardrails.off(tmp_path))
-
-
-
-
 
 
 async def test_inputs_and_extra_arguments_go_into_the_argv(tmp_path: Path, out_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -62,18 +58,6 @@ async def test_inputs_and_extra_arguments_go_into_the_argv(tmp_path: Path, out_d
     ]  # fmt: skip
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 async def _pids(path: Path) -> list[int]:
     deadline = time.monotonic() + 5
     while not path.exists() or len(path.read_text().split()) < 2:
@@ -89,32 +73,6 @@ async def _all_gone(pids: list[int]) -> None:
         await asyncio.sleep(0.02)
 
 
-
-
-
-
-
-
-
-
-
-
-async def _progress(tmp_path: Path, out_dir: Path, mode: str, monkeypatch: pytest.MonkeyPatch, request: ImageRequest | None = None):
-    monkeypatch.setenv("FAKE_MFLUX_MODE", mode)
-    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
-    seen: list[ImageProgress] = []
-    await _generator(tmp_path).generate(request or ImageRequest("p", 256, 256, 9, 1), out_dir, on_progress=seen.append)
-    return seen
-
-
-
-
-
-
-
-
-
-
 async def test_failure_text_is_unchanged_by_progress(tmp_path: Path, out_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FAKE_MFLUX_MODE", "progressfail")
     with pytest.raises(ImageGenError) as info:
@@ -122,15 +80,3 @@ async def test_failure_text_is_unchanged_by_progress(tmp_path: Path, out_dir: Pa
     text = str(info.value)
     assert text.startswith("mflux failed (exit 1): ")
     assert "ValueError: real reason" in text and "it/s" not in text and "%|" not in text
-
-
-
-
-
-
-
-
-
-
-
-

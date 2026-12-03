@@ -13,7 +13,6 @@ import pytest
 from core.engine.provider.base import Message
 from core.engine.session.paths import workspace_dir
 from core.engine.session.recorder import FileRecorder, SessionWriteError
-from core.engine.usage import UsageRecord
 
 NOW = datetime(2026, 11, 12, 15, 3, 18, tzinfo=UTC)
 AC3_TEXT = "  Add   a --verbose\nflag to health check and also update the docs please  "
@@ -44,10 +43,6 @@ def lines(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in text.splitlines()]
 
 
-def raw_lines(path: Path) -> list[str]:
-    return path.read_bytes().decode().splitlines()
-
-
 @contextmanager
 def umask(value: int) -> Generator[None]:
     old = os.umask(value)
@@ -59,10 +54,6 @@ def umask(value: int) -> Generator[None]:
 
 def mode(path: Path) -> int:
     return stat.S_IMODE(path.stat().st_mode)
-
-
-
-
 
 
 def failing_write(
@@ -104,40 +95,8 @@ def test_a_short_write_is_an_error_and_the_line_is_completed_without_duplicates(
     ]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 # --- symlinks, ownership and folder modes -------------------------------------------------------
 
 
 def snapshot(path: Path) -> tuple[int, list[str]]:
     return mode(path), sorted(p.name for p in path.iterdir())
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def _usage(model: str = "m", i: int = 100) -> UsageRecord:
-    return UsageRecord(model, i, 20, 1500, False, "2026-11-18T10:00:00Z")
-
-
-
-

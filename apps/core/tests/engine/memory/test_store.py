@@ -15,42 +15,6 @@ def ws(tmp_path: Path) -> Path:
     return root
 
 
-def store_for(ws: Path, tmp_path: Path) -> MemoryStore:
-    return MemoryStore(ws, {"XDG_DATA_HOME": str(tmp_path / "data")}, tmp_path / "home")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_a_store_inside_the_workspace_turns_memory_off(ws: Path, tmp_path: Path) -> None:
     store = MemoryStore(ws, {"XDG_DATA_HOME": str(ws / "data")}, tmp_path / "home")
     assert store.problem is not None and "workspace" in store.problem
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

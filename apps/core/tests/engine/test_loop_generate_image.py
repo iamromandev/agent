@@ -99,31 +99,9 @@ def _rules(workspace: Path, tmp_path: Path, **settings: list[str]) -> Rules:
     return prepare(workspace, path, TrustStore(tmp_path / "trust.json"), {}).rules
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_undo_works_from_the_file_log_without_checkpoints(ctx: ToolContext, tmp_path: Path, workspace: Path) -> None:
     agent, _, _ = _agent(ctx, tmp_path, [ONCE])
     events = await _run(agent)
     assert (workspace / "icon.png").exists()
     await agent.undo(events.append)
     assert not (workspace / "icon.png").exists()
-
-

@@ -52,10 +52,6 @@ def _hub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
 
 
-
-
-
-
 async def test_status_shows_partial_and_a_local_folder(make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _cache(tmp_path, "org/edit", incomplete=True)
     local = tmp_path / "weights"
@@ -75,10 +71,6 @@ async def test_status_shows_partial_and_a_local_folder(make_app: AppFactory, tmp
     assert "edit: org/edit - partial" in text
 
 
-
-
-
-
 async def test_pull_runs_generate_then_edit_then_upscale(make_app: AppFactory, tmp_path: Path) -> None:
     _cache(tmp_path, "org/gen")
     _cache(tmp_path, "org/edit")
@@ -91,10 +83,6 @@ async def test_pull_runs_generate_then_edit_then_upscale(make_app: AppFactory, t
         assert app.query_one(StatusBar).background == ""
 
 
-
-
-
-
 async def test_pull_gen_runs_only_generate(make_app: AppFactory, tmp_path: Path) -> None:
     _cache(tmp_path, "org/gen")
     app = make_app(images=_puller(tmp_path))
@@ -103,10 +91,6 @@ async def test_pull_gen_runs_only_generate(make_app: AppFactory, tmp_path: Path)
         await until(pilot, lambda: any("generate model ready" in n for n in _notices(app)))
         await pilot.pause(0.2)
         assert not any("edit model" in n for n in _notices(app))
-
-
-
-
 
 
 def _gone(pid: int) -> bool:
@@ -130,10 +114,6 @@ async def test_a_pull_failure_is_shown_and_nothing_is_saved_to_the_session(
         await until(pilot, lambda: any("edit model pull failed: mflux failed (exit 1)" in n for n in _notices(app)))
         assert app.agent.history == []
     assert not list((tmp_path / "sess").rglob("*.jsonl"))
-
-
-
-
 
 
 async def test_pull_upscale_warms_only_the_upscaler(make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

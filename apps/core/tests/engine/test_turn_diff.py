@@ -35,35 +35,8 @@ def store(workspace: Path, tmp_path: Path) -> CheckpointStore:
     return CheckpointStore(workspace, tmp_path / "data", Guardrails.off(workspace), dict(os.environ))
 
 
-async def turn_around(store: CheckpointStore, change, *, large: bool = False) -> UndoTurn:
-    """An UndoTurn whose snapshots surround `change()`."""
-    first = await store.snapshot()
-    change()
-    second = await store.snapshot()
-    assert first is not None and second is not None
-    return UndoTurn(0, "p", before=first.commit, after=second.commit, skipped_large=second.skipped_large)
-
-
-async def diff_of(store: CheckpointStore, workspace: Path, turn: UndoTurn) -> TurnDiff:
-    return await build_diff(turn, store, workspace)
-
-
 def item(diff: TurnDiff, path: str) -> DiffItem:
     return next(i for i in diff.items if i.path == path)
-
-
-async def text_of(diff: TurnDiff, path: str) -> list[str]:
-    return [line.text for line in render_lines(await load_file(diff, item(diff, path)))]
-
-
-
-
-
-
-
-
-
-
 
 
 class FakeStore:
@@ -90,13 +63,6 @@ class FakeStore:
 # --- the file-log fallback ---------------------------------------------------------------------------------------
 
 
-def logged_write(log: UndoLog, path: Path, data: bytes) -> None:
-    log.before(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    log.after(path)
-
-
 def finished(log: UndoLog) -> UndoTurn:
     log.finish()
     turn = log.peek()
@@ -104,23 +70,7 @@ def finished(log: UndoLog) -> UndoTurn:
     return turn
 
 
-
-
-
-
-
-
-
-
-
-
 # --- bounded work, list-time facts, the other details ------------------------------------------------------------
-
-
-
-
-
-
 
 
 @needs_git
@@ -135,24 +85,6 @@ async def test_a_file_that_was_over_the_snapshot_cap_before_the_turn_is_modified
     assert [line.text for line in render_lines(await load_file(diff, diff.items[0]))] == ["too large: no diff"]
 
 
-def blank_lines(count: int) -> bytes:
-    return b"\n" * count
-
-
 def padded(first: bytes, count: int, last: bytes) -> bytes:
     """`count` blank lines between two different lines: nothing for the prefix/suffix trim to take off."""
     return first + b"\n" * count + last
-
-
-
-
-
-
-
-
-
-
-
-
-
-

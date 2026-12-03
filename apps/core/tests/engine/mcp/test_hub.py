@@ -38,18 +38,6 @@ async def ready(hub: McpHub, events: list[HubEvent], count: int = 1) -> None:
     await wait_until(lambda: sum(e[0] in ("ready", "failed") for e in events) >= count)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_kill_all_kills_every_connection_synchronously() -> None:
     a, b = FakeConnection(), FakeConnection()
     hub, events = make_hub(FakeConnector({"a": a, "b": b}), "a", "b")
@@ -58,19 +46,3 @@ async def test_kill_all_kills_every_connection_synchronously() -> None:
     hub.kill_all()
     assert (a.killed, b.killed) == (1, 1)
     await hub.close_all()
-
-
-
-
-
-
-
-
-
-
-def make_untrusted_hub(connector: FakeConnector, untrusted: frozenset[str] = frozenset({"db"})) -> tuple[McpHub, list[HubEvent]]:
-    configs = [ServerConfig("notes", "cmd"), ServerConfig("db", "psql", ("-h", "x"), source="project")]
-    hub = McpHub(connector, Path("/ws"), configs, 7.0, untrusted=untrusted)
-    events: list[HubEvent] = []
-    hub.listen(events.append)
-    return hub, events

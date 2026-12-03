@@ -46,12 +46,6 @@ def outputs(agent: Agent) -> list[str]:
 SAVE = {"action": "save", "name": "use-uv", "description": "Use uv", "body": "Run tests with uv."}
 
 
-
-
-
-
-
-
 async def test_plan_mode_refuses_save_but_allows_read_and_list(ws: Path, tmp_path: Path) -> None:
     agent, approver, store = build(
         ws, tmp_path, [], [SAVE, {"action": "list"}, {"action": "read", "name": "keep"}]
@@ -66,25 +60,7 @@ async def test_plan_mode_refuses_save_but_allows_read_and_list(ws: Path, tmp_pat
     assert approver.requests == [] and store.load().get("project", "use-uv") is None
 
 
-
-
 def _rules(allow: list[str] | None = None, deny: list[str] | None = None) -> Rules:
     none = RuleFile((), (), (), None, None)
     mine = RuleFile(tuple(parse_rule(t) for t in allow or []), tuple(parse_rule(t) for t in deny or []), (), None, None)
     return Rules(mine, none, True)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

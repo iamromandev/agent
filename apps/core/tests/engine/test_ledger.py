@@ -33,22 +33,6 @@ def digest(text: str) -> bytes:
     return hashlib.sha256(text.encode()).digest()
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def log_only(workspace: Path, *names: str, written: dict[str, str] | None = None) -> UndoTurn:
     t = turn()
     for name in names:
@@ -69,14 +53,6 @@ async def snap(store: CheckpointStore) -> str:
     return snapshot.commit
 
 
-
-
-
-
-
-
-
-
 @needs_git
 async def test_a_path_the_undone_turn_wrote_is_exempt_only_while_the_other_turn_left_it_as_written(tmp_path: Path) -> None:
     # Bug caught: dropping from the other turn's diff every path the undone turn logged, so the other session's
@@ -95,7 +71,3 @@ async def test_a_path_the_undone_turn_wrote_is_exempt_only_while_the_other_turn_
     found = await ledger.foreign_paths(mine, store, workspace)
 
     assert found == {"edited.py": CHANGED_BY_OTHER}
-
-
-
-

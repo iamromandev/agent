@@ -45,35 +45,8 @@ async def test_glob_outside_the_workspace_returns_absolute_paths(
     assert result.output.splitlines() == [str(outside / "x.py")]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def _git_init(root: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-
-
-@pytest.fixture
-def nested_repo(workspace: Path) -> Path:
-    (workspace / "top.py").write_text("top\n")
-    _git_init(workspace)
-    nested = workspace / "nested"
-    nested.mkdir()
-    _git_init(nested)
-    (nested / "in.py").write_text("inner\n")
-    return workspace
 
 
 # --- protected paths (guardrails AC6) -------------------------------------------------
@@ -86,11 +59,3 @@ def secrets(workspace: Path) -> Path:
     (workspace / "server.pem").write_text("password\n")
     (workspace / ".env.example").write_text("password=\n")
     return workspace
-
-
-
-
-
-
-
-

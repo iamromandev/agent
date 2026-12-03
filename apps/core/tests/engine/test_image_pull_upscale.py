@@ -35,35 +35,9 @@ def _nested(tmp_path: Path, sizes: dict[str, int], incomplete: str | None = None
         (repo / "blobs" / incomplete).write_bytes(b"y")
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def test_an_unrelated_stale_incomplete_does_not_make_a_complete_model_partial(tmp_path: Path) -> None:
     _nested(tmp_path, {FILES[0]: 700, FILES[1]: 90}, incomplete="zz.incomplete")
     assert model_status("upscale", "seedvr2-3b", _env(tmp_path)).state == "cached"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _puller(tmp_path: Path, hf: Path | None = None, disk: object = None, upscale: bool = True) -> ImagePuller:
@@ -80,15 +54,3 @@ def _puller(tmp_path: Path, hf: Path | None = None, disk: object = None, upscale
         ),
     }
     return ImagePuller(generators, hf, guard, env=_env(tmp_path), disk=disk or free_space)  # ty: ignore[invalid-argument-type]
-
-
-
-
-
-
-
-
-
-
-
-

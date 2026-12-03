@@ -9,7 +9,6 @@ import pytest
 from core.engine.skills.loader import FILE, builtin_skills_dir, parse_skill
 
 NAMES = ["commit", "debug", "tdd"]
-FORBIDDEN = {"skill", "task", "web_fetch", "term_start", "generate_image"}
 
 
 def body_of(name: str) -> str:
@@ -18,10 +17,6 @@ def body_of(name: str) -> str:
 
 def env(tmp_path: Path) -> dict[str, str]:
     return {"XDG_CONFIG_HOME": str(tmp_path / "cfg")}
-
-
-
-
 
 
 TOOLS = {"read", "glob", "grep", "edit", "write", "bash", "todo"}
@@ -38,15 +33,3 @@ KNOWN = {
 def test_ac6_bodies_name_only_known_words_in_backticks(name: str) -> None:
     ticked = set(re.findall(r"`(\S+)`", body_of(name)))
     assert not ticked - TOOLS - KNOWN
-
-
-
-
-
-
-
-
-
-
-
-

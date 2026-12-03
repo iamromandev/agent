@@ -41,8 +41,6 @@ async def test_a_server_that_exits_is_a_warning_that_names_it(make_app: AppFacto
         await until(pilot, lambda: any("mcp a exited: the server exited" in n for n in _notices(app)))
 
 
-
-
 # --- /mcp login and /mcp logout ---
 
 import contextlib  # noqa: E402
@@ -88,8 +86,6 @@ def _browser(opened: list[str], state: str = "S1") -> Any:
     return open_
 
 
-
-
 async def test_a_failed_login_is_a_warning_and_the_server_keeps_needing_login(
     make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -106,10 +102,6 @@ async def test_a_failed_login_is_a_warning_and_the_server_keeps_needing_login(
         assert [s.status for s in hub.states()] == ["needs login"]
         timeouts = [n for n in _notices(app) if "timed out" in n]
         assert len(timeouts) == 1 and "login timed out" in timeouts[0]  # one notice, and not `TimeoutError`
-
-
-
-
 
 
 async def test_mcp_with_an_unknown_subcommand_shows_usage(make_app: AppFactory, tmp_path: Path) -> None:

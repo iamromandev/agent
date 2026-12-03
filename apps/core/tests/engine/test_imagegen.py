@@ -13,19 +13,9 @@ def _python(folder: Path) -> Path:
     return python
 
 
-
-
-
-
 def test_find_mflux_is_none_when_the_file_is_not_executable(tmp_path: Path) -> None:
     (tmp_path / COMMAND).write_text("")
     assert find_mflux("darwin", "arm64", _python(tmp_path)) is None
-
-
-
-
-
-
 
 
 def _cache(root: Path, repo: str, snapshots: list[str]) -> None:
@@ -34,21 +24,3 @@ def _cache(root: Path, repo: str, snapshots: list[str]) -> None:
     for name in snapshots:
         (folder / name).mkdir()
         (folder / name / "weights.bin").write_text("x")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

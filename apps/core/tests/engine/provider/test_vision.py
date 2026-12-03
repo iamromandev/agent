@@ -18,16 +18,3 @@ async def test_a_failure_is_no_vision_with_one_warning_per_model() -> None:
     await check.has("b", warnings.append)
     assert len(warnings) == 2
     assert catalog.capability_calls == ["a", "a", "b"]  # a failure is not remembered: the next message asks again
-
-
-
-
-
-
-
-
-
-
-
-
-

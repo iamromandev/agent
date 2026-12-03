@@ -30,24 +30,6 @@ def frame(tmp: Path, source: Path, width: int, height: int) -> Image.Image:
     return image
 
 
-def near(pixel: tuple[int, ...], expected: tuple[int, int, int], slack: int = 3) -> bool:
-    return all(abs(a - b) <= slack for a, b in zip(pixel[:3], expected, strict=True))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def caption(tmp: Path, text: str) -> Image.Image:
     (tmp / "cap-0.txt").write_text(text, encoding="utf-8")
     done = run("caption", "--text-file", tmp / "cap-0.txt", "--out", tmp / "cap-0.png")
@@ -55,12 +37,6 @@ def caption(tmp: Path, text: str) -> Image.Image:
     image = Image.open(tmp / "cap-0.png")
     image.load()
     return image
-
-
-
-
-
-
 
 
 def _bomb_png(width: int, height: int) -> bytes:
@@ -78,11 +54,3 @@ def test_an_image_over_50_megapixels_exits_5(tmp_path: Path, size: tuple[int, in
     assert done.returncode == 5
     assert "50 megapixels" in done.stderr
     assert not (tmp_path / "o.png").exists()
-
-
-
-
-
-
-
-

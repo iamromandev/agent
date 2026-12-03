@@ -15,20 +15,6 @@ def write(path: Path, content: object) -> Path:
     return path
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # --- remote entries (R1-R3) ---
 
 import pytest  # noqa: E402
@@ -38,8 +24,6 @@ from core.engine.mcp.config import check_url  # noqa: E402
 def load_one(tmp_path: Path, entry: object) -> tuple[list[ServerConfig], list[str]]:
     loaded = load_file(write(tmp_path / "mcp.json", {"servers": {"r": entry}}), "global")
     return loaded.servers, loaded.warnings
-
-
 
 
 @pytest.mark.parametrize(
@@ -52,21 +36,9 @@ def test_a_bad_remote_entry_is_skipped_with_a_warning(tmp_path: Path, entry: obj
     assert len(warnings) == 1
 
 
-
-
-
-
-
-
 @pytest.mark.parametrize(
     ("url", "refused"),
     [("https://example.com/mcp", False)],
 )
 def test_check_url_applies_the_address_rule(url: str, refused: bool) -> None:
     assert (check_url(url) is not None) is refused
-
-
-
-
-
-

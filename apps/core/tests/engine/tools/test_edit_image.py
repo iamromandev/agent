@@ -70,8 +70,6 @@ async def _prepared(tool: EditImageTool, ctx: ToolContext, **args: Any) -> Prepa
     return result
 
 
-
-
 async def test_bad_arguments_are_invalid_errors_naming_the_argument(tool: EditImageTool, ctx: ToolContext) -> None:
     cases: list[tuple[dict[str, Any], str]] = [
         ({"prompt": ""}, "prompt"),
@@ -94,34 +92,6 @@ async def test_bad_arguments_are_invalid_errors_naming_the_argument(tool: EditIm
         assert result.summary == "invalid" and name in result.output, (args, result)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_progress_lines_follow_the_phases(tool: EditImageTool, ctx: ToolContext, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("core.engine.imagegen.PROGRESS_TICK", 0.02)
     monkeypatch.setenv("FAKE_MFLUX_MODE", "progress")
@@ -133,14 +103,3 @@ async def test_progress_lines_follow_the_phases(tool: EditImageTool, ctx: ToolCo
     texts = [e.text for e in events]
     assert all(isinstance(e, ToolProgress) for e in events)
     assert texts[0].startswith("starting") and any(t.startswith("step 2/4 ") for t in texts)
-
-
-
-
-
-
-
-
-
-
-

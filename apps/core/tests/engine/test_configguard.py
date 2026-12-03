@@ -12,9 +12,7 @@ from pathlib import Path
 import pytest
 from core.engine.configguard import ConfigGuard, GlobalMarker
 from core.engine.configwatch import Cause, ConfigWatch, WatchedSet
-from core.engine.format.config import FormatSetup, FormatterSpec
 from core.engine.format.runner import FormatHub
-from core.engine.guardrails.setup import Guardrails
 from core.engine.lsp.config import LspSetup, ServerSpec
 from core.engine.lsp.hub import LspHub
 from core.engine.mcp.trust import TrustStore
@@ -104,20 +102,6 @@ def _allowed(rules: Rules) -> bool:
     return rules.allow("bash", {"command": "ls"}, None) is not None
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_a_marker_that_is_removed_by_a_command_is_written_again(env: Env) -> None:
     env.marker.write(["old"])
     guard = env.guard(env.rules())
@@ -130,32 +114,6 @@ async def test_a_marker_that_is_removed_by_a_command_is_written_again(env: Env) 
     assert "marker" in env.warnings[0]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_the_marker_reads_back_its_time_and_files(env: Env) -> None:
     assert env.marker.read() is None
 
@@ -165,38 +123,6 @@ def test_the_marker_reads_back_its_time_and_files(env: Env) -> None:
     assert info is not None
     assert info.files == ("~/.config/agent/settings.json", "~/.config/agent/mcp.json")
     assert info.at is not None and info.at.tzinfo is not None
-
-
-
-
-def _global_rules(env: Env, allow: list[str]) -> Rules:
-    env.config.mkdir(parents=True, exist_ok=True)
-    (env.config / "settings.json").write_text(json.dumps({"permissions": {"allow": allow}}))
-    return prepare(env.workspace, env.config / "settings.json", env.perm_store).rules
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def _hub(env: Env, monkeypatch: pytest.MonkeyPatch) -> tuple[LspHub, Path]:
@@ -220,8 +146,6 @@ async def _run_both(hub: LspHub, env: Env, dump: Path) -> tuple[int, int]:
     return found[0], found[1]
 
 
-
-
 async def test_ac10_a_global_settings_change_stops_the_global_lsp_servers_only(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -241,12 +165,3 @@ async def test_ac10_a_global_settings_change_stops_the_global_lsp_servers_only(
     assert env.warnings[0].endswith("; LSP servers stopped")
     await hub.close()
     await assert_all_gone(proj_pid)
-
-
-
-
-def _format_hub(env: Env) -> FormatHub:
-    specs = tuple(FormatterSpec(name, ("/bin/true", "{file}"), frozenset({".py"}), {}, source) for name, source in (("proj", "project"), ("glob", "global")))
-    return FormatHub(FormatSetup(True, specs, (), ()), env.workspace, Guardrails.off(env.workspace), timeout=5)
-
-

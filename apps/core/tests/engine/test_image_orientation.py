@@ -29,14 +29,8 @@ def test_orientation_is_read_from_the_exif_segment(value: int, big: bool) -> Non
     assert jpeg_orientation(exif_jpeg(30, 20, value, big=big)) == value
 
 
-
-
 def _item(fmt: ImageFormat, data: bytes, width: int, height: int) -> InputImage:
     return InputImage("x", fmt, data, width, height, ("x", 1))
-
-
-
-
 
 
 def _pillow_image(fmt: str, width: int, height: int, orientation: int) -> bytes:
@@ -60,5 +54,3 @@ def test_oriented_size_reads_png_and_webp_exif_orientation(fmt: str, name: Image
     assert oriented_size(_item(name, data, 30, 20)) == (20, 30)
     plain = _pillow_image(fmt, 30, 20, 1)
     assert oriented_size(_item(name, plain, 30, 20)) == (30, 20)
-
-

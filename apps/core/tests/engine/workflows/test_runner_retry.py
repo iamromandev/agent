@@ -6,14 +6,12 @@ import asyncio
 import json
 import struct
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 from core.engine.workflows.manifest import load, save
 from core.engine.workflows.model import Workflow
-from core.engine.workflows.timings import TimingStore
-from core.testing.workflow_data import answer, reel_data, scenes, scenes_with, workflow
-from core.testing.workflow_fakes import WriteFileTool
+from core.testing.workflow_data import answer, scenes, scenes_with, workflow
 
 from tests.engine.workflows.test_runner import (
     FOLDER,
@@ -63,34 +61,6 @@ async def test_resume_asks_only_the_story_with_prompt_answer_and_error(tmp_path:
     assert f"The tool assemble_video refused the call video: {ERR}" in messages[3].content
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_esc_in_the_reask_after_a_declined_redo_leaves_the_manifest_alone(tmp_path: Path) -> None:
     from core.testing.fakes import Gate
 
@@ -116,55 +86,7 @@ async def test_esc_in_the_reask_after_a_declined_redo_leaves_the_manifest_alone(
 # --- the dialog says what else changed --------------------------------------------------------
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-class BrokenStore(TimingStore):
-    def add(self, key: str, value: float) -> None:
-        raise OSError(28, "No space left on device")
-
-
 # --- timings ------------------------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-
-def chained_data() -> dict[str, Any]:
-    data = reel_data()
-    data["steps"].insert(
-        1,
-        {
-            "id": "caption",
-            "kind": "model",
-            "prompt": "One caption for {story.scenes}",
-            "schema": {"type": "object", "properties": {"c": {"type": "string"}}, "required": ["c"]},
-        },
-    )
-    data["steps"].append({"id": "cap", "kind": "tool", "tool": "write_file", "args": {"path": "{folder}/cap.txt", "prompt": "{caption.c}"}})
-    return data
-
-
-
-
 
 
 async def test_a_huge_hand_edited_error_is_capped_and_redacted_in_the_request_and_the_dialog(tmp_path: Path) -> None:
@@ -185,64 +107,8 @@ async def test_a_huge_hand_edited_error_is_capped_and_redacted_in_the_request_an
     assert all(len(n) < 1_000 and token not in n for n in env.approved[0].notes)
 
 
-def break_saves(monkeypatch: pytest.MonkeyPatch) -> None:
-    import core.engine.workflows.runner as runner_module
-
-    def broken(folder: Path, manifest: dict[str, Any]) -> None:
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(runner_module, "save", broken)
-
-
-
-
-
-
-
-
 def png(width: int, height: int) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", width, height) + b"\x08\x02\x00\x00\x00"
-
-
-def upscale_workflow() -> Workflow:
-    data = {
-        "description": "upscale",
-        "steps": [
-            {
-                "id": "up",
-                "kind": "tool",
-                "tool": "upscale_image",
-                "args": {"image": "src.png", "path": "{folder}/up.png", "scale": 2},
-            }
-        ],
-    }
-    return workflow(data)
-
-
-class UpscaleImage(WriteFileTool):
-    name: ClassVar[str] = "upscale_image"
-    parameters: ClassVar[dict[str, Any]] = {
-        "type": "object",
-        "properties": {"image": {"type": "string"}, "path": {"type": "string"}, "scale": {"type": "integer"}},
-        "required": ["image", "path"],
-    }
-
-
-
-
-
-
-
-
-
-
-class OddStore(TimingStore):
-    def add(self, key: str, value: float) -> None:
-        raise OverflowError("int too large")
-
-
-
-
 
 
 _ = (Sink, lookup)

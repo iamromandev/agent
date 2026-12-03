@@ -89,25 +89,6 @@ EDIT_AND_CREATE = [
 ]
 
 
-
-
-
-
-class SlowWrite:
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
-        self.started = threading.Event()
-        self.release = threading.Event()
-        real = Path.write_bytes
-
-        def write_bytes(path: Path, data: Any) -> int:
-            if path.name == name:
-                self.started.set()
-                assert self.release.wait(5.0), "the test never released the write"
-            return real(path, data)
-
-        monkeypatch.setattr(Path, "write_bytes", write_bytes)
-
-
 async def test_a_cancel_during_undo_still_cuts_the_history_and_records_it(
     ctx: ToolContext, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -135,5 +116,3 @@ async def test_a_cancel_during_undo_still_cuts_the_history_and_records_it(
     assert recorder.undos == [RecordedUndo(0)]
     assert not agent.busy
     assert not (workspace / "new" / "n.txt").exists()
-
-

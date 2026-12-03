@@ -43,24 +43,12 @@ def _build(ws: Path, catalog: CountingCatalog, provider: ScriptedProvider | None
     return rt
 
 
-
-
-
-
 def test_an_injected_provider_means_no_catalog_call_and_names_as_written(ws: Path) -> None:
     _agent(ws, "a", "whatever")
     catalog = CountingCatalog(["x"])
     rt = _build(ws, catalog, ScriptedProvider([]))
     assert catalog.list_calls == 0
     assert rt.agents.by_name["a"].resolved_model == "whatever"
-
-
-
-
-
-
-
-
 
 
 class _NoApprover:

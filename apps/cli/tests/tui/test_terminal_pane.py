@@ -39,10 +39,6 @@ def screen_text(view: TerminalView) -> str:
     return "\n".join(line.rstrip() for line in view.emulator.display)
 
 
-
-
-
-
 async def test_pasted_text_is_sent_with_newlines_as_enter(terminal_manager: TerminalManager) -> None:
     app = Host(terminal_manager)
     async with app.run_test() as pilot:
@@ -56,10 +52,6 @@ async def test_pasted_text_is_sent_with_newlines_as_enter(terminal_manager: Term
         # the tty echoes both lines and `cat` repeats the first: the newline was taken as Enter
         await until(pilot, lambda: "".join(terminal.buffer.tail(5)).count("one") == 2)
         assert "two" in "".join(terminal.buffer.tail(5))
-
-
-
-
 
 
 async def test_escape_and_control_characters_are_removed_from_pasted_text(terminal_manager: TerminalManager) -> None:
@@ -78,10 +70,6 @@ async def test_escape_and_control_characters_are_removed_from_pasted_text(termin
         assert "^[[200~a[201~bcde\te\nf\ngh^[[201~" in shown  # the markers are the only escapes
 
 
-
-
-
-
 async def test_views_not_yet_mounted_stop_listening_when_the_pane_goes_away(terminal_manager: TerminalManager) -> None:
     app = Host(terminal_manager)
     terminal = terminal_manager.start("p", "sleep 30")
@@ -96,8 +84,6 @@ async def test_views_not_yet_mounted_stop_listening_when_the_pane_goes_away(term
     assert terminal._subscribers == []
 
 
-
-
 def _drain_all(view: TerminalView) -> None:
     while view.pending:
         view._drain(budget=60)
@@ -110,8 +96,6 @@ async def _skipping_view(pilot: Pilot, app: Host, terminal_manager: TerminalMana
     view._pending.clear()
     view._waiting = 0
     return view
-
-
 
 
 async def test_after_skipping_output_the_colour_and_charset_start_afresh(terminal_manager: TerminalManager) -> None:

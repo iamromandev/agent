@@ -20,32 +20,16 @@ def protected(home: Path, *extra: str) -> ProtectedPaths:
     return ProtectedPaths(home, extra)
 
 
-
-
-
-
-
-
 # --- the same file under another spelling (firmlinks, hard links, Unicode forms) -------
-
-
-
-
 
 
 # --- settings patterns that name a folder ----------------------------------------------
 
 
-
-
 # --- the open file itself (a path can change between a check and the open) --------------
 
 
-
-
 # --- scan bounds, workspace names, trimmed patterns, second home -----------------------
-
-
 
 
 @pytest.fixture
@@ -64,6 +48,3 @@ def test_a_hard_link_to_a_workspace_file_matching_a_settings_name_pattern_is_pro
     os.link(workspace / "a.token", link)
 
     assert paths.is_protected(link)
-
-
-

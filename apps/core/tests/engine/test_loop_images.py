@@ -13,22 +13,8 @@ from tests.engine.test_loop import WINDOW, Events
 PNG = Image("png", b"\x89PNG\r\n\x1a\nxyz", "a.png")
 
 
-class _Recorder(NullRecorder):
-    def __init__(self) -> None:
-        self.saved: list = []
-
-    def message(self, message, meta) -> None:
-        self.saved.append(message)
-
-
 def _agent(tmp_path, provider, recorder=None) -> Agent:
     return Agent(provider, [], RecordingApprover(), ToolContext(tmp_path, 5.0), 5, recorder=recorder or NullRecorder())
-
-
-
-
-
-
 
 
 # --- `read` on an image ------------------------------------------------------------------------------------------
@@ -59,14 +45,6 @@ def _read_agent(tmp_path, vision: bool | None, files=("pic.png",), decisions=Non
     return agent, provider, approver
 
 
-
-
-
-
-
-
-
-
 async def test_image_survives_redaction_truncation_and_the_session_message(tmp_path) -> None:
     agent, _, _ = _read_agent(tmp_path, True)
     await agent.run_turn("look", Events())
@@ -75,34 +53,5 @@ async def test_image_survives_redaction_truncation_and_the_session_message(tmp_p
 
 
 # --- lazy vision lookup, refusals and what happens to the image after the tool ---------------------------------------
-
-
-from core.testing.fakes import FakeCatalog  # noqa: E402
-
-
-def _catalog_agent(tmp_path, catalog: FakeCatalog, file="pic.png", content=PNG_BYTES, **kwargs):
-    (tmp_path / file).write_bytes(content)
-    script: list = [
-        [ToolCallEvent(ToolCall("c1", "read", {"path": file})), Done(1, 1)],
-        [TextDelta("seen"), Done(1, 1)],
-    ]
-    provider = ScriptedProvider(script, context_window=WINDOW, model="vis")
-    agent = Agent(
-        provider, default_tools(), RecordingApprover(), ToolContext(tmp_path, 5.0), 5,
-        recorder=NullRecorder(), vision=VisionCheck(catalog), **kwargs,
-    )
-    return agent, provider
-
-
-
-
-
-
-
-
-
-
-
-
 
 

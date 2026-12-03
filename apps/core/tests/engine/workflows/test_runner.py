@@ -105,41 +105,7 @@ def lookup(wf: Workflow):
 # --- AC5: the model step ----------------------------------------------------------------------
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # --- AC3 / AC6: the plan ----------------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # --- AC7: running -----------------------------------------------------------------------------
@@ -172,14 +138,6 @@ async def test_calls_run_in_order_without_asking(tmp_path: Path) -> None:
     assert indexed_state(env) == "done"
 
 
-
-
-
-
-
-
-
-
 # --- AC8: resume ------------------------------------------------------------------------------
 
 
@@ -194,26 +152,6 @@ async def failed_run(tmp_path: Path, scene_count: int = 2) -> tuple[Env, Workflo
     return env, wf
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_resume_declined_runs_nothing(tmp_path: Path) -> None:
     env, wf = await failed_run(tmp_path)
     env.answer_yes = False
@@ -224,38 +162,10 @@ async def test_resume_declined_runs_nothing(tmp_path: Path) -> None:
     assert env.voice.calls == []
 
 
-
-
-
-
 # --- AC10: undo -------------------------------------------------------------------------------
 
 
-
-
-
-
-
-
-
-
 # --- review fixes -----------------------------------------------------------------------------
-
-
-def two_model_steps() -> dict[str, Any]:
-    data = reel_data()
-    data["steps"].insert(
-        1, {"id": "titles", "kind": "model", "prompt": "{story.scenes}", "schema": {"type": "object"}}
-    )
-    return data
-
-
-
-
-
-
-
-
 
 
 async def test_a_nan_answer_is_not_taken(tmp_path: Path) -> None:
@@ -266,10 +176,6 @@ async def test_a_nan_answer_is_not_taken(tmp_path: Path) -> None:
 
     assert not result.ok
     assert "the answer is not JSON" in result.line
-
-
-
-
 
 
 def named(name: str) -> Workflow:
@@ -291,27 +197,3 @@ async def test_two_workflows_in_the_same_minute_keep_separate_resumable_runs(tmp
     resumed_a = await env.runner.resume(both.get, None, Sink(), env.approve)  # type: ignore[arg-type]
     assert resumed_b.ok and resumed_b.folder == b.folder
     assert resumed_a.ok and resumed_a.folder == a.folder
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

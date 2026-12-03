@@ -57,21 +57,3 @@ async def test_gitignore_env_and_large_files_are_left_out(workspace: Path, data:
     assert snap is not None
     assert files(store, snap.commit) == [".gitignore", "keep.txt"]
     assert snap.skipped_large == ("big.bin",)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

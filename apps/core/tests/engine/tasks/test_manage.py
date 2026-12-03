@@ -79,10 +79,6 @@ async def _copy(store: WorktreeStore, pid: int, monkeypatch: pytest.MonkeyPatch,
     return wt
 
 
-
-
-
-
 def folder_name_for(repo: Path, pid: int) -> str:
     return f"{folder_name(repo).rpartition('-')[0]}-{pid}"
 
@@ -104,12 +100,6 @@ async def test_a_dead_runs_copy_can_be_applied_to_the_workspace(
     assert store.kept() == [] and not (tmp_path / "data" / "agent" / "tasks" / folder_name_for(repo, dead)).exists()
 
 
-
-
-
-
-
-
 @pytest.fixture
 def runs(tmp_path: Path) -> Iterator[tuple[Path, int, float]]:
     root = tmp_path / "tasks"
@@ -123,10 +113,6 @@ def _run(root: Path, name: str, age_days: float, now: float) -> Path:
     created = now - age_days * 86400
     (folder / "abcd1234" / "meta.json").write_text(json.dumps({"v": 1, "id": "abcd1234", "base": "0" * 40, "description": "d", "created": created, "pid": 1, "status": "done"}))
     return folder
-
-
-
-
 
 
 def _meta(wt: Worktree) -> Path:
@@ -144,14 +130,6 @@ def _edit_meta(wt: Worktree, **fields: object) -> None:
 
 
 _DROP = object()
-
-
-
-
-
-
-
-
 
 
 @pytest.mark.parametrize(
@@ -175,13 +153,5 @@ async def test_odd_meta_values_make_one_copy_unreadable_and_leave_the_others_lis
     assert [c.wt.id for c in store.kept()] == [good.id]
 
 
-
-
-
-
-
-
 def _kept(ident: str) -> KeptCopy:
     return KeptCopy(Worktree(ident, Path("/x"), "0" * 40, "d", 1.0, 1), "done", None, None)
-
-

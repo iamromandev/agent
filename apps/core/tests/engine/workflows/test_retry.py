@@ -22,24 +22,8 @@ def chain() -> Workflow:
     )
 
 
-
-
-
-
-
-
 def test_redo_of_a_includes_b_which_uses_it() -> None:
     assert redo_targets(chain(), {"a"}) == ["a", "b"]
-
-
-
-
-
-
-
-
-
-
 
 
 def pc(key: str, digest: str = "d") -> PlannedCall:
@@ -57,15 +41,3 @@ def merge(
     fed: Callable[[PlannedCall, set[Path]], bool] = lambda c, r: False,
 ):
     return merge_calls(calls, saved, unchanged, fed, lambda c: {Path(c.key)})
-
-
-
-
-
-
-
-
-
-
-
-

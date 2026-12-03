@@ -19,10 +19,6 @@ UNSUPPORTED = "guardrails.sandbox is no longer supported and is ignored"
 SANDBOX_SHAPES = [{"enabled": False, "network": False, "write": ["~/x"]}, "x", {"enabled": [1]}, 1, None, []]
 
 
-
-
-
-
 @pytest.mark.parametrize("shape", SANDBOX_SHAPES)
 def test_a_sandbox_key_in_each_file_gives_one_warning_and_other_keys_still_apply(shape: object) -> None:
     config, warnings = read(
@@ -32,23 +28,3 @@ def test_a_sandbox_key_in_each_file_gives_one_warning_and_other_keys_still_apply
 
     assert warnings == [f"{GLOBAL}: {UNSUPPORTED}", f"{PROJECT}: {UNSUPPORTED}"]
     assert config == GuardConfig(extra_protected=("g/**", "p/**"), keep_env=frozenset({"TOK"}))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

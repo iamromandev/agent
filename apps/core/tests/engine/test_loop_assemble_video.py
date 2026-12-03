@@ -94,19 +94,7 @@ def _rules(workspace: Path, tmp_path: Path, **settings: list[str]) -> Rules:
     return prepare(workspace, path, TrustStore(tmp_path / "trust.json"), {}).rules
 
 
-
-
-
-
 async def test_accept_edits_mode_still_asks(ctx: ToolContext, workspace: Path, tmp_path: Path) -> None:
     agent, _, approver = _agent(ctx, tmp_path, [Decision(Choice.DENY)], mode=Mode.EDITS)
     await agent.run_turn("make a reel", lambda event: None)
     assert len(approver.requests) == 1 and not (workspace / "out.mp4").exists()
-
-
-
-
-
-
-
-

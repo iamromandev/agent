@@ -48,8 +48,6 @@ async def test_todo_panel_top_row_has_label_and_fills_the_width(make_app: AppFac
     assert len(rows) == 6  # top line plus five items, no bottom border
 
 
-
-
 @pytest.mark.parametrize("width", SIZES)
 async def test_image_panel_top_row_has_label_and_the_chip(make_app: AppFactory, width: int) -> None:
     app = make_app()
@@ -60,8 +58,6 @@ async def test_image_panel_top_row_has_label_and_the_chip(make_app: AppFactory, 
         rows = _rows(panel)
     _check_top(rows, "images 1", width)
     assert rows[1].strip() == f"[image 1: {CHIP}]"
-
-
 
 
 async def test_every_panel_top_line_is_the_panel_colour(make_app: AppFactory) -> None:
@@ -90,10 +86,6 @@ def _fg_at(widget: Widget, row: int, col: int) -> Color | None:
     return None
 
 
-
-
-
-
 async def test_queue_label_follows_the_content(make_app: AppFactory) -> None:
     app = make_app()
     async with app.run_test(size=(80, 24)) as pilot:
@@ -107,10 +99,6 @@ async def test_queue_label_follows_the_content(make_app: AppFactory) -> None:
         _check_top(_rows(panel), "queued 3", 80)
 
 
-
-
-
-
 async def test_user_text_never_changes_a_label(make_app: AppFactory) -> None:
     app = make_app()
     async with app.run_test(size=(80, 24)) as pilot:
@@ -122,5 +110,3 @@ async def test_user_text_never_changes_a_label(make_app: AppFactory) -> None:
         assert (queue.border_title or "").strip() == "queued 1"
         _check_top(_rows(todo), "todos 0/1", 80)
         _check_top(_rows(queue), "queued 1", 80)
-
-

@@ -15,7 +15,7 @@ from core.engine.events import AgentEvent, Notice
 from core.engine.guardrails.setup import Guardrails
 from core.engine.ledger import TurnLedger
 from core.engine.loop import Agent
-from core.engine.provider.base import Done, Message, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from core.engine.tools import default_tools
 from core.engine.tools.base import ToolContext
 from core.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
@@ -88,18 +88,6 @@ async def overlap(world: World) -> tuple[Agent, Agent]:
     return a, b
 
 
-async def reset_for_new(agent: Agent) -> None:
-    agent.reset(recorder=MemoryRecorder())
-
-
-async def reset_for_switch(agent: Agent) -> None:
-    agent.reset(recorder=MemoryRecorder(), history=[Message("user", "old"), Message("assistant", "reply")])
-
-
-
-
-
-
 async def test_undo_skips_a_path_the_other_session_edited_with_bash_on_top_of_the_undone_turns_write(
     tmp_path: Path,
 ) -> None:
@@ -119,11 +107,3 @@ async def test_undo_skips_a_path_the_other_session_edited_with_bash_on_top_of_th
     await b.undo(events)
 
     assert world.read("s.py") == "U\n" and f"s.py {OTHER}" in events.text()
-
-
-
-
-
-
-
-

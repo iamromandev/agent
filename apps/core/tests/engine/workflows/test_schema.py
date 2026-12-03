@@ -23,45 +23,7 @@ SCENES: dict[str, Any] = {
 }
 
 
-
-
-
-
-
-
-
-
-
-
 def test_array_bounds() -> None:
     assert validate(SCENES, {"scenes": []}) == "$.scenes: needs at least 1 items"
     too_many = {"scenes": [{"text": "a"}] * 4}
     assert validate(SCENES, too_many) == "$.scenes: needs at most 3 items"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

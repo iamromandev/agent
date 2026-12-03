@@ -28,15 +28,3 @@ async def test_the_exit_code_and_stderr_come_back(tmp_path: Path) -> None:
     argv = _script(tmp_path, "import sys\nprint('boom', file=sys.stderr)\nsys.exit(3)\n")
     code, stderr = await run_helper(argv, tmp_path, Guardrails.off(tmp_path), 20)
     assert (code, stderr.strip()) == (3, b"boom")
-
-
-
-
-
-
-
-
-
-
-
-

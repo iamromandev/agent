@@ -34,28 +34,6 @@ def _watch(ws: Path, env: dict[str, str], tmp_path: Path) -> tuple[ConfigWatch, 
     return ConfigWatch(watched, seen.append), seen
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_a_trust_store_or_marker_change_has_its_own_area(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
     data = tmp_path / "data" / "agent"
     data.mkdir(parents=True)
@@ -74,69 +52,11 @@ def _store(tmp_path: Path) -> Path:
     return data / "permission-trust.json"
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_for_run_also_watches_both_workflow_folders(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
     roots = set(WatchedSet.for_run(ws, env, tmp_path / "home").roots)
 
     assert (ws / ".agent" / "workflows", "project", True) in roots
     assert (tmp_path / "config" / "agent" / "workflows", "global", True) in roots
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def test_past_the_hash_budget_a_file_whose_stat_changed_counts_as_changed(
@@ -156,14 +76,4 @@ def test_past_the_hash_budget_a_file_whose_stat_changed_counts_as_changed(
     assert change is not None and len(change.paths) == 1  # one was hashed (same bytes), the other could not be
 
 
-
-
-
-
 # --- the MCP OAuth store: only the entries of this workspace's servers count ---
-
-
-
-
-
-

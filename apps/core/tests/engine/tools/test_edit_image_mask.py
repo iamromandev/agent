@@ -90,54 +90,12 @@ def _runs(tmp_path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
-
-
 async def test_a_shape_wholly_outside_the_source_is_refused_in_prepare(tool: EditImageTool, ctx: ToolContext) -> None:
     result = await _refused(tool, ctx, region=[REGION[0], {**REGION[0], "x": 64}])
     assert "region shape 2 lies outside the source (64\u00d748)" in result.output
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # the real helper, end to end (needs Pillow)
-
-
-
-
 
 
 def _huge(width: int, height: int) -> bytes:
@@ -145,10 +103,6 @@ def _huge(width: int, height: int) -> bytes:
     data = bytearray(png(8, 8))
     data[16:24] = width.to_bytes(4, "big") + height.to_bytes(4, "big")
     return bytes(data)
-
-
-
-
 
 
 async def test_the_real_helper_refuses_a_tiny_selection_that_blurs_away_and_mflux_never_starts(
@@ -162,11 +116,3 @@ async def test_the_real_helper_refuses_a_tiny_selection_that_blurs_away_and_mflu
     result = await (await _prepared(_tool(env, workspace), ctx, image="s.png", region=region, feather=64)).execute()
     assert result.is_error and "the mask selects nothing" in result.output
     assert not (tmp_path / "mflux.json").exists()
-
-
-
-
-
-
-
-

@@ -28,15 +28,7 @@ def _rules(tmp_path: Path):
     return prepare(tmp_path.resolve(), tmp_path / "none.json", store).rules
 
 
-async def _switch(app, pilot, name: str) -> None:
-    await type_and_send(pilot, f"/model {name}")
-    await settled(app)
-    await pilot.pause()
-
-
 # --- the switch ----------------------------------------------------------------------------------
-
-
 
 
 async def test_hostile_names_are_shown_escaped(make_app: AppFactory) -> None:
@@ -52,10 +44,6 @@ async def test_hostile_names_are_shown_escaped(make_app: AppFactory) -> None:
         assert "\x1b" not in text and "‮" not in text
         assert "bad\\x1b[31m" in text  # the typed name, in the error
         assert "ev\\x1b[2Jil\\u202e" in text  # the installed one, in the list and in the switch notice
-
-
-
-
 
 
 async def test_a_switch_is_refused_while_a_turn_runs(make_app: AppFactory) -> None:
@@ -75,10 +63,6 @@ async def test_a_switch_is_refused_while_a_turn_runs(make_app: AppFactory) -> No
 
 
 # --- saving the choice -------------------------------------------------------------------------
-
-
-
-
 
 
 # --- the session record ------------------------------------------------------------------------

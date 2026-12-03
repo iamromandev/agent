@@ -8,10 +8,9 @@ from pathlib import Path
 import httpx2
 import pytest
 from core.engine.mcp.oauth import Callback
-from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from mcp.shared.auth import OAuthClientInformationFull
 
 URL = "https://x.example/mcp"
-TOKENS = OAuthToken(access_token="AT-1", token_type="Bearer", refresh_token="RT-1", expires_in=3600)
 INFO = OAuthClientInformationFull(client_id="cid", redirect_uris=["http://127.0.0.1:1/callback"])
 
 
@@ -22,31 +21,9 @@ def ws(tmp_path: Path) -> Path:
     return path
 
 
-
-
-
-
-
-
-
-
-
-
 async def get(url: str) -> int:
     async with httpx2.AsyncClient() as http:
         return (await http.get(url)).status_code
-
-
-
-
-async def get_text(url: str) -> tuple[int, str]:
-    async with httpx2.AsyncClient() as http:
-        response = await http.get(url)
-        return response.status_code, response.text
-
-
-
-
 
 
 async def test_an_oversized_request_line_is_refused_quietly_and_the_callback_keeps_listening() -> None:
@@ -67,9 +44,3 @@ async def test_an_oversized_request_line_is_refused_quietly_and_the_callback_kee
         assert await get(f"{cb.redirect_uri}?code=C1&state=S1") == 200
         assert await waiting == ("C1", "S1")
     assert problems == []
-
-
-
-
-
-

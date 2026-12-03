@@ -26,16 +26,6 @@ async def _asked(broker: AskBroker, request: ApprovalRequest = REQUEST) -> tuple
     return task, pending.ask_id
 
 
-
-
-
-
-
-
-
-
-
-
 async def test_a_late_subscriber_sees_the_pending_ask() -> None:
     bus = EventBus()
     broker = AskBroker(bus)
@@ -44,7 +34,3 @@ async def test_a_late_subscriber_sees_the_pending_ask() -> None:
     broker.cancel_all("done")
     with pytest.raises(asyncio.CancelledError):
         await task
-
-
-
-

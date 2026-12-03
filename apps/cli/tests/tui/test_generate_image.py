@@ -25,8 +25,6 @@ def _gone(pid: int) -> bool:
     return False
 
 
-
-
 async def test_the_status_bar_shows_progress_while_running_and_clears_after(
     make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

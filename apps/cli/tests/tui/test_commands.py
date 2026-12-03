@@ -18,11 +18,6 @@ def _notices(app) -> list[str]:
     return [e.text for e in app.query(NoticeEntry)]
 
 
-ROOT = Path(__file__).resolve().parents[3]
-
-
-
-
 async def test_a_mode_toggle_mid_turn_shows_next_request_until_it_applies(
     make_app: AppFactory, tmp_path: Path
 ) -> None:
@@ -46,10 +41,6 @@ async def test_a_mode_toggle_mid_turn_shows_next_request_until_it_applies(
         first_tools, second_tools = (tools for _, tools in scripted(app).requests)
         assert "edit" in first_tools
         assert "edit" not in second_tools
-
-
-
-
 
 
 # custom commands
@@ -80,14 +71,8 @@ async def test_a_custom_command_is_queued_while_a_turn_runs_and_runs_after_it(ma
         assert scripted(app).requests[1][0][-1].content == "Do X: now"
 
 
-
-
-
-
 async def test_launch_warnings_about_commands_are_shown(make_app: AppFactory) -> None:
     app = make_app(commands=_commands(warnings=("a/b.md: not a valid command name",)))
     async with app.run_test() as pilot:
         await until(pilot, lambda: any("not a valid command name" in n for n in _notices(app)))
         assert any(n.startswith("⚠") for n in _notices(app))
-
-

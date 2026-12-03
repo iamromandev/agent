@@ -30,23 +30,7 @@ async def _refused(tool: Tool, ctx: ToolContext, **args: Any) -> ToolResult:
 # --- edit (AC13) -----------------------------------------------------------------
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # --- write (AC13) ----------------------------------------------------------------
-
-
 
 
 # --- confinement (AC16, R18, NFR3) -----------------------------------------------
@@ -64,18 +48,6 @@ def mutate(request: pytest.FixtureRequest) -> Any:
     return build
 
 
-async def _assert_refused(mutate: Any, ctx: ToolContext, path: str) -> None:
-    tool, args = mutate(path)
-    result = await tool.prepare(args, ctx)
-    assert isinstance(result, ToolResult), "refusal must not return a Prepared"
-    assert not isinstance(result, Prepared)
-    assert result.is_error
-    assert result.output == "refused: outside workspace"
-    assert result.summary == "refused: outside workspace"
-
-
-
-
 # --- metadata --------------------------------------------------------------------
 
 
@@ -83,14 +55,6 @@ async def _assert_refused(mutate: Any, ctx: ToolContext, path: str) -> None:
 
 
 # --- odd model input (S6, N2) ----------------------------------------------------
-
-
-
-
-
-
-
-
 
 
 async def test_write_refuses_an_existing_fifo_without_hanging(workspace: Path, ctx: ToolContext) -> None:
@@ -101,19 +65,7 @@ async def test_write_refuses_an_existing_fifo_without_hanging(workspace: Path, c
     assert result.output == "pipe is not a regular file"
 
 
-
-
 # --- protected paths (guardrails AC7) -------------------------------------------------
 
 
-
-
-
-
 # --- the redaction placeholder is never written ---------------------------------------------------------------------
-
-
-
-
-
-

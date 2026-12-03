@@ -30,10 +30,6 @@ async def _guardrails_text(app) -> str:
     return text.removeprefix(chr(0x2139) + " ")  # the info-notice marker
 
 
-
-
-
-
 async def test_guardrails_shows_both_homes_when_there_are_two(make_app: AppFactory, tmp_path: Path) -> None:
     home, other = tmp_path / "home", tmp_path / "account-home"
     home.mkdir()

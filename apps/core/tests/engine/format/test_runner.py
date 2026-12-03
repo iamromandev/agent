@@ -39,31 +39,9 @@ def put(workspace: Path, name: str = "a.txt", text: str = "hello\nworld\n") -> t
     return path, text.encode()
 
 
-
-
-
-
 @pytest.mark.parametrize("mode", ["fail"])
 async def test_a_failing_formatter_leaves_the_written_bytes(tmp_path: Path, workspace: Path, mode: str) -> None:
     path, data = put(workspace)
     [outcome] = await hub_for(tmp_path, workspace, mode).format(path, data)
     assert path.read_bytes() == data and outcome.changed_lines == 0 and outcome.error
     assert ("boom" in outcome.error) == (mode == "fail")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

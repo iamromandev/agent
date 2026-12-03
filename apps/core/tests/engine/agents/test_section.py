@@ -15,12 +15,6 @@ def agents(*items: AgentDef) -> Agents:
     return Agents({a.name: a for a in items}, ())
 
 
-
-
-
-
-
-
 def test_ac11_many_long_agents_stay_in_budget_and_say_how_many_are_left() -> None:
     items = [agent(f"a{i:03}", "d" * 200) for i in range(500)]
     text = agents(*items).section()

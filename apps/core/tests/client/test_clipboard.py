@@ -60,32 +60,7 @@ async def test_other_platforms_are_unsupported(fake, tmp_path: Path, monkeypatch
     assert fake["calls"] == []
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # real processes: a fake `pngpaste` on PATH, nothing is mocked
-
-
-def _fake_pngpaste(directory: Path, body: str) -> None:
-    directory.mkdir(exist_ok=True)
-    tool = directory / "pngpaste"
-    tool.write_text("#!/bin/sh\n" + body + "\n")
-    tool.chmod(0o755)
 
 
 @pytest.fixture
@@ -102,14 +77,6 @@ def _alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
-
-
-
-
-
-
-
-
 
 
 def test_stale_paste_folders_of_dead_pids_are_pruned(tmp_path: Path) -> None:

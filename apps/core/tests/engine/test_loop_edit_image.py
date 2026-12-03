@@ -95,10 +95,6 @@ def _rules(workspace: Path, tmp_path: Path, **settings: list[str]) -> Rules:
     return prepare(workspace, path, TrustStore(tmp_path / "trust.json"), {}).rules
 
 
-
-
-
-
 async def test_a_call_with_clipboard_1_gives_mflux_exactly_the_pasted_bytes(
     ctx: ToolContext, tmp_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,19 +106,3 @@ async def test_a_call_with_clipboard_1_gives_mflux_exactly_the_pasted_bytes(
     assert seen["shas"][seen["inputs"][0]] == hashlib.sha256(PASTE.data).hexdigest()
     assert approver.requests[0].preview is not None and "source: clipboard:1 (PNG, 40\u00d730," in approver.requests[0].preview.body
     assert _tool_message(agent).startswith("edited sketch.png (PNG, 256\u00d7256, ")
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

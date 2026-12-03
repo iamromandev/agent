@@ -63,36 +63,7 @@ def phases(events: list[AgentEvent]) -> list[tuple[str, int, str]]:
     return [(e.kind, e.step, e.detail) for e in events if isinstance(e, Phase)]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_a_refused_call_never_shows_running(ctx: ToolContext) -> None:
     events = await run(make(ctx, [call("c1", "nope"), call("c2", "read"), say()]))  # unknown tool, invalid arguments
 
     assert phases(events) == [("waiting", 1, ""), ("waiting", 2, ""), ("waiting", 3, ""), ("writing", 3, "")]
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

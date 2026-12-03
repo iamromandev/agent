@@ -16,7 +16,3 @@ def test_the_extras_forward_to_agent_core() -> None:
     extras = _data()["project"]["optional-dependencies"]
     assert extras["image"] == ["agent-core[image]"]
     assert extras["media"] == ["agent-core[media]"]
-
-
-
-

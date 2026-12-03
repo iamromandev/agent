@@ -7,7 +7,6 @@ from core.engine.todo import TodoItem
 from core.engine.tools.base import Preview, ToolResult
 from core.host import events as hev
 from core.host.queue import Queued
-from core.wire import models as wm
 from core.wire.codec import WireError, from_wire, to_wire
 
 
@@ -37,16 +36,10 @@ EVENTS: list[ev.AgentEvent] = [
 
 
 @pytest.mark.parametrize("event", EVENTS[:3], ids=lambda e: type(e).__name__)
-def test_every_event_round_trips(event: ev.AgentEvent) -> None:
+def test_agent_events_round_trip(event: ev.AgentEvent) -> None:
     data = to_wire(event, session_id="s1", seq=7, redact=same)
     assert data["v"] == 1 and data["session_id"] == "s1" and data["seq"] == 7
     assert from_wire(json.loads(json.dumps(data))) == event
-
-
-
-
-
-
 
 
 @pytest.mark.parametrize(
@@ -56,14 +49,6 @@ def test_unknown_type_version_or_shape_raises(patch: dict[str, object]) -> None:
     data = to_wire(ev.Notice("info", "x"), session_id=None, seq=1, redact=same) | patch
     with pytest.raises(WireError):
         from_wire(data)
-
-
-
-
-
-
-
-
 
 
 HOST_EVENTS: list[object] = [
@@ -93,38 +78,6 @@ HOST_EVENTS: list[object] = [
 
 
 @pytest.mark.parametrize("event", HOST_EVENTS[:1], ids=lambda e: type(e).__name__)
-def test_every_host_event_round_trips(event: object) -> None:
+def test_a_host_event_round_trips(event: object) -> None:
     data = to_wire(event, session_id="s1", seq=2, redact=same)  # ty: ignore[invalid-argument-type]
     assert from_wire(json.loads(json.dumps(data))) == event
-
-
-
-
-
-
-
-
-
-
-def _trust(kind: str = "mcp_trust") -> wm.Ask:
-    return wm.Ask(ask_id="a", kind=kind, request=wm.TrustAsk(kind=kind, lines=[]))  # ty: ignore[invalid-argument-type]
-
-
-def _approval(**kw: object) -> wm.Ask:
-    request = wm.ApprovalRequest(tool="bash", label="l", allow_always=True, **kw)  # ty: ignore[invalid-argument-type]
-    kind = "protected" if request.protected else "approval"
-    return wm.Ask(ask_id="a", kind=kind, request=request)
-
-
-
-
-
-
-def _decision(choice: str) -> wm.DecisionAnswer:
-    return wm.DecisionAnswer(choice=choice)
-
-
-
-
-
-

@@ -19,20 +19,6 @@ def reel(scenes: int) -> list[PlannedCall]:
     ]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 # --- upscale_image is per output pixel ---------------------------------------------------------
 
 
@@ -45,7 +31,3 @@ def test_upscale_unit_is_the_output_pixels_of_the_source_when_it_is_known() -> N
 
     assert unit("upscale_image", {"scale": 2}, pixels) == ("upscale_image", float(1024 * 1024))
     assert seen == [{"scale": 2}]
-
-
-
-

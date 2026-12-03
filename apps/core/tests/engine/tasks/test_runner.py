@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 import os
 import shutil
 import subprocess
-from collections.abc import AsyncGenerator, Callable, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from datetime import date
 from pathlib import Path
 
@@ -17,7 +15,6 @@ from core.engine.agents.loader import Agents
 from core.engine.approval import ApprovalRequest, Approver, Choice, Decision
 from core.engine.checkpoints.git import find_git
 from core.engine.checkpoints.store import CheckpointStore
-from core.engine.events import AgentEvent
 from core.engine.guardrails.setup import Guardrails
 from core.engine.hooks.setup import Hooks
 from core.engine.loop import Agent
@@ -32,13 +29,11 @@ from core.engine.provider.base import (
     ToolSpec,
 )
 from core.engine.tasks.runner import TasksTool
-from core.engine.tasks.worktree import Worktree, WorktreeStore
+from core.engine.tasks.worktree import WorktreeStore
 from core.engine.tools import default_tools
 from core.engine.tools.base import Prepared, ToolContext, ToolResult
 from core.engine.tools.text import TOOL_OUTPUT_LIMIT
-from core.engine.turn_diff import DiffItem
 from core.testing.fakes import ChoosingApprover, MemoryRecorder, ScriptedProvider
-from core.testing.helpers import wait_until
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 
@@ -139,13 +134,6 @@ def repo(tmp_path: Path) -> Path:
     return root
 
 
-def _tree_hash(root: Path) -> str:
-    digest = hashlib.sha256()
-    for path in sorted(p for p in root.rglob("*") if p.is_file() and ".git" not in p.parts):
-        digest.update(str(path.relative_to(root)).encode() + path.read_bytes())
-    return digest.hexdigest()
-
-
 def _world(
     tmp_path: Path,
     repo: Path,
@@ -198,55 +186,10 @@ async def test_bad_jobs_are_invalid_arguments(tmp_path: Path, repo: Path, jobs: 
     assert getattr(result, "summary", None) == "invalid arguments"
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-def _status(wt: Worktree) -> str:
-    return json.loads((wt.folder.parent / "meta.json").read_text())["status"]
-
-
 async def _execute(tool: TasksTool, jobs: list[dict[str, str]], repo: Path) -> ToolResult:
     prepared = await tool.prepare({"jobs": jobs}, ToolContext(workspace=repo, bash_timeout=1.0))
     assert isinstance(prepared, Prepared)
     return await prepared.execute()
-
-
-async def _cancelled(agent: Agent, until: Callable[[], bool]) -> list[AgentEvent]:
-    events: list[AgentEvent] = []
-    turn = asyncio.create_task(agent.run_turn("go", events.append))
-    await wait_until(until)
-    turn.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await turn
-    return events
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def test_eight_jobs_with_reports_fit_the_limit(tmp_path: Path, repo: Path) -> None:
@@ -256,28 +199,6 @@ async def test_eight_jobs_with_reports_fit_the_limit(tmp_path: Path, repo: Path)
 
     assert len(result.output) <= TOOL_OUTPUT_LIMIT
     assert all(f"[job {n} " in result.output for n in range(1, 9))
-
-
-
-
-
-
-
-
-
-
-
-
-def _items(count: int, path: str = "f{n}.txt") -> tuple[DiffItem, ...]:
-    return tuple(DiffItem(path.format(n=n), "A", 1, 0) for n in range(count))
-
-
-
-
-
-
-def _ids(*numbers: int):  # a chooser: the copy ids of these job numbers
-    return lambda request: tuple(j.id for j in request.jobs if j.number in numbers)
 
 
 def _applied_world(
@@ -290,16 +211,6 @@ def _applied_world(
     return agent, store
 
 
-
-
-
-
-
-
-
-
-
-
 async def test_no_question_is_asked_when_no_job_changed_a_file(tmp_path: Path, repo: Path) -> None:
     chooser = ChoosingApprover()
     agent, _ = _applied_world(tmp_path, repo, [_job("look", "just reading")], chooser)
@@ -308,19 +219,3 @@ async def test_no_question_is_asked_when_no_job_changed_a_file(tmp_path: Path, r
 
     output = next(m.content for m in agent.history if m.role == "tool")
     assert chooser.apply_requests == [] and "applied" not in output
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

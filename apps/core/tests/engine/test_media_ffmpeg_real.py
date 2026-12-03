@@ -77,9 +77,5 @@ def _agrees(result: tuple[float, float, float]) -> None:
     assert abs(whole - total) <= ONE_FRAME, f"file {whole:.3f} s, plan {total:.3f} s"
 
 
-
-
-
-
 def test_a_silent_scene_and_music_shorter_than_the_video(tmp_path: Path) -> None:
     _agrees(_render(tmp_path, [0.6, 0.5, 0.6], 0.5, [True, False, True], music=0.25))

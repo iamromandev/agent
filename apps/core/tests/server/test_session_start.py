@@ -33,24 +33,8 @@ async def _open(served, client, source: str | None, resume: str | None = None) -
     return got.json()
 
 
-
-
-
-
 def _slow(pid_file: Path) -> Callable[[Path], None]:
     return _global_hook(f"echo $$ > {pid_file}; exec sleep 30")
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def test_a_command_send_during_a_hook_gets_the_busy_line_too(serve, tmp_path) -> None:
@@ -67,5 +51,3 @@ async def test_a_command_send_during_a_hook_gets_the_busy_line_too(serve, tmp_pa
     assert got.json() == {"status": "refused", "reason": "busy — a session is loading"}
     assert served.provider.requests == []
     await a.post(f"/v1/sessions/{session_id}/interrupt")
-
-

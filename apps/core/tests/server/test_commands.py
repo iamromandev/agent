@@ -23,8 +23,6 @@ async def _send(client, session_id: str, text: str) -> dict:
     return sent.json()
 
 
-
-
 @pytest.mark.parametrize("raw", ["/nope"])
 async def test_an_unknown_name_is_refused_and_starts_no_turn(serve, raw) -> None:
     served = await serve([REPLY], setup=_project_command)
@@ -33,13 +31,3 @@ async def test_an_unknown_name_is_refused_and_starts_no_turn(serve, raw) -> None
     got = await _send(client, session_id, raw)
     assert got["status"] == "refused" and "Unknown command" in got["reason"]
     assert served.provider.requests == []
-
-
-
-
-
-
-
-
-
-

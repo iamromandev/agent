@@ -70,18 +70,6 @@ async def _prepared(tool: SpeakTool, ctx: ToolContext, **args: Any) -> Prepared:
     return result
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_a_cached_model_has_no_download_line(tool: SpeakTool, ctx: ToolContext, tmp_path: Path) -> None:
     snap = tmp_path / "hub" / "models--x--y" / "snapshots" / "abc"
     snap.mkdir(parents=True)
@@ -89,26 +77,6 @@ async def test_a_cached_model_has_no_download_line(tool: SpeakTool, ctx: ToolCon
     run = await _prepared(tool, ctx)
     assert run.preview is not None
     assert "not downloaded" not in run.preview.body and "overwrites" not in run.preview.body
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def test_a_cancel_kills_the_process_group(
@@ -124,11 +92,3 @@ async def test_a_cancel_kills_the_process_group(
         await task
     await assert_all_gone(*started)
     assert list(workspace.iterdir()) == []
-
-
-
-
-
-
-
-

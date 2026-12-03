@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import httpx
 import pytest
 import src.tui.remote as remote
 from core.engine import Notice
@@ -61,8 +60,6 @@ async def _restart(serve, served):
     return await serve([REPLY])
 
 
-
-
 async def test_an_unsaved_session_the_daemon_lost_becomes_a_new_one_with_a_notice(serve) -> None:
     served = await serve()
     seen = Seen()
@@ -74,10 +71,6 @@ async def test_an_unsaved_session_the_daemon_lost_becomes_a_new_one_with_a_notic
         assert port.session_id != lost and any(r.snapshot is not None for r in seen.of(Reconnected))
     finally:
         await port.close()
-
-
-
-
 
 
 async def test_a_reconnect_that_fails_ends_in_daemon_gone_with_its_reason_and_keep_waiting_tries_again(
@@ -109,17 +102,6 @@ async def test_a_reconnect_that_fails_ends_in_daemon_gone_with_its_reason_and_ke
         await port.close()
 
 
-def _answering(body: bytes) -> httpx.AsyncClient:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=body, headers={"content-type": "application/json"})
-
-    return httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://agent")
-
-
-
-
-
-
 async def test_model_length_comes_from_the_daemon_and_a_failure_is_a_catalog_error(serve) -> None:
     served = await serve([REPLY])
     catalog = served.daemon.rt.catalog
@@ -145,7 +127,3 @@ def _logging_hook(log: Path):
         (folder / "settings.json").write_text(json.dumps({"hooks": {"SessionStart": [{"command": command}]}}))
 
     return setup
-
-
-
-

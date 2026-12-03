@@ -15,14 +15,8 @@ def make(tmp_path: Path, global_data: dict | None = None, project_data: dict | N
     return prepare(tmp_path / "ws", global_data, project_data, env or {}, home=home)
 
 
-
-
-
-
 GITHUB = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-
-
 
 
 def test_redact_preview_of_a_huge_diff_does_not_leave_the_start_of_a_token_at_the_cut(tmp_path: Path) -> None:

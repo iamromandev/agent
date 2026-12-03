@@ -3,9 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import fcntl
-import struct
-import termios
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -22,8 +19,6 @@ from tests.tui.conftest import AppFactory, type_and_send, until
 
 def pane_of(app: AgentApp) -> TerminalPane:
     return app.query_one(TerminalPane)
-
-
 
 
 @pytest.fixture
@@ -60,14 +55,6 @@ async def test_quitting_with_slash_quit_leaves_no_terminal_process(
     assert terminal_manager.names() == []
 
 
-def winsize(terminal: Terminal) -> tuple[int, int]:
-    """The (rows, columns) the pty is set to."""
-    rows, cols, *_ = struct.unpack("HHHH", fcntl.ioctl(terminal.process.fd, termios.TIOCGWINSZ, b"\0" * 8))
-    return rows, cols
-
-
-
-
 async def _open(app: AgentApp, pilot: Pilot, manager: TerminalManager, *commands: str) -> list[Terminal]:
     """Start a terminal per command (named t1, t2, ...), show the pane and wait for every tab."""
     terminals = [manager.start(f"t{i}", command) for i, command in enumerate(commands, 1)]
@@ -75,8 +62,6 @@ async def _open(app: AgentApp, pilot: Pilot, manager: TerminalManager, *commands
     await until(pilot, lambda: isinstance(app.focused, TerminalView))
     await until(pilot, lambda: all(pane_of(app).title(t.name) is not None for t in terminals))
     return terminals
-
-
 
 
 async def test_switching_tabs_from_a_terminal_moves_focus_to_the_view_of_the_new_tab(
@@ -98,10 +83,6 @@ async def test_switching_tabs_from_a_terminal_moves_focus_to_the_view_of_the_new
         assert "x" not in t2.buffer.tail(3)
 
 
-
-
-
-
 async def test_a_burst_of_ctrl_w_closes_only_the_exited_tab_not_the_running_one_behind_it(
     make_app: AppFactory, terminal_manager: TerminalManager
 ) -> None:
@@ -121,10 +102,6 @@ async def test_a_burst_of_ctrl_w_closes_only_the_exited_tab_not_the_running_one_
         assert terminal_manager.names() == ["t1"]
         assert t1.status == ("running", None)
         assert pane.view("t1") is not None
-
-
-
-
 
 
 def _notices(app: AgentApp) -> list[str]:

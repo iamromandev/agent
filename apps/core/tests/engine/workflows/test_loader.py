@@ -73,30 +73,6 @@ def project(dirs: dict[str, Path]) -> Path:
     return dirs["ws"] / ".agent" / "workflows"
 
 
-def glob_dir(dirs: dict[str, Path]) -> Path:
-    return dirs["config"] / "agent" / "workflows"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_step_count_is_between_1_and_20(dirs: dict[str, Path]) -> None:
     put(project(dirs), "none", reel(steps=[]))
     many = [{"id": f"t{i}", "kind": "tool", "tool": "speak", "args": {}} for i in range(21)]
@@ -106,22 +82,6 @@ def test_step_count_is_between_1_and_20(dirs: dict[str, Path]) -> None:
 
     assert found.items == {}
     assert len(found.warnings) == 2
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 # --- AC2: structure ---------------------------------------------------------------------------
@@ -135,18 +95,6 @@ def only_warning(dirs: dict[str, Path], data: dict[str, Any]) -> str:
     return found.warnings[0]
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def test_placeholder_of_a_later_model_step_is_an_error(dirs: dict[str, Path]) -> None:
     data = reel()
     data["steps"].insert(
@@ -156,22 +104,6 @@ def test_placeholder_of_a_later_model_step_is_an_error(dirs: dict[str, Path]) ->
     assert "unknown name 'second'" in only_warning(dirs, data)
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def test_missing_description_is_an_error(dirs: dict[str, Path]) -> None:
     data = reel()
     del data["description"]
@@ -179,17 +111,7 @@ def test_missing_description_is_an_error(dirs: dict[str, Path]) -> None:
     assert "description" in only_warning(dirs, data)
 
 
-
-
 # --- AC3: forbidden tools --------------------------------------------------------------------
-
-
-
-
-
-
-
-
 
 
 def test_bash_is_not_allowed_in_a_workflow(dirs: dict[str, Path]) -> None:
@@ -198,5 +120,3 @@ def test_bash_is_not_allowed_in_a_workflow(dirs: dict[str, Path]) -> None:
     data["steps"][2]["tool"] = "bash"
 
     assert "not allowed in a workflow" in only_warning(dirs, data)
-
-

@@ -15,8 +15,6 @@ from tests.tui.conftest import AppFactory, chat, reached, settled, type_and_send
 
 IDLE = "enter send · ctrl+j newline · tab mode · / commands · @ files · ctrl+t terminal"
 BUSY = "esc interrupt · enter queue message · tab mode · ctrl+t terminal"
-BUSY_NO_TERMINALS = "esc interrupt · enter queue message · tab mode"
-IDLE_NO_TERMINALS = "enter send · ctrl+j newline · tab mode · / commands · @ files"
 
 
 def _strip(widget: Widget, y: int):
@@ -53,10 +51,6 @@ async def test_the_line_sits_between_the_input_and_the_status_bar_two_columns_in
         assert app.get_css_variables()["text-muted"] == "auto 60%"
 
 
-
-
-
-
 async def test_the_line_hides_under_20_rows_and_shows_again_on_resize(make_app: AppFactory) -> None:
     app = make_app()
     async with app.run_test(size=(80, 16)) as pilot:
@@ -73,11 +67,7 @@ async def test_the_line_hides_under_20_rows_and_shows_again_on_resize(make_app: 
         assert _hints(app).display
 
 
-
-
 # --- busy ---------------------------------------------------------------------------------------
-
-
 
 
 async def test_compact_shows_busy_and_idle_returns_after_it(make_app: AppFactory, save_session) -> None:
@@ -98,10 +88,6 @@ async def test_compact_shows_busy_and_idle_returns_after_it(make_app: AppFactory
         await until(pilot, lambda: _hints(app).plain == IDLE)
 
 
-
-
-
-
 # --- suggestion lists ----------------------------------------------------------------------------
 
 SUGGESTIONS = "↑↓ select · tab complete · esc close"
@@ -115,10 +101,6 @@ async def test_the_command_list_shows_suggestions_and_esc_returns_idle(make_app:
         await until(pilot, lambda: _hints(app).plain == SUGGESTIONS)
         await pilot.press("escape")
         await until(pilot, lambda: _hints(app).plain == IDLE)
-
-
-
-
 
 
 # --- terminal pane -------------------------------------------------------------------------------
@@ -158,10 +140,6 @@ async def test_ctrl_t_shows_the_terminal_line_and_ctrl_t_again_returns_idle(make
 #   ctrl+pagedown tabs:         test_terminal_app.py::test_switching_tabs_from_a_terminal_moves_focus_to_the_view_of_the_new_tab
 
 
-
-
-
-
 async def test_tab_sets_the_mode_during_a_turn(make_app: AppFactory) -> None:
     gate = Gate()
     app = make_app([[gate, TextDelta("ok"), Done(1, 1)]])
@@ -174,10 +152,6 @@ async def test_tab_sets_the_mode_during_a_turn(make_app: AppFactory) -> None:
         assert app.agent.mode is not before
         gate.release.set()
         await settled(app)
-
-
-
-
 
 
 async def test_idle_ctrl_j_adds_a_line_and_enter_sends_it(make_app: AppFactory) -> None:

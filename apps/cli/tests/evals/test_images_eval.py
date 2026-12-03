@@ -37,19 +37,13 @@ def _cache(hub: Path, *models: str) -> None:
 # options
 
 
-
-
 def test_options_filter_keeps_canonical_order() -> None:
     opts = options_from_env({"IMAGE_EVAL_CASES": "masked, generate", "IMAGE_EVAL_DOWNLOAD": "1", "IMAGE_EVAL_KEEP": "1"})
     assert not isinstance(opts, str)
     assert opts.cases == ("generate", "masked") and opts.download and opts.keep
 
 
-
-
 # plan_cases
-
-
 
 
 def test_plan_skips_uncached_edit_model_and_pull() -> None:
@@ -64,10 +58,6 @@ def test_plan_skips_uncached_edit_model_and_pull() -> None:
     }
 
 
-
-
-
-
 # main with a skip
 
 
@@ -76,8 +66,6 @@ def test_main_skip_prints_reason_and_exits_zero(capsys: pytest.CaptureFixture[st
     assert code == 0
     assert "image-eval skipped: no mflux" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
-
-
 
 
 # full runs with fake commands
@@ -109,30 +97,11 @@ def _run(rig: dict[str, Any], **kwargs: Any) -> tuple[int, dict]:
     return code, (json.loads(files[-1].read_text()) if files else {})
 
 
-
-
 def test_run_prints_a_table_and_the_path(rig: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
     _run(rig)
     out = capsys.readouterr().out
     assert "case" in out and "generate" in out and "pass" in out and "images-" in out and ".json" in out
     assert "peak RSS (excl. GPU)" in out
-
-
-
-
-
-
-def _reasons(rig: dict[str, Any], monkeypatch: pytest.MonkeyPatch, cases: str, only: str, code: int = 1) -> dict[str, Any]:
-    monkeypatch.setenv("IMAGE_EVAL_CASES", cases)
-    monkeypatch.setenv("FAKE_COMPARE_EXIT", str(code))
-    monkeypatch.setenv("FAKE_COMPARE_ONLY", only)
-    run_code, data = _run(rig)
-    assert run_code == 1
-    return {c["name"]: c for c in data["cases"]}
-
-
-
-
 
 
 def test_the_compare_gets_the_modes_and_the_region_columns(
@@ -152,10 +121,6 @@ def test_the_compare_gets_the_modes_and_the_region_columns(
     assert int(calls[1][4]) > 0
 
 
-
-
-
-
 def test_missing_compare_script_raises_inside_the_case_and_is_reported(
     rig: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -166,16 +131,10 @@ def test_missing_compare_script_raises_inside_the_case_and_is_reported(
     assert code == 1 and case["result"] == "fail" and case["reason"]
 
 
-
-
-
-
 def test_case_filter_runs_only_that_case(rig: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("IMAGE_EVAL_CASES", "generate")
     _, data = _run(rig)
     assert [c["name"] for c in data["cases"]] == ["generate"]
-
-
 
 
 DRIVER = """
@@ -195,8 +154,6 @@ def _driver(rig: dict[str, Any], tmp_path: Path, env: dict[str, str]) -> subproc
         [sys.executable, "-c", DRIVER, str(state), str(rig["results"])],
         cwd=CLI, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )  # fmt: skip
-
-
 
 
 def test_sigint_kills_the_worker_and_its_mflux_group_and_exits_130(rig: dict[str, Any], tmp_path: Path) -> None:
@@ -240,15 +197,7 @@ def _pids(path: Path) -> tuple[int, int]:
     return mflux_pid, child_pid
 
 
-
-
-
-
 def test_a_bad_case_timeout_is_a_usage_error() -> None:
     for value in ("abc", "0", "-5"):
         message = options_from_env({"IMAGE_EVAL_CASE_TIMEOUT": value})
         assert isinstance(message, str) and "IMAGE_EVAL_CASE_TIMEOUT" in message
-
-
-
-

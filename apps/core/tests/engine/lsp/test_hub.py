@@ -58,26 +58,6 @@ def _mk(tmp_path: Path) -> Path:
     return tmp_path / "bin"
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_ac9_an_untrusted_project_server_never_starts_is_listed_untrusted_and_starts_after_trust(
     tmp_path: Path, workspace: Path
 ) -> None:
@@ -103,18 +83,3 @@ async def test_ac9_an_untrusted_project_server_never_starts_is_listed_untrusted_
     assert await hub.block(workspace / "a.py", "x\n", events.append, 10_000) != ""
     assert len(pids(tmp_path)) == 1 and hub.untrusted() == []
     await hub.close()
-
-
-def project_hub(tmp_path: Path, workspace: Path, state: dict[str, bool]) -> LspHub:
-    exe = fake_lsp(_mk(tmp_path), "ty")
-    spec = ServerSpec("ty", str(exe), (), frozenset({".py"}), {}, "project")
-    return LspHub(
-        LspSetup(True, False, (spec,), ()), workspace, dict(os.environ),
-        project_active=lambda: state["on"], wait=20, start_wait=5, max_lines=20,
-    )
-
-
-
-
-
-

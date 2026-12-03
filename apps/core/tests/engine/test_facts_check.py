@@ -49,44 +49,16 @@ def _check(ws: Path, text: str) -> CheckResult:
     return check_commands(text, scan(ws))
 
 
-
-
-
-
-
-
-
-
 def test_a_workspace_filter_with_a_value_is_not_checked(ws: Path) -> None:
     assert _check(ws, "`npm run -w x build`") == CheckResult(0, ())
-
-
 
 
 # check_notice and init_check
 
 
-
-
-
-
-
-
-
-
 # Review fixes: shell reading of commands
 
 NONE = CheckResult(0, ())
-
-
-
-
-
-
-
-
-
-
 
 
 # fences
@@ -98,16 +70,6 @@ NONE = CheckResult(0, ())
 # Re-review fixes
 
 
-
-
 @pytest.mark.parametrize("form", ["pushd"])
 def test_pushd_popd_and_dirs_make_the_folder_unknown(ws2: Path, form: str) -> None:
     assert _check(ws2, f"`{form} cli && make check && popd && make test`") == NONE
-
-
-
-
-
-
-
-

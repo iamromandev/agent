@@ -21,10 +21,6 @@ def remote_config(url: str, transport: Literal["http", "sse"] = "http", **header
     return ServerConfig("fake", url=url, transport=transport, headers=headers)
 
 
-
-
-
-
 async def test_a_missing_variable_fails_the_connect_without_a_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -33,22 +29,6 @@ async def test_a_missing_variable_fails_the_connect_without_a_request(
         with pytest.raises(McpError, match="missing environment variable TOK"):
             await SdkConnector().connect(remote_config(remote.url, Authorization="${env:TOK}"), tmp_path)
         assert remote.requests == 0
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def guarded(keep: frozenset[str] = frozenset()) -> Guardrails:
@@ -77,5 +57,3 @@ async def test_a_project_header_may_use_a_secret_named_variable_only_when_kept(
             with pytest.raises(McpError, match=r"GH_TOKEN.*keepEnv") as info:
                 await connector.connect(config, tmp_path)
             assert "ghp-value" not in str(info.value) and remote.requests == 0
-
-

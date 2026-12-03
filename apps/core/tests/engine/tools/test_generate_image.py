@@ -53,49 +53,9 @@ async def _prepared(tool: GenerateImageTool, ctx: ToolContext, **args: Any) -> P
     return result
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-def _protect(guard: Guardrails, name: str) -> Any:
-    class Paths:
-        def is_protected(self, path: Path) -> bool:
-            return path.name == name
-
-    return Paths()
-
-
 async def test_a_directory_is_refused(tool: GenerateImageTool, ctx: ToolContext, workspace: Path) -> None:
     (workspace / "d.png").mkdir()
     assert (await _refused(tool, ctx, path="d.png")).output == "d.png is a directory"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def test_a_cancel_propagates_and_leaves_no_file(
@@ -116,29 +76,5 @@ async def test_a_cancel_propagates_and_leaves_no_file(
     assert list(workspace.iterdir()) == []
 
 
-
-
-
-
-
-
-
-
-
-
-
-
 def _collect(ctx: ToolContext, sink: Any) -> ToolContext:
     return dataclasses.replace(ctx, progress=sink)
-
-
-
-
-
-
-
-
-
-
-
-

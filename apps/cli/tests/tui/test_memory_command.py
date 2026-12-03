@@ -19,10 +19,6 @@ def _store(tmp_path: Path) -> MemoryStore:
     return MemoryStore(workspace, {"XDG_DATA_HOME": str(tmp_path.parent / f"{tmp_path.name}-memdata")}, tmp_path.parent / "home")
 
 
-
-
-
-
 async def test_memory_is_in_help_and_reserved(make_app: AppFactory, tmp_path: Path) -> None:
     from evals.tasks import RESERVED
 
@@ -31,5 +27,3 @@ async def test_memory_is_in_help_and_reserved(make_app: AppFactory, tmp_path: Pa
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/help")
         await until(pilot, lambda: any("/memory" in n for n in _notices(app)))
-
-

@@ -88,5 +88,3 @@ async def test_cancelling_a_turn_during_a_hanging_mcp_call_returns_promptly_and_
     tool = next(m for m in agent.history if m.role == "tool")
     assert tool.content == "Interrupted by user"
     await hub.close_all()
-
-

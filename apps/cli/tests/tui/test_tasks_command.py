@@ -9,15 +9,11 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, ClassVar
 
 import pytest
 from core.engine.checkpoints.git import find_git
-from core.engine.events import ToolProgress, ToolStarted
 from core.engine.guardrails.setup import Guardrails
 from core.engine.tasks.worktree import Worktree, WorktreeStore
-from core.engine.tools.base import Prepared, Tool, ToolContext, ToolResult
-from core.testing.fakes import Gate
 from src.tui.screens.apply_tasks import ApplyTasksScreen
 from src.tui.screens.discard_tasks import DiscardTasksScreen
 from src.tui.widgets.chat_input import ChatInput
@@ -64,17 +60,11 @@ def _has(app, text: str) -> bool:
     return any(text in n for n in _notices(app))
 
 
-
-
 async def test_without_kept_copies_the_list_says_so(make_app: AppFactory, store: WorktreeStore) -> None:
     app = make_app([], tasks=store)
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/tasks")
         await until(pilot, lambda: _has(app, "No kept task copies."))
-
-
-
-
 
 
 async def _open_apply(app, pilot, key: str) -> None:
@@ -105,10 +95,6 @@ async def test_apply_by_prefix_writes_the_files_removes_the_copy_and_one_undo_re
         assert app.query_one(ChatInput).text == f"/tasks apply {wt.id}"
 
 
-
-
-
-
 async def test_an_unknown_or_ambiguous_id_is_one_notice_that_lists_the_matches(
     make_app: AppFactory, store: WorktreeStore
 ) -> None:
@@ -126,10 +112,6 @@ async def test_an_unknown_or_ambiguous_id_is_one_notice_that_lists_the_matches(
         text = next(n for n in _notices(app) if "matches more than one" in n)
         assert "abcd0001" in text and "abcd0002" in text
         assert not isinstance(app.screen, ApplyTasksScreen)
-
-
-
-
 
 
 async def test_discard_all_asks_first_cancel_keeps_discard_removes_and_the_first_keys_are_ignored(
@@ -161,10 +143,6 @@ async def test_discard_all_asks_first_cancel_keeps_discard_removes_and_the_first
         assert store.kept() == []
 
 
-
-
-
-
 @pytest.mark.parametrize("copies", [0, 1])
 async def test_apply_all_is_a_usage_notice_with_or_without_copies(
     make_app: AppFactory, store: WorktreeStore, copies: int
@@ -176,8 +154,6 @@ async def test_apply_all_is_a_usage_notice_with_or_without_copies(
         await type_and_send(pilot, "/tasks apply all")
         await until(pilot, lambda: _has(app, "usage: /tasks apply <id>"))
         assert not isinstance(app.screen, ApplyTasksScreen) and not _has(app, "matches more than one")
-
-
 
 
 async def test_listing_asks_git_about_at_most_four_copies_at_once(
@@ -206,32 +182,3 @@ async def test_listing_asks_git_about_at_most_four_copies_at_once(
         await type_and_send(pilot, "/tasks")
         await until(pilot, lambda: _has(app, "00000001"))
     assert peak == 4
-
-
-class FakeTasks(Tool):
-    """Stands in for `tasks`: sends two children's labelled calls and the status line, then waits at a gate."""
-
-    name: ClassVar[str] = "tasks"
-    description: ClassVar[str] = "fake"
-    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {}, "required": []}
-    needs_approval: ClassVar[bool] = False
-    uncancellable: ClassVar[bool | None] = False
-
-    def __init__(self, gate: Gate) -> None:
-        self.gate = gate
-
-    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
-        progress = ctx.progress
-        assert progress is not None
-
-        async def execute() -> ToolResult:
-            progress(ToolStarted("job1:b1", "job 1: bash echo"))
-            progress(ToolStarted("job2:b1", "job 2: bash echo"))
-            progress(ToolProgress("tasks 2/3 running · 1 done"))
-            self.gate.reached.set()
-            await asyncio.wait_for(self.gate.release.wait(), 5)
-            return ToolResult("ok")
-
-        return Prepared(None, execute)
-
-

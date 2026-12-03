@@ -16,7 +16,7 @@ from core.testing.fakes import Gate
 from src.tui.app import AgentApp
 from src.tui.screens.permission_trust import PermissionTrustScreen
 from src.tui.widgets.transcript import NoticeEntry
-from textual.widgets import Label, OptionList
+from textual.widgets import OptionList
 
 from tests.tui.conftest import AppFactory, until
 
@@ -107,12 +107,6 @@ def _tool_results(app: AgentApp) -> list[str]:
 # the trust prompt
 
 
-def _rule_labels(app: AgentApp) -> list[str]:
-    return [str(label.render()) for label in app.screen.query_one("#rules").query(Label)]
-
-
-
-
 async def test_a_trust_error_notice_escapes_what_the_error_says(make_app: AppFactory, tmp_path: Path) -> None:
     raw = b'{"permissions": {"allow": ["bash"]}}'
     file = prepare_file(raw)
@@ -134,8 +128,6 @@ async def test_a_trust_error_notice_escapes_what_the_error_says(make_app: AppFac
 
 
 # warnings and /permissions
-
-
 
 
 # Always here, end to end

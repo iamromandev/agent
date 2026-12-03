@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.tui.widgets.status import StatusBar
-from textual.pilot import Pilot
 
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
 
@@ -43,8 +42,6 @@ def call(name: str, **args: object) -> list:
     return [ToolCallEvent(ToolCall("c1", name, dict(args))), Done(10, 5)]
 
 
-
-
 async def test_an_approval_dialog_shows_awaiting_approval_then_running(
     make_app: AppFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -58,10 +55,6 @@ async def test_an_approval_dialog_shows_awaiting_approval_then_running(
         await until(pilot, lambda: not status.busy)
 
 
-
-
-
-
 async def test_a_provider_error_clears_the_phase_line(make_app: AppFactory) -> None:
     app = make_app([])  # script exhausted: the provider answers with an error
     async with app.run_test() as pilot:
@@ -70,10 +63,6 @@ async def test_a_provider_error_clears_the_phase_line(make_app: AppFactory) -> N
         await settled(app)
         await until(pilot, lambda: not status.busy)
         assert "●" not in status.line
-
-
-
-
 
 
 async def test_a_task_child_does_not_change_the_phase_line(
@@ -95,11 +84,3 @@ async def test_a_task_child_does_not_change_the_phase_line(
         "● running task [1/5]",
         "● waiting for model [2/5]",
     ]
-
-
-
-
-
-
-async def _noop(pilot: Pilot) -> None:
-    await pilot.pause()

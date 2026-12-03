@@ -19,10 +19,6 @@ async def test_tab_toggles_the_mode_without_moving_focus(make_app: AppFactory) -
             assert app.focused is app.query_one(ChatInput)
 
 
-
-
-
-
 async def test_enter_on_blank_input_submits_nothing(make_app: AppFactory) -> None:
     app = make_app([[TextDelta("ok"), Done(1, 1)]])
     async with app.run_test() as pilot:

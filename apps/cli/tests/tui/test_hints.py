@@ -17,18 +17,10 @@ def text(*, busy=False, popup=False, terminal=False, terminals=True) -> str:
     return hint_text(busy=busy, popup_open=popup, terminal_focused=terminal, has_terminals=terminals)
 
 
-
-
-
-
 def test_terminal_beats_popup_and_busy() -> None:
     assert text(terminal=True, popup=True) == TERMINAL
     assert text(terminal=True, busy=True) == TERMINAL
     assert text(terminal=True, popup=True, busy=True) == TERMINAL
-
-
-
-
 
 
 def test_ten_thousand_calls_take_under_a_second() -> None:

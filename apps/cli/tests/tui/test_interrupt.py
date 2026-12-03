@@ -7,7 +7,6 @@ from core.engine.provider.base import Done, TextDelta
 from core.testing.fakes import Gate
 from src.tui.widgets.status import StatusBar
 from src.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
-from textual.pilot import Pilot
 
 from tests.tui.conftest import AppFactory, reached, settled, type_and_send, until
 
@@ -60,8 +59,6 @@ async def test_a_second_escape_while_the_queue_drains_loses_no_events(
         assert [e.text for e in app.query(UserEntry)] == ["go", "again"]
 
 
-
-
 def _alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -70,12 +67,3 @@ def _alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
-
-
-async def _quit_with(pilot: Pilot, how: str) -> None:
-    if how == "/quit":
-        await type_and_send(pilot, "/quit")
-    else:
-        await pilot.press(how)
-
-

@@ -60,14 +60,6 @@ def lines(dump: Path) -> list[dict[str, Any]]:
     return [json.loads(x) for x in dump.read_text().splitlines()]
 
 
-
-
-
-
-
-
-
-
 @pytest.mark.parametrize("mode", ["crash"])
 async def test_a_bad_server_is_exited_and_never_restarted(make: Maker, workspace: Path, mode: str) -> None:
     server = make(mode)
@@ -76,30 +68,6 @@ async def test_a_bad_server_is_exited_and_never_restarted(make: Maker, workspace
     before = len(lines(make.dump))
     assert await server.diagnostics(workspace / "a.py", "y\n", wait=1, start_wait=5) is None
     assert len(lines(make.dump)) == before  # no new process, nothing sent
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def test_withdraw_while_the_process_is_still_spawning_leaves_no_process_and_no_exited_reason(
@@ -113,9 +81,3 @@ async def test_withdraw_while_the_process_is_still_spawning_leaves_no_process_an
     assert server._proc is not None
     await assert_all_gone(server._proc.pid)  # before any close(): the start itself killed it
     assert (server.state, server.reason) == ("off", "config changed")
-
-
-
-
-
-

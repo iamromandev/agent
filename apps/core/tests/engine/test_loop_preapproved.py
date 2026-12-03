@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 from core.engine.approval import Choice, Decision
-from core.engine.checkpoints.store import Snapshot
 from core.engine.events import AgentEvent
 from core.engine.loop import Agent, AgentBusy
 from core.engine.provider.base import ToolCall
@@ -50,34 +49,7 @@ def sink(_: AgentEvent) -> None:
     return None
 
 
-
-
-
-
-
-
-
-
-
-
 # --- operation --------------------------------------------------------------------------------
-
-
-class SnapStore:
-    def __init__(self, commits: list[str]) -> None:
-        self.commits = list(commits)
-        self.taken = 0
-
-    async def snapshot(self) -> Snapshot | None:
-        self.taken += 1
-        return Snapshot(self.commits.pop(0), ())
-
-    def take_warning(self) -> str | None:
-        return None
-
-
-
-
 
 
 async def test_operation_raises_when_busy_and_clears_busy_after(workspace: Path) -> None:
@@ -94,27 +66,7 @@ async def test_operation_raises_when_busy_and_clears_busy_after(workspace: Path)
     assert not agent.busy
 
 
-
-
-
-
 # --- ask_json ---------------------------------------------------------------------------------
 
 
-
-
-
-
-
-
 # --- the boundaries of preapproval --------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-

@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 from core.engine.provider.base import Message, ToolCall
 from core.engine.todo import (
-    Status,
     TodoItem,
     current_todos,
 )
@@ -18,14 +17,6 @@ from core.engine.tools.todo import TodoTool
 
 def item(content: str = "x", status: str = "pending") -> dict[str, str]:
     return {"content": content, "status": status}
-
-
-def items_of(*pairs: tuple[str, Status]) -> tuple[TodoItem, ...]:
-    return tuple(TodoItem(c, s) for c, s in pairs)
-
-
-
-
 
 
 def call_message(call_id: str, args: dict[str, Any], name: str = "todo") -> Message:
@@ -55,5 +46,3 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     result = await TodoTool().prepare(args, ctx)
     assert isinstance(result, ToolResult)
     return result
-
-

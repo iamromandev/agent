@@ -2,16 +2,16 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import pytest
 from core.engine.events import (
     AgentEvent,
 )
 from core.engine.loop import Agent
-from core.engine.provider.base import Done, Message, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from core.engine.tools import default_tools
-from core.engine.tools.base import Prepared, Tool, ToolContext, ToolResult
+from core.engine.tools.base import Tool, ToolContext
 from core.testing.fakes import Gate, RecordingApprover, ScriptedProvider
 
 TODAY = date(2026, 11, 12)
@@ -35,37 +35,6 @@ class Events:
     @property
     def last(self) -> AgentEvent:
         return self.items[-1]
-
-
-class BigTool(Tool):
-    name: ClassVar[str] = "big"
-    description: ClassVar[str] = "Returns 100,000 characters."
-    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {}, "required": []}
-
-    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
-        return ToolResult("x" * 100_000, summary="100000 chars")
-
-
-class BoomTool(Tool):
-    name: ClassVar[str] = "boom"
-    description: ClassVar[str] = "Always raises."
-    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {}, "required": []}
-
-    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
-        raise RuntimeError("disk on fire")
-
-
-class BoomOnExecuteTool(Tool):
-    name: ClassVar[str] = "boom_exec"
-    description: ClassVar[str] = "Raises while executing."
-    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {}, "required": []}
-    needs_approval: ClassVar[bool] = True
-
-    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
-        async def execute() -> ToolResult:
-            raise RuntimeError("late failure")
-
-        return Prepared(None, execute)
 
 
 @pytest.fixture
@@ -102,13 +71,7 @@ def reply(*events: ProviderEvent | Gate) -> list[ProviderEvent | Gate]:
     return [*events, Done(10, 5)]
 
 
-def tool_messages(agent: Agent) -> list[Message]:
-    return [m for m in agent.history if m.role == "tool"]
-
-
 # --- AC6: the basic loop ---------------------------------------------------------------------
-
-
 
 
 # --- AC7: step limit -------------------------------------------------------------------------
@@ -117,11 +80,7 @@ def tool_messages(agent: Agent) -> list[Message]:
 # --- AC10: bad calls -------------------------------------------------------------------------
 
 
-
-
 # --- NFR4: a failing tool never escapes ------------------------------------------------------
-
-
 
 
 # --- AC15: output limit ----------------------------------------------------------------------
@@ -130,17 +89,7 @@ def tool_messages(agent: Agent) -> list[Message]:
 # --- AC17: approvals -------------------------------------------------------------------------
 
 
-def _edit(new: str = "print('bye')", call_id: str = "c1") -> ToolCallEvent:
-    return call("edit", call_id, path="a.py", old_string="print('hi')", new_string=new)
-
-
-
-
-
-
 # --- AC18: modes -----------------------------------------------------------------------------
-
-
 
 
 # --- AC5 loop part: provider errors ----------------------------------------------------------
@@ -153,10 +102,6 @@ def _edit(new: str = "print('bye')", call_id: str = "c1") -> ToolCallEvent:
 
 
 # --- S3: one turn at a time ------------------------------------------------------------------
-
-
-
-
 
 
 # --- N4: a surprise never escapes run_turn ---------------------------------------------------
@@ -174,19 +119,3 @@ class BreakingProvider:
 
     async def check(self) -> str | None:
         return None
-
-
-
-
-def _raise_once(real: Any) -> Any:
-    state = {"raised": False}
-
-    def build(*args: Any, **kwargs: Any) -> str:
-        if not state["raised"]:
-            state["raised"] = True
-            raise RuntimeError("prompt broke")
-        return real(*args, **kwargs)
-
-    return build
-
-

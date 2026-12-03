@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
-import httpx2
 import pytest
 from core.client.mcp import SdkConnector
 from core.engine.mcp.config import ServerConfig
@@ -42,8 +39,6 @@ async def seed(store: OAuthStore, url: str, access: str, *, expires_at: float | 
         store.path.write_text(json.dumps(data))
 
 
-
-
 async def test_stored_tokens_connect_and_are_sent(tmp_path: Path, ws: Path) -> None:
     state = OAuthState()
     async with serve_mcp(intercept=oauth_intercept(state)) as remote:
@@ -54,32 +49,7 @@ async def test_stored_tokens_connect_and_are_sent(tmp_path: Path, ws: Path) -> N
         assert "Bearer AT-NEW" in remote.received("authorization")
 
 
-
-
-
-
-
-
 # --- login and logout through the hub (R9, R10, NFR2) ---
-
-Browser = Callable[[str], None]
-
-
-def browser_that(follow: Callable[[str, str], str | None], hits: list[str]) -> Browser:
-    """A fake browser: parses the authorization URL and GETs what `follow(redirect_uri, state)` returns."""
-
-    def open_(url: str) -> None:
-        query = parse_qs(urlsplit(url).query)
-        target = follow(query["redirect_uri"][0], query["state"][0])
-        hits.append(url)
-        if target:
-            async def go() -> None:
-                async with httpx2.AsyncClient() as http:
-                    await http.get(target)
-
-            asyncio.get_running_loop().create_task(go())
-
-    return open_
 
 
 async def make_hub(remote_url: str, ws: Path, store: OAuthStore) -> McpHub:
@@ -87,19 +57,3 @@ async def make_hub(remote_url: str, ws: Path, store: OAuthStore) -> McpHub:
     hub.start()
     await hub.wait_started()
     return hub
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

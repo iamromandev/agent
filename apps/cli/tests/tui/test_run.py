@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -109,10 +108,6 @@ def wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Wired:
     return seen
 
 
-
-
-
-
 def test_run_builds_one_guard_from_both_settings_files_and_shares_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -142,11 +137,3 @@ def test_run_builds_one_guard_from_both_settings_files_and_shares_it(
     (warning,) = [w for w in app._permission_warnings if "guardrails" in w]
     assert "guardrails.sandbox is no longer supported and is ignored" in warning
     assert "ghp_agentsecret1234" not in " ".join(app._permission_warnings)
-
-
-def _project_model(workspace: Path, model: object) -> None:
-    path = workspace / ".agent" / "settings.json"
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps({"model": model}))
-
-

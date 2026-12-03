@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import shutil
 import subprocess
@@ -52,34 +51,6 @@ def _store(repo: Path, tmp_path: Path) -> WorktreeStore:
     return WorktreeStore(repo, tmp_path / "data" / "agent" / "tasks", Guardrails.off(repo), env, git)
 
 
-def _fingerprint(repo: Path) -> tuple[object, ...]:
-    return (
-        _git(repo, "for-each-ref"),
-        hashlib.sha256((repo / ".git" / "index").read_bytes()).hexdigest(),
-        (repo / ".git" / "config").read_bytes(),
-        _git(repo, "stash", "list"),
-        _git(repo, "worktree", "list"),
-        sorted(p.name for p in (repo / ".git").iterdir()),
-    )
-
-
-
-
-
-
-def _located(workspace: Path, root: Path) -> WorktreeStore:
-    env = dict(os.environ)
-    git = find_git(env, workspace)
-    assert git is not None
-    return WorktreeStore(workspace, root, Guardrails.off(workspace), env, git)
-
-
-
-
-
-
-
-
 def test_the_launch_prune_removes_old_run_folders_of_dead_processes_only(tmp_path: Path) -> None:
     root = tmp_path / "tasks"
     pid = 4_000_000
@@ -110,9 +81,3 @@ def test_the_launch_prune_removes_old_run_folders_of_dead_processes_only(tmp_pat
     assert not dead.exists()
     assert young.exists() and live.exists()
     assert link.is_symlink() and tmp_path.exists()
-
-
-
-
-
-

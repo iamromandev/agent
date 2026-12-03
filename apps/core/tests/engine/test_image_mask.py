@@ -10,8 +10,6 @@ def rect(x: int = 0, y: int = 0, w: int = 10, h: int = 10) -> dict[str, object]:
     return {"shape": "rect", "x": x, "y": y, "w": w, "h": h}
 
 
-
-
 @pytest.mark.parametrize(
     "value",
     ["x"],
@@ -20,9 +18,3 @@ def test_an_invalid_region_is_a_message(value: object) -> None:
     got = parse_region(value)
     assert isinstance(got, str)
     assert got
-
-
-
-
-
-
