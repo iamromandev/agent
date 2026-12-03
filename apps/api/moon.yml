@@ -58,12 +58,6 @@ tasks:
     script: "docker buildx build --platform linux/arm64 --target prod --build-arg ENV=prod --build-arg WORK_DIR=/workdir --build-arg INSTALL_DIR=/opt/install --build-arg PW_DIR=/pwdir -t \"${TAG:-agent-api:prod}\" --load ."
     options:
       cache: false
-  push-prod:
-    # Builds, then pushes the prod image to ECR. TAG=<ecr_repository_url>:<tag> required; needs AWS credentials.
-    # REGION (default ap-southeast-1) must match the infra stack's region.
-    script: "case \"${TAG:-}\" in *.amazonaws.com/*:*) ;; *) echo 'set TAG=<ecr_repository_url>:<tag> (the ecr_repository_url output of infra)'; exit 1;; esac && docker buildx build --platform linux/arm64 --target prod --build-arg ENV=prod --build-arg WORK_DIR=/workdir --build-arg INSTALL_DIR=/opt/install --build-arg PW_DIR=/pwdir -t \"$TAG\" --load . && aws ecr get-login-password --region \"${REGION:-ap-southeast-1}\" | docker login --username AWS --password-stdin \"${TAG%%/*}\" && docker push \"$TAG\""
-    options:
-      cache: false
   up:
     command: "docker compose -f docker-compose.yml -p agent up -d"
     options:

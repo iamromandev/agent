@@ -1,13 +1,13 @@
 # AGENTS.md
 
-Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer CLI + React SPA + OpenTofu infra. Same architecture as `exateks/auth`. `apps/api/`, `apps/core/`, `apps/cli/`, `apps/ui/` and `infra/` are self-contained; the root `makefile` only delegates. `apps/core/` (package `core`, project `agent-core`) holds the UI-free coding-agent engine, runtime, settings and the Ollama/web/SearXNG/MCP/clipboard clients; `apps/cli/` (package `src`) depends on it by path and must never be imported by it (`apps/core/tests/test_boundary.py`). Shared test helpers live in `core.testing` (`apps/core/core/testing/`: autouse fixtures plugin, fakes).
+Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer CLI + React SPA. Same architecture as `exateks/auth`. `apps/api/`, `apps/core/`, `apps/cli/` and `apps/ui/` are self-contained; the root `makefile` only delegates. `apps/core/` (package `core`, project `agent-core`) holds the UI-free coding-agent engine, runtime, settings and the Ollama/web/SearXNG/MCP/clipboard clients; `apps/cli/` (package `src`) depends on it by path and must never be imported by it (`apps/core/tests/test_boundary.py`). Shared test helpers live in `core.testing` (`apps/core/core/testing/`: autouse fixtures plugin, fakes).
 
 ## Commands (run from the repo root)
 
 | Command | What it does |
 | --- | --- |
 | `make check` | API, core and CLI `ruff check --fix` + `ty check`, then UI `tsc`. **Fixes Python files**; does not check UI formatting. |
-| `proto install` | Once per clone: installs moon and uv at the versions in `.prototools`. The root `makefile` owns no logic: every target runs `moon run <id>:<task>` (projects `api`, `cli`, `ui` in `apps/*/moon.yml` and `infra` in `infra/moon.yml`; the tasks run the commands themselves, or bun for the UI). It is the only makefile.. |
+| `proto install` | Once per clone: installs moon and uv at the versions in `.prototools`. The root `makefile` owns no logic: every target runs `moon run <id>:<task>` (projects `api`, `core`, `cli`, `ui` in `apps/*/moon.yml`; the tasks run the commands themselves, or bun for the UI). It is the only makefile.. |
 | `moon run <id>:<task>` | Run a project task directly, e.g. `moon run api:test`, `moon run cli:run -- health check` (arguments after `--` go to `uv run agent`). |
 | `moon run api:check-ci core:check-ci cli:check-ci` (or `make api-check-ci` / `make core-check-ci` / `make cli-check-ci`) | Lint + types without fixes — what CI runs. Use this before committing. |
 | `make test` | API, core and CLI pytest suites (core and CLI are kept at about 200 tests each, so a full run is quick). Not run in CI (CI only lints, type-checks and checks formatting): run it, and `bun run --cwd apps/ui web:test`, before committing. |
@@ -86,7 +86,3 @@ Agent: placeholder project (purpose TBD) — FastAPI API (Python 3.15) + Typer C
 
 - Only `src/lib/api/*` calls `fetch`.
 - No ESLint: formatting is Prettier (`.prettierrc.json`, with the Tailwind plugin) and typing is `tsc --noEmit`. Use the `@/*` aliases, not relative paths across directories.
-
-## Infra
-
-- `infra/` is OpenTofu in Docker: `make infra-init ENV=<env> BUCKET=<state-bucket>`, then `make infra-plan` / `infra-apply` with `IMAGE_TAG=<tag>`. It reuses the `exateks/infra` modules and stacks. The `prod` API image is `linux/arm64`.
