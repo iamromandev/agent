@@ -1,7 +1,7 @@
 # Agent
 
 Placeholder project: purpose to be defined. The skeleton follows the same architecture as `exateks/auth`:
-a FastAPI API, a Python CLI, a React SPA and OpenTofu infra, each self-contained, with a root `makefile`
+a FastAPI API, a Python CLI, and a React SPA, each self-contained, with a root `makefile`
 that only delegates.
 
 ## Prerequisites
@@ -12,7 +12,7 @@ that only delegates.
 | proto | latest | Installs moon and uv at the versions in `.prototools` (`proto install`) |
 | moon | 2.6.6 | Task runner; the root `makefile` delegates to it |
 | uv | 0.13.10 | Python package manager |
-| Docker | latest | PostgreSQL database, API container, OpenTofu |
+| Docker | latest | PostgreSQL database, API container |
 | Bun | latest | UI package manager & runtime |
 
 ## Repository structure
@@ -43,7 +43,6 @@ agent/
 │   │   └── pyproject.toml
 │   └── ui/                 # TypeScript React frontend (Bun workspace)
 │       └── apps/web/       # Vite + React Router SPA
-├── infra/                  # OpenTofu (AWS ECS + RDS) in Docker
 ├── docs/                   # Design documents
 └── makefile                # the only makefile; delegates to moon
 ```
@@ -284,6 +283,3 @@ bun install --cwd apps/ui
 bun run --cwd apps/ui web:dev   # http://localhost:3000, proxies /api/* to the API
 ```
 
-## Infra
-
-See [infra/README.md](infra/README.md).

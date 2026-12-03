@@ -2,7 +2,6 @@
 projects:
   globs:
     - "apps/*"
-    - "infra"
 
 # Configures the version control system (VCS).
 vcs:

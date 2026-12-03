@@ -1,7 +1,7 @@
 ## core
 # variables
 # This is the only makefile and it owns no logic. Each target hands off to moon, which runs the project tasks defined
-# in apps/*/moon.yml and infra/moon.yml (apps/ui's call bun). The one exception is ui-down, which only kills a port.
+# in apps/*/moon.yml (apps/ui's call bun). The one exception is ui-down, which only kills a port.
 # Variables given on the command line (TAG=..., ENV=..., ARGS=...) reach the tasks through the environment.
 # Tool versions (moon, uv) are in .prototools: run `proto install` once.
 MOON := moon
@@ -9,12 +9,11 @@ UI_PORT := 3000
 
 # phony targets
 .PHONY: check test setup down restart clean help \
-	api-check api-check-ci api-test api-run api-up api-down api-build api-build-prod api-push-prod api-restart api-ps api-logs \
+	api-check api-check-ci api-test api-run api-up api-down api-build api-build-prod api-restart api-ps api-logs \
 	api-migrate api-install api-install-dev api-export api-clean-all api-clean-volumes api-clean-host \
 	core-sync core-check core-check-ci core-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean \
-	ui-install ui-dev ui-down ui-restart ui-build ui-check ui-format \
-	infra-init infra-validate infra-plan infra-apply infra-fmt
+	ui-install ui-dev ui-down ui-restart ui-build ui-check ui-format
 
 ## both stacks
 check: # Lint + typecheck every stack
@@ -59,9 +58,6 @@ api-build: # Build the API Docker images
 
 api-build-prod: # Build the prod API image (TAG=<repository>:<tag> optional)
 	$(MOON) run api:build-prod
-
-api-push-prod: # Build and push the prod API image to ECR (TAG=<ecr_repository_url>:<tag> required)
-	$(MOON) run api:push-prod
 
 api-restart: # Stop, rebuild, and start the API containers
 	$(MOON) run api:restart
@@ -158,22 +154,6 @@ ui-check: # Typecheck the UI
 
 ui-format: # Format the UI sources
 	$(MOON) run ui:format
-
-## infra — delegates to infra/moon.yml (OpenTofu in Docker; needs AWS credentials)
-infra-init: # Init the backend: make infra-init ENV=<env> BUCKET=<state bucket> (REGION optional)
-	$(MOON) run infra:init
-
-infra-validate: # Validate the configuration
-	$(MOON) run infra:validate
-
-infra-plan: # Plan: make infra-plan ENV=<env> IMAGE_TAG=<tag>
-	$(MOON) run infra:plan
-
-infra-apply: # Apply: make infra-apply ENV=<env> IMAGE_TAG=<tag>
-	$(MOON) run infra:apply
-
-infra-fmt: # Format the OpenTofu files
-	$(MOON) run infra:fmt
 
 # help
 help:
