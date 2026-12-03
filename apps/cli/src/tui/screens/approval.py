@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from core.engine.approval import ApprovalRequest, Choice, Decision
-from core.engine.text import escape
+from engine.approval import ApprovalRequest, Choice, Decision
+from engine.text import escape
 from rich.syntax import Syntax
 from rich.text import Text
 from textual import on

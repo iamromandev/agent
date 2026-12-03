@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.tui.screens.approval import ApprovalScreen
 from textual.widgets import OptionList, Static
 
@@ -68,7 +68,7 @@ async def test_deny_is_highlighted_when_the_dialog_is_built_not_only_once_it_is_
 async def test_an_ask_that_arrives_while_the_app_shuts_down_is_denied_without_a_dialog(make_app: AppFactory) -> None:
     import asyncio
 
-    from core.engine.approval import ApprovalRequest, Choice, Decision
+    from engine.approval import ApprovalRequest, Choice, Decision
 
     app = make_app([])
     async with app.run_test() as pilot:
@@ -87,8 +87,8 @@ async def test_an_ask_that_arrives_while_the_app_shuts_down_is_denied_without_a_
 
 
 def _rules(tmp_path: Path):
-    from core.engine.mcp.trust import TrustStore
-    from core.engine.permissions.setup import prepare
+    from engine.mcp.trust import TrustStore
+    from engine.permissions.setup import prepare
 
     workspace = tmp_path.resolve()
     return prepare(workspace, tmp_path / "global.json", TrustStore(tmp_path.parent / f"{tmp_path.name}-store.json")).rules
@@ -97,7 +97,7 @@ def _rules(tmp_path: Path):
 async def test_a_protected_read_dialog_names_the_path_and_offers_only_allow_once_and_deny(
     make_app: AppFactory, tmp_path: Path
 ) -> None:
-    from core.engine.guardrails.setup import prepare as prepare_guard
+    from engine.guardrails.setup import prepare as prepare_guard
 
     home = tmp_path / "home"
     (home / ".ssh").mkdir(parents=True)

@@ -17,10 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
-from core.client import clipboard
-from core.client.clipboard import ClipboardError, ClipboardUnsupported, PasteFolder
-from core.client.daemon import DaemonError, DaemonUnavailable, ProtocolMismatch
-from core.engine import (
+from engine import (
     Agent,
     AgentBusy,
     AgentEvent,
@@ -36,56 +33,24 @@ from core.engine import (
     ToolStarted,
     TurnEnded,
     UsageUpdate,
+    info,
 )
-from core.engine.agents.loader import Agents
-from core.engine.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Choice, Decision
-from core.engine.commands.builtins import BUILTINS
-from core.engine.commands.loader import Command, Commands
-from core.engine.compaction import turn_starts
-from core.engine.configguard import ConfigGuard, HeldGlobal
-from core.engine.configwatch import Cause
-from core.engine.events import WorkflowLine, WorkflowProgress
-from core.engine.format.runner import FormatHub
-from core.engine.guardrails.setup import Guardrails, guard_of
-from core.engine.hooks.setup import Hooks
-from core.engine.image_pull import NOT_INSTALLED, ROLES, ImagePuller, Level, Role, format_status
-from core.engine.lsp.hub import LspHub
-from core.engine.mcp.hub import HubEvent, McpHub
-from core.engine.memory.store import NAME, MemoryRefused, Scope
-from core.engine.mentions_index import FileIndex
-from core.engine.mode import Mode
-from core.engine.permissions.setup import Rules
-from core.engine.provider.base import Image, SwitchableProvider
-from core.engine.provider.images import MAX_IMAGES, ImageError, read_image_fd, size_text, sniff
-from core.engine.provider.models import (
-    SHOW_TIMEOUT,
-    CatalogError,
-    ModelCatalog,
-    ModelInfo,
-    installed_name,
-)
-from core.engine.session import (
-    SessionError,
-    SessionInfo,
-    SessionStore,
-)
-from core.engine.skills.loader import Skills
-from core.engine.tasks.apply import ChosenJob, apply_jobs
-from core.engine.tasks.manage import NO_COPIES, format_copy, match_copies, render_applied, summarize
-from core.engine.tasks.runner import format_item
-from core.engine.tasks.worktree import KeptCopy, WorktreeError, WorktreeStore
-from core.engine.terminal.manager import TerminalError, TerminalManager
-from core.engine.text import escape, escape_display, one_line
-from core.engine.tools.base import Preview
-from core.engine.turn_diff import BANNER, NO_FILES, NOTHING
-from core.engine.usage import summary
-from core.engine.workflows.loader import Workflows
-from core.engine.workflows.model import PlanSummary, RunResult
-from core.engine.workflows.runner import WorkflowRunner
-from core.engine.workflows.runs import RunIndex
-from core.engine.workflows.timings import TimingStore
-from core.host.asks import AnswerResult, AskEvent, AskResolved
-from core.host.events import (
+from engine.agents.loader import Agents
+from engine.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Choice, Decision
+from engine.client import clipboard
+from engine.client.clipboard import ClipboardError, ClipboardUnsupported, PasteFolder
+from engine.client.daemon import DaemonError, DaemonUnavailable, ProtocolMismatch
+from engine.commands.builtins import BUILTINS
+from engine.commands.loader import Command, Commands
+from engine.compaction import turn_starts
+from engine.configguard import ConfigGuard, HeldGlobal
+from engine.configwatch import Cause
+from engine.events import WorkflowLine, WorkflowProgress
+from engine.format.runner import FormatHub
+from engine.guardrails.setup import Guardrails, guard_of
+from engine.hooks.setup import Hooks
+from engine.host.asks import AnswerResult, AskEvent, AskResolved
+from engine.host.events import (
     Delivering,
     EntryEnd,
     JobEventsDone,
@@ -97,10 +62,46 @@ from core.host.events import (
     TurnUndone,
     UserEntry,
 )
-from core.host.port import LocalPort
-from core.host.session import TASKS_APPLY_RUNNING, WORKFLOW_RUNNING, SendResult, SessionHost, uninterrupted
-from core.trust import TrustAsk, TrustOutcome, apply_trust
-from core.wire import models as wm
+from engine.host.port import LocalPort
+from engine.host.session import TASKS_APPLY_RUNNING, WORKFLOW_RUNNING, SendResult, SessionHost, uninterrupted
+from engine.image_pull import NOT_INSTALLED, ROLES, ImagePuller, Level, Role, format_status
+from engine.lsp.hub import LspHub
+from engine.mcp.hub import HubEvent, McpHub
+from engine.memory.store import NAME, MemoryRefused, Scope
+from engine.mentions_index import FileIndex
+from engine.mode import Mode
+from engine.permissions.setup import Rules
+from engine.provider.base import Image, SwitchableProvider
+from engine.provider.images import MAX_IMAGES, ImageError, read_image_fd, size_text, sniff
+from engine.provider.models import (
+    SHOW_TIMEOUT,
+    CatalogError,
+    ModelCatalog,
+    ModelInfo,
+    installed_name,
+)
+from engine.session import (
+    SessionError,
+    SessionInfo,
+    SessionStore,
+)
+from engine.skills.loader import Skills
+from engine.tasks.apply import ChosenJob, apply_jobs
+from engine.tasks.manage import NO_COPIES, format_copy, match_copies, render_applied, summarize
+from engine.tasks.runner import format_item
+from engine.tasks.worktree import KeptCopy, WorktreeError, WorktreeStore
+from engine.terminal.manager import TerminalError, TerminalManager
+from engine.text import escape, escape_display, one_line
+from engine.tools.base import Preview
+from engine.trust import TrustAsk, TrustOutcome, apply_trust
+from engine.turn_diff import BANNER, NO_FILES, NOTHING
+from engine.usage import summary
+from engine.wire import models as wm
+from engine.workflows.loader import Workflows
+from engine.workflows.model import PlanSummary, RunResult
+from engine.workflows.runner import WorkflowRunner
+from engine.workflows.runs import RunIndex
+from engine.workflows.timings import TimingStore
 from textual import events
 from textual.app import App, ComposeResult, ScreenStackError
 from textual.binding import Binding, BindingType
@@ -108,7 +109,6 @@ from textual.css.query import NoMatches
 from textual.message import Message
 from textual.widgets import OptionList, Tabs, TextArea
 
-from core import info
 from src.tui import NEW, StartChoice
 from src.tui.hints import MIN_ROWS, hint_text
 from src.tui.remote import NOT_SHARED, DaemonGone, Reconnected, RemotePort

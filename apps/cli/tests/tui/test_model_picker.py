@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
-from core.engine.provider.models import ModelInfo
-from core.testing.fakes import FakeCatalog
+from engine.provider.models import ModelInfo
+from engine.testing.fakes import FakeCatalog
 from src.tui.screens.models import ModelPicker
 from src.tui.widgets.status import StatusBar
 from src.tui.widgets.transcript import NoticeEntry

@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from core.engine.tools.base import ToolResult
+from engine.tools.base import ToolResult
 from rich.style import Style
 from rich.text import Text
 from src.tui.widgets.transcript import AssistantEntry, GutterMark, Transcript, UserEntry

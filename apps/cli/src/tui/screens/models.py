@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import ClassVar
 
-from core.engine.provider.models import NAME_SHOWN, ModelInfo
-from core.engine.text import escape_display
+from engine.provider.models import NAME_SHOWN, ModelInfo
+from engine.text import escape_display
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult

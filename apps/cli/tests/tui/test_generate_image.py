@@ -6,11 +6,11 @@ import os
 from pathlib import Path
 
 import pytest
-from core.engine.events import TaskProgress, ToolProgress
-from core.engine.guardrails.setup import Guardrails
-from core.engine.imagegen import MfluxGenerator
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from core.testing.image_fakes import fake_mflux
+from engine.events import TaskProgress, ToolProgress
+from engine.guardrails.setup import Guardrails
+from engine.imagegen import MfluxGenerator
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.testing.image_fakes import fake_mflux
 from src.tui.widgets.status import StatusBar
 from src.tui.widgets.transcript import Transcript
 
@@ -28,7 +28,7 @@ def _gone(pid: int) -> bool:
 async def test_the_status_bar_shows_progress_while_running_and_clears_after(
     make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("core.engine.imagegen.PROGRESS_TICK", 0.05)
+    monkeypatch.setattr("engine.imagegen.PROGRESS_TICK", 0.05)
     monkeypatch.setenv("FAKE_MFLUX_MODE", "progress")
     monkeypatch.setenv("FAKE_MFLUX_DELAY", "0.15")
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))

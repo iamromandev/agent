@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from core.engine.session import SessionStore, sessions_root
+from engine.session import SessionStore, sessions_root
 from src.tui import StartChoice
 from src.tui.styles import ICONS
 from src.tui.widgets.transcript import NoticeEntry, UserEntry

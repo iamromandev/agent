@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.tui.widgets.transcript import NoticeEntry
 
 from tests.tui.conftest import AppFactory, scripted, settled, type_and_send

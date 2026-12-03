@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import pytest
-from core.engine.todo import TodoItem
-from core.host.queue import Queued
+from engine.host.queue import Queued
+from engine.todo import TodoItem
 from src.tui.widgets.attachment_panel import AttachmentPanel
 from src.tui.widgets.queue_panel import QueuePanel
 from src.tui.widgets.todo_panel import TodoPanel

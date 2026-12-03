@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from core.testing.image_fakes import dry_run, fake_compare, fake_composite, fake_hf, fake_mflux
+from engine.testing.image_fakes import dry_run, fake_compare, fake_composite, fake_hf, fake_mflux
 from evals.images import Tools, main, options_from_env, plan_cases
 
 CLI = Path(__file__).resolve().parents[2]

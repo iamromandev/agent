@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from core.runtime import NEW, StartChoice, build_runtime
+from engine.runtime import NEW, StartChoice, build_runtime
 
 __all__ = ["NEW", "StartChoice", "run"]
 
@@ -18,9 +18,9 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
     `--shared` client of the folder; plain `agent` never touches the daemon."""
     if shared:
         return run_shared(workspace, start, model)
-    from core.engine.mentions_index import FileIndex
-    from core.host.port import LocalPort
-    from core.host.session import SessionHost
+    from engine.host.port import LocalPort
+    from engine.host.session import SessionHost
+    from engine.mentions_index import FileIndex
 
     from src.tui.app import BUILTINS, AgentApp
 
@@ -83,8 +83,8 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
 def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = None) -> int:
     """`agent --shared`: make sure the folder's daemon runs, then open the app on a `RemotePort` to it. No runtime is
     built here: terminals, workflows, image tools and pasted images are refused in this mode."""
-    from core.server.paths import RunDirError
-    from core.server.serve import ensure_daemon
+    from engine.server.paths import RunDirError
+    from engine.server.serve import ensure_daemon
 
     from src.tui.app import AgentApp
     from src.tui.remote import RemotePort

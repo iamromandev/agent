@@ -59,7 +59,7 @@ def test_relative_wording(moment: datetime, expected: str) -> None:
 
 
 def test_a_session_open_in_another_process_is_marked() -> None:
-    from core.engine.session import SessionInfo
+    from engine.session import SessionInfo
     from src.tui.screens.sessions import describe
 
     info = SessionInfo("01X", Path("/s/01X.jsonl"), "hello", NOW, NOW, 2, open_elsewhere=True)

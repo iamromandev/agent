@@ -12,10 +12,10 @@ from typing import Any
 
 import pytest
 import src.tui.remote as remote
-from core.engine import Notice
-from core.engine.provider.base import Done, TextDelta
-from core.testing.daemon import data_home, serve
-from core.testing.helpers import wait_until
+from engine import Notice
+from engine.provider.base import Done, TextDelta
+from engine.testing.daemon import data_home, serve
+from engine.testing.helpers import wait_until
 from src.tui.remote import UNSAVED_LOST, DaemonGone, Reconnected, RemotePort
 
 __all__ = ["data_home", "serve"]

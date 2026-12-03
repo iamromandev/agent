@@ -10,8 +10,8 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from core.engine.terminal.manager import Event, Terminal, TerminalManager
-from core.engine.terminal.pty import WriteOverflow
+from engine.terminal.manager import Event, Terminal, TerminalManager
+from engine.terminal.pty import WriteOverflow
 from textual import events
 from textual.app import ComposeResult
 from textual.containers import Vertical

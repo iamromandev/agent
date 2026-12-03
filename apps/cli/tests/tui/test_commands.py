@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.engine.commands.loader import Command, Commands
-from core.engine.mode import Mode
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from core.testing.fakes import Gate
+from engine.commands.loader import Command, Commands
+from engine.mode import Mode
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.testing.fakes import Gate
 from src.tui.widgets.chat_input import ChatInput
 from src.tui.widgets.queue_panel import QueuePanel
 from src.tui.widgets.status import StatusBar

@@ -9,14 +9,14 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-from core.engine.hooks.runner import HookRun
-from core.engine.hooks.setup import Hooks
-from core.engine.hooks.setup import prepare as prepare_hooks
-from core.engine.mcp.trust import TrustStore, trust_store_path
-from core.engine.permissions.config import project_settings_path
-from core.engine.permissions.setup import PermissionSetup, prepare
-from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from core.testing.fakes import FakeRunner, Gate, exit_run
+from engine.hooks.runner import HookRun
+from engine.hooks.setup import Hooks
+from engine.hooks.setup import prepare as prepare_hooks
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.permissions.config import project_settings_path
+from engine.permissions.setup import PermissionSetup, prepare
+from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from engine.testing.fakes import FakeRunner, Gate, exit_run
 from src.tui import StartChoice
 from src.tui.app import HELP, AgentApp
 from src.tui.screens.permission_trust import PermissionTrustScreen
@@ -102,9 +102,9 @@ def _tool_results(app: AgentApp) -> list[str]:
 
 
 async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_hub_run_it(launch: Launch) -> None:
-    from core.engine.format.config import read_format
-    from core.engine.format.runner import FormatHub
-    from core.engine.guardrails.setup import Guardrails
+    from engine.format.config import read_format
+    from engine.format.runner import FormatHub
+    from engine.guardrails.setup import Guardrails
 
     launch.project(format={"servers": {"mine": {"command": "/bin/sh", "args": ["-c", "x  y"], "extensions": [".m"]}}})
     setup = prepare(launch.workspace, launch.global_path, launch.store)

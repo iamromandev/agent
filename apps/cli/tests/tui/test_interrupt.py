@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 
 import pytest
-from core.engine.provider.base import Done, TextDelta
-from core.testing.fakes import Gate
+from engine.provider.base import Done, TextDelta
+from engine.testing.fakes import Gate
 from src.tui.widgets.status import StatusBar
 from src.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
 

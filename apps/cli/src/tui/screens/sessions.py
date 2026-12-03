@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import ClassVar
 
-from core.engine.session import SessionInfo
+from engine.session import SessionInfo
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult

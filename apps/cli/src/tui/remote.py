@@ -1,5 +1,5 @@
 """`RemotePort`: the app's port to a session that lives in the workspace's daemon (`agent --shared`). Calls go over
-`core.client.daemon.DaemonClient`; the event stream is decoded back into the engine and host events the local app
+`engine.client.daemon.DaemonClient`; the event stream is decoded back into the engine and host events the local app
 draws, so the app handles both ports the same way. The state the app asks about synchronously (claims, queue, mode,
 model, todos, pending asks) is kept here from the snapshot and the events."""
 
@@ -13,26 +13,26 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from core.client.daemon import DaemonClient, DaemonError, DaemonUnavailable, ProtocolMismatch
-from core.engine import Compacting, Notice, TodosChanged, TurnEnded, UsageUpdate
-from core.engine.mentions_index import Suggestion
-from core.engine.mode import Mode
-from core.engine.provider.base import Image
-from core.engine.provider.models import CatalogError, ModelInfo
-from core.engine.session import LoadedSession, SessionInfo
-from core.engine.session.ulid import new_ulid
-from core.engine.todo import TodoItem
-from core.engine.turn_diff import DiffItem, FileDiff, TurnDiff
-from core.engine.undo import UndoTurn
-from core.engine.usage import UsageSummary
-from core.host.asks import Answer, AnswerResult, AskEvent, AskResolved, answer_to_wire
-from core.host.events import ModeChanged, ModelChanged, QueueChanged, SessionStarting, TurnOutcome, UserEntry
-from core.host.queue import Queued
-from core.host.replay import snapshot_items
-from core.host.session import Attachments, ModelSwitch, OpenedSession, SendResult, SessionSource, UndoResult
-from core.host.wire import decode
-from core.wire import models as wm
-from core.wire.codec import WireError
+from engine import Compacting, Notice, TodosChanged, TurnEnded, UsageUpdate
+from engine.client.daemon import DaemonClient, DaemonError, DaemonUnavailable, ProtocolMismatch
+from engine.host.asks import Answer, AnswerResult, AskEvent, AskResolved, answer_to_wire
+from engine.host.events import ModeChanged, ModelChanged, QueueChanged, SessionStarting, TurnOutcome, UserEntry
+from engine.host.queue import Queued
+from engine.host.replay import snapshot_items
+from engine.host.session import Attachments, ModelSwitch, OpenedSession, SendResult, SessionSource, UndoResult
+from engine.host.wire import decode
+from engine.mentions_index import Suggestion
+from engine.mode import Mode
+from engine.provider.base import Image
+from engine.provider.models import CatalogError, ModelInfo
+from engine.session import LoadedSession, SessionInfo
+from engine.session.ulid import new_ulid
+from engine.todo import TodoItem
+from engine.turn_diff import DiffItem, FileDiff, TurnDiff
+from engine.undo import UndoTurn
+from engine.usage import UsageSummary
+from engine.wire import models as wm
+from engine.wire.codec import WireError
 
 LOST = "lost connection to the agent daemon; reconnecting…"
 UNSAVED_LOST = "the daemon no longer has this session and it was never saved: it is lost; this is a new session"

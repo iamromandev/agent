@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from core.engine.events import Phase
+from engine.events import Phase
 from src.tui.widgets.status import StatusBar, format_elapsed, format_phase
 from textual.app import App, ComposeResult
 

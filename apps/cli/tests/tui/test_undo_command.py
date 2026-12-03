@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.tui.app import HELP
 from src.tui.widgets.chat_input import ChatInput
 from src.tui.widgets.status import StatusBar

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.engine.terminal.manager import TerminalManager
+from engine.terminal.manager import TerminalManager
 from src.tui.widgets.terminal import MAX_PENDING, TerminalPane, TerminalView, _Tab
 from textual import events
 from textual.app import App, ComposeResult

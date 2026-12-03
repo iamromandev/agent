@@ -6,13 +6,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import ClassVar
 
-from core.engine.configguard import HeldGlobal, MarkerInfo
-from core.engine.format.config import FormatterSpec
-from core.engine.hooks.config import HookEntry
-from core.engine.lsp.config import ServerSpec
-from core.engine.mcp.config import ServerConfig
-from core.engine.permissions.rules import Rule
-from core.trust import sort_rules, trust_lines
+from engine.configguard import HeldGlobal, MarkerInfo
+from engine.format.config import FormatterSpec
+from engine.hooks.config import HookEntry
+from engine.lsp.config import ServerSpec
+from engine.mcp.config import ServerConfig
+from engine.permissions.rules import Rule
+from engine.trust import sort_rules, trust_lines
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult

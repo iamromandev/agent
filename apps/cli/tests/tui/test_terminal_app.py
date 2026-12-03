@@ -7,8 +7,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from core.engine.terminal.manager import Terminal, TerminalManager
-from core.testing.helpers import assert_all_gone, wait_for_pids
+from engine.terminal.manager import Terminal, TerminalManager
+from engine.testing.helpers import assert_all_gone, wait_for_pids
 from src.tui.app import AgentApp
 from src.tui.widgets.terminal import TerminalPane, TerminalView
 from src.tui.widgets.transcript import NoticeEntry

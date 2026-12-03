@@ -5,12 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from core.client import clipboard
-from core.engine.guardrails.setup import Guardrails
-from core.engine.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
-from core.engine.loop import PASTED_NOTE
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
-from core.testing.image_fakes import fake_mflux, png
+from engine.client import clipboard
+from engine.guardrails.setup import Guardrails
+from engine.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
+from engine.loop import PASTED_NOTE
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.testing.image_fakes import fake_mflux, png
 from src.tui.widgets.attachment_panel import AttachmentPanel
 
 from tests.tui.conftest import AppFactory, settled, type_and_send, until
@@ -56,7 +56,7 @@ def _user_contents(app) -> list[str]:
 async def test_a_merged_queue_turn_labels_the_images_that_turn_took(
     make_app: AppFactory, clip: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from core.testing.fakes import Gate
+    from engine.testing.fakes import Gate
 
     from tests.tui.conftest import reached
 

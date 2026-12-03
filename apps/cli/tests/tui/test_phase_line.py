@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.tui.widgets.status import StatusBar
 
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until

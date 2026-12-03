@@ -7,10 +7,10 @@ import os
 from pathlib import Path
 
 import pytest
-from core.engine.guardrails.setup import Guardrails
-from core.engine.image_pull import ImagePuller, Role
-from core.engine.imagegen import EDIT_EXTRA, UPSCALE_EXTRA, MfluxGenerator
-from core.testing.image_fakes import fake_mflux
+from engine.guardrails.setup import Guardrails
+from engine.image_pull import ImagePuller, Role
+from engine.imagegen import EDIT_EXTRA, UPSCALE_EXTRA, MfluxGenerator
+from engine.testing.image_fakes import fake_mflux
 from src.tui.widgets.status import StatusBar
 from src.tui.widgets.transcript import NoticeEntry
 

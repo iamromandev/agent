@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from core.engine.mode import Mode
-from core.engine.provider.base import Done, TextDelta
+from engine.mode import Mode
+from engine.provider.base import Done, TextDelta
 from src.tui.widgets.chat_input import ChatInput
 from src.tui.widgets.status import StatusBar
 

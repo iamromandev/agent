@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.tui.widgets.transcript import AssistantEntry, ToolEntry
 from textual.widgets import Collapsible, Static
 

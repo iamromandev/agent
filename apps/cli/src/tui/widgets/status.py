@@ -6,10 +6,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from core.engine.compaction import CHARS_PER_TOKEN
-from core.engine.events import Phase
-from core.engine.mode import Mode
-from core.engine.text import escape_display
+from engine.compaction import CHARS_PER_TOKEN
+from engine.events import Phase
+from engine.mode import Mode
+from engine.text import escape_display
 from textual.reactive import reactive
 from textual.widgets import Static
 

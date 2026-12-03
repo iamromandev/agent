@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from core.engine.workflows.loader import Workflows
-from core.engine.workflows.runs import RunIndex
-from core.testing.fakes import Gate
-from core.testing.workflow_data import answer, reel_data, scenes, workflow
-from core.testing.workflow_fakes import AssembleVideo, GenerateImage, SlowTool, Speak
+from engine.testing.fakes import Gate
+from engine.testing.workflow_data import answer, reel_data, scenes, workflow
+from engine.testing.workflow_fakes import AssembleVideo, GenerateImage, SlowTool, Speak
+from engine.workflows.loader import Workflows
+from engine.workflows.runs import RunIndex
 from src.tui.screens.approval import ApprovalScreen
 from src.tui.widgets.transcript import NoticeEntry
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.engine.approval import ApplyJob, ApplyRequest
+from engine.approval import ApplyJob, ApplyRequest
 from rich.text import Text
 from src.tui.screens.apply_tasks import ApplyTasksScreen
 from textual.app import App, ComposeResult

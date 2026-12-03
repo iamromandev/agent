@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Literal, cast
 
-from core.engine.session import TranscriptItem
-from core.engine.text import escape
-from core.engine.tools.base import Preview, ToolResult
+from engine.session import TranscriptItem
+from engine.text import escape
+from engine.tools.base import Preview, ToolResult
 from rich.cells import cell_len
 from rich.color import Color as RichColor
 from rich.color import ColorType

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.engine.mcp.trust import TrustStore, trust_store_path
-from core.engine.permissions.setup import prepare
-from core.engine.provider.base import Done, TextDelta
-from core.testing.fakes import FakeCatalog, Gate
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.permissions.setup import prepare
+from engine.provider.base import Done, TextDelta
+from engine.testing.fakes import FakeCatalog, Gate
 from src.tui.screens.permission_trust import PermissionTrustScreen
 from src.tui.widgets.transcript import NoticeEntry
 

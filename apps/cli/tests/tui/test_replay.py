@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.engine.session import TranscriptItem
+from engine.session import TranscriptItem
 from src.tui.styles import ICONS
 from src.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
 

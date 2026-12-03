@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import ClassVar
 
-from core.engine.format.config import FormatterSpec
-from core.engine.hooks.config import HookEntry
-from core.engine.lsp.config import ServerSpec
-from core.engine.permissions.rules import Rule
-from core.trust import TrustAsk, sort_rules, trust_lines
+from engine.format.config import FormatterSpec
+from engine.hooks.config import HookEntry
+from engine.lsp.config import ServerSpec
+from engine.permissions.rules import Rule
+from engine.trust import TrustAsk, sort_rules, trust_lines
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult

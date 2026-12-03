@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from core.engine.provider.base import Done, TextDelta
-from core.testing.fakes import Gate
+from engine.provider.base import Done, TextDelta
+from engine.testing.fakes import Gate
 from src.tui import StartChoice
 from src.tui.widgets.chat_input import ChatInput, InputRow
 from src.tui.widgets.key_hints import KeyHints

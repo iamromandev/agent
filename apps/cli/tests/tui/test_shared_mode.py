@@ -8,10 +8,10 @@ import os
 from pathlib import Path
 
 import pytest
-from core.client.daemon import DaemonClient
-from core.engine.provider.base import Done, TextDelta
-from core.testing.daemon import data_home, serve
-from core.testing.fakes import Gate
+from engine.client.daemon import DaemonClient
+from engine.provider.base import Done, TextDelta
+from engine.testing.daemon import data_home, serve
+from engine.testing.fakes import Gate
 from src.tui.app import AgentApp
 from src.tui.remote import NOT_SHARED, RemotePort
 from src.tui.widgets.chat_input import ChatInput
@@ -90,8 +90,8 @@ async def test_a_message_queued_by_another_client_shows_as_queued_1(serve) -> No
 
 
 async def test_an_ask_that_arrives_while_quitting_is_left_for_the_other_clients(serve) -> None:
-    from core.engine.approval import ApprovalRequest
-    from core.host.asks import AskEvent
+    from engine.approval import ApprovalRequest
+    from engine.host.asks import AskEvent
 
     served = await serve()
     app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
@@ -197,7 +197,7 @@ async def test_a_message_or_command_typed_during_the_hook_gets_the_busy_line_and
 
 
 async def test_a_failed_command_listing_keeps_the_previous_set_and_warns_once(serve) -> None:
-    from core.client.daemon import DaemonError
+    from engine.client.daemon import DaemonError
 
     served = await serve([REPLY], setup=_review)
     app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))

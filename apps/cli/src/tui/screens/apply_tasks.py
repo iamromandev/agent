@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from core.engine.approval import ApplyJob, ApplyRequest
-from core.engine.text import escape_display
+from engine.approval import ApplyJob, ApplyRequest
+from engine.text import escape_display
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult

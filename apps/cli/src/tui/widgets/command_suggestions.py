@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from core.engine.text import escape
+from engine.text import escape
 from rich.text import Text
 from textual.message import Message
 from textual.widgets import OptionList

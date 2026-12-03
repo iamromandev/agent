@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from core.host.queue import Queued
+from engine.host.queue import Queued
 from rich.text import Text
 from textual.widgets import Static
 

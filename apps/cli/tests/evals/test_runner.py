@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from core.config.settings import Settings
+from engine.config.settings import Settings
 from evals.runner import Options, run_all
 
 

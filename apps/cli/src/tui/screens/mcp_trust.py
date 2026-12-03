@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import ClassVar
 
-from core.engine.mcp.config import ServerConfig
-from core.engine.text import escape
-from core.trust import command_line, env_note, trust_lines
+from engine.mcp.config import ServerConfig
+from engine.text import escape
+from engine.trust import command_line, env_note, trust_lines
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult

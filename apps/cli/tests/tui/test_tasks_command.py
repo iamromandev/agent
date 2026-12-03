@@ -11,9 +11,9 @@ import time
 from pathlib import Path
 
 import pytest
-from core.engine.checkpoints.git import find_git
-from core.engine.guardrails.setup import Guardrails
-from core.engine.tasks.worktree import Worktree, WorktreeStore
+from engine.checkpoints.git import find_git
+from engine.guardrails.setup import Guardrails
+from engine.tasks.worktree import Worktree, WorktreeStore
 from src.tui.screens.apply_tasks import ApplyTasksScreen
 from src.tui.screens.discard_tasks import DiscardTasksScreen
 from src.tui.widgets.chat_input import ChatInput
@@ -159,7 +159,7 @@ async def test_apply_all_is_a_usage_notice_with_or_without_copies(
 async def test_listing_asks_git_about_at_most_four_copies_at_once(
     make_app: AppFactory, store: WorktreeStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from core.engine.tasks.worktree import KeptCopy
+    from engine.tasks.worktree import KeptCopy
 
     fakes = [
         KeptCopy(Worktree(f"{i:08x}", store.root / "x", "0" * 40, "d", float(i), 1), "done", "1" * 40, None)

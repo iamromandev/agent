@@ -69,7 +69,7 @@ def test_the_removed_headless_options_are_unknown_options(opened: Opened, args: 
 
 
 class DaemonCalls(list):
-    """What `core.server.serve.serve` and `stop` were called with, as `(name, workspace)`; `running` is what `stop`
+    """What `engine.server.serve.serve` and `stop` were called with, as `(name, workspace)`; `running` is what `stop`
     answers."""
 
     running = True
@@ -77,7 +77,7 @@ class DaemonCalls(list):
 
 @pytest.fixture
 def daemon_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> DaemonCalls:
-    import core.server.serve as served
+    import engine.server.serve as served
 
     calls = DaemonCalls()
 
@@ -110,8 +110,8 @@ def test_serve_runs_the_daemon_for_this_folder_and_passes_its_exit_code(
 def test_stop_reports_an_unusable_run_folder_in_one_line_and_exits_1(
     daemon_calls: DaemonCalls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import core.server.serve as served
-    from core.server.paths import RunDirError
+    import engine.server.serve as served
+    from engine.server.paths import RunDirError
 
     def refused(workspace: Path) -> bool:
         raise RunDirError("/x/agent/run is not owned by the current user")

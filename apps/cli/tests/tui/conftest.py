@@ -8,25 +8,27 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
 
 import pytest
-from core.engine import Agent
-from core.engine.agents.loader import Agents
-from core.engine.approval import Approver
-from core.engine.checkpoints.store import CheckpointStore
-from core.engine.commands.loader import Commands
-from core.engine.configguard import ConfigGuard, HeldGlobal
-from core.engine.configwatch import Watch
-from core.engine.format.runner import FormatHub
-from core.engine.guardrails.setup import Guardrails
-from core.engine.hooks.setup import Hooks
-from core.engine.image_pull import ImagePuller
-from core.engine.imagegen import MfluxGenerator
-from core.engine.lsp.hub import LspHub
-from core.engine.mcp.hub import McpHub
-from core.engine.memory.store import MemoryStore
-from core.engine.mentions_index import FileIndex
-from core.engine.permissions.setup import Rules
-from core.engine.provider.base import Message, ProviderEvent
-from core.engine.session import (
+from engine import Agent
+from engine.agents.loader import Agents
+from engine.approval import Approver
+from engine.checkpoints.store import CheckpointStore
+from engine.commands.loader import Commands
+from engine.configguard import ConfigGuard, HeldGlobal
+from engine.configwatch import Watch
+from engine.format.runner import FormatHub
+from engine.guardrails.setup import Guardrails
+from engine.hooks.setup import Hooks
+from engine.host.port import LocalPort
+from engine.host.session import SessionHost
+from engine.image_pull import ImagePuller
+from engine.imagegen import MfluxGenerator
+from engine.lsp.hub import LspHub
+from engine.mcp.hub import McpHub
+from engine.memory.store import MemoryStore
+from engine.mentions_index import FileIndex
+from engine.permissions.setup import Rules
+from engine.provider.base import Message, ProviderEvent
+from engine.session import (
     FileRecorder,
     Recorder,
     SessionStore,
@@ -34,19 +36,17 @@ from core.engine.session import (
     sessions_root,
     workspace_dir,
 )
-from core.engine.skills.loader import Skills
-from core.engine.tasks.worktree import WorktreeStore
-from core.engine.terminal.manager import TerminalManager
-from core.engine.tools import default_tools, read_only_tools
-from core.engine.tools.base import Tool, ToolContext
-from core.engine.web import Fetcher
-from core.engine.workflows.loader import Workflows
-from core.engine.workflows.runs import RunIndex
-from core.engine.workflows.timings import TimingStore
-from core.host.port import LocalPort
-from core.host.session import SessionHost
-from core.testing.fakes import FakeCatalog, Gate, ScriptedProvider
-from core.testing.helpers import assert_all_gone
+from engine.skills.loader import Skills
+from engine.tasks.worktree import WorktreeStore
+from engine.terminal.manager import TerminalManager
+from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider
+from engine.testing.helpers import assert_all_gone
+from engine.tools import default_tools, read_only_tools
+from engine.tools.base import Tool, ToolContext
+from engine.web import Fetcher
+from engine.workflows.loader import Workflows
+from engine.workflows.runs import RunIndex
+from engine.workflows.timings import TimingStore
 from src.tui import NEW, StartChoice
 from src.tui.app import AgentApp
 from textual.pilot import Pilot

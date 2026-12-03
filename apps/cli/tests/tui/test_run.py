@@ -7,10 +7,10 @@ from typing import Any
 import pytest
 import src.tui
 import src.tui.app as tui_app
-from core.client import OllamaClient, SearxClient, WebClient
-from core.config.settings import get_settings
-from core.engine.terminal import manager as terminal_manager
-from core.engine.terminal.manager import TerminalManager
+from engine.client import OllamaClient, SearxClient, WebClient
+from engine.config.settings import get_settings
+from engine.terminal import manager as terminal_manager
+from engine.terminal.manager import TerminalManager
 from src.tui.app import AgentApp
 
 

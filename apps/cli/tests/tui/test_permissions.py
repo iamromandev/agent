@@ -7,12 +7,12 @@ import time
 from pathlib import Path
 
 import pytest
-from core.engine.mcp.trust import TrustStore, trust_store_path
-from core.engine.permissions.config import RuleFile, project_settings_path
-from core.engine.permissions.rules import parse_rule
-from core.engine.permissions.setup import PermissionSetup, Rules, prepare
-from core.engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from core.testing.fakes import Gate
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.permissions.config import RuleFile, project_settings_path
+from engine.permissions.rules import parse_rule
+from engine.permissions.setup import PermissionSetup, Rules, prepare
+from engine.provider.base import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from engine.testing.fakes import Gate
 from src.tui.app import AgentApp
 from src.tui.screens.permission_trust import PermissionTrustScreen
 from src.tui.widgets.transcript import NoticeEntry
@@ -99,7 +99,7 @@ async def _answer(pilot, option_id: str) -> None:
 
 
 def _tool_results(app: AgentApp) -> list[str]:
-    from core.engine.provider.base import Message
+    from engine.provider.base import Message
 
     return [m.content for m in app.agent.history if isinstance(m, Message) and m.role == "tool"]
 

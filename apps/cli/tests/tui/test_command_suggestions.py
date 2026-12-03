@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from core.engine.commands.loader import Command, Commands
-from core.engine.mode import Mode
-from core.engine.provider.base import Done, TextDelta
-from core.testing.fakes import Gate
+from engine.commands.loader import Command, Commands
+from engine.mode import Mode
+from engine.provider.base import Done, TextDelta
+from engine.testing.fakes import Gate
 from src.tui.widgets.chat_input import ChatInput
 from src.tui.widgets.command_suggestions import CommandSuggestions
 from src.tui.widgets.status import StatusBar

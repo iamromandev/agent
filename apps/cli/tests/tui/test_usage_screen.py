@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from core.engine.provider.base import Done, TextDelta
+from engine.provider.base import Done, TextDelta
 from src.tui.screens.usage import UsageScreen
 from src.tui.widgets.transcript import NoticeEntry
 from textual.widgets import Static

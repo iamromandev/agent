@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from core.engine.agents.loader import AgentDef, Agents
+from engine.agents.loader import AgentDef, Agents
 from src.tui.widgets.transcript import NoticeEntry
 
 from tests.tui.conftest import AppFactory, type_and_send, until

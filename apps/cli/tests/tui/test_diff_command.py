@@ -8,9 +8,9 @@ import shutil
 from pathlib import Path
 
 import pytest
-from core.engine.checkpoints.store import CheckpointStore
-from core.engine.guardrails.setup import Guardrails
-from core.engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
+from engine.checkpoints.store import CheckpointStore
+from engine.guardrails.setup import Guardrails
+from engine.provider.base import Done, TextDelta, ToolCall, ToolCallEvent
 from src.tui.screens.diff import DiffScreen
 from src.tui.widgets.chat_input import ChatInput
 from src.tui.widgets.transcript import NoticeEntry

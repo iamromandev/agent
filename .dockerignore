@@ -1,0 +1,15 @@
+.git
+**/.venv
+**/node_modules
+**/tests
+**/.env
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+.moon/cache
+.idea
+
+# generated
+**/*.lock
+**/*.pyc

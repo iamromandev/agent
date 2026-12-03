@@ -9,8 +9,8 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import ClassVar
 
-from core.engine.text import escape, escape_display
-from core.engine.turn_diff import BANNER, DiffItem, FileDiff, LineKind, TurnDiff, render_lines
+from engine.text import escape, escape_display
+from engine.turn_diff import BANNER, DiffItem, FileDiff, LineKind, TurnDiff, render_lines
 from rich.style import Style
 from rich.text import Text
 from textual import on
