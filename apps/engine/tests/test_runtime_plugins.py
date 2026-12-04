@@ -6,15 +6,18 @@ import asyncio
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from sdk.plugins import PluginContext
+from sdk.tools.base import Tool
 from src.commands.builtins import BUILTINS
 from src.config.settings import get_settings
 from src.plugins import discover
 from src.runtime import Runtime, build_runtime
 from src.testing.fakes import FakeCatalog, ScriptedProvider
 
-from tests.test_plugins import Fake, ep
+from tests.test_plugins import Fake, ep, make_tool
 
 
 @pytest.fixture(autouse=True)
@@ -148,3 +151,72 @@ def test_a_failed_launch_kills_the_loaded_plugins_and_raises_the_original(tmp_pa
     with pytest.raises(ValueError, match="late step"):
         _open(tmp_path, discover([ep("a", a)]))
     assert a.order == ["kill"]
+
+
+# --- read-only children ----------------------------------------------------------------------------------------
+
+
+def _opted_type() -> type[Tool]:
+    t = make_tool("child_tool")
+    t.for_children = True
+    return t
+
+
+class _Opted(Fake):
+    def tool_types(self) -> list[type[Tool]]:
+        return [_opted_type(), make_tool("plain_tool")]
+
+    def tools(self, ctx: PluginContext) -> list[Tool]:
+        return [_opted_type()(), make_tool("plain_tool")()]
+
+
+def _child_names(rt: Runtime) -> set[str]:
+    task = next(t for t in rt.agent_factory(None).tools if t.name == "task")  # ty: ignore[invalid-argument-type]
+    return {t.name for t in task._tools}  # ty: ignore
+
+
+def test_task_child_gets_only_opted_in_plugin_tools(tmp_path: Path) -> None:
+    # Bug caught: every plugin tool (or none) reaching the child.
+    rt = _build(tmp_path, discover([ep("p", _Opted("p"))]), images=True)
+    names = _child_names(rt)
+    assert "child_tool" in names and "plain_tool" not in names
+
+
+def test_switched_off_plugin_gives_the_child_nothing(tmp_path: Path) -> None:
+    # Bug caught: an off plugin's tool reaching a child.
+    (tmp_path / ".agent").mkdir()
+    (tmp_path / ".agent" / "settings.json").write_text(json.dumps({"plugins": {"p": False}}))
+    rt = _build(tmp_path, discover([ep("p", _Opted("p"))]), images=True)
+    assert not {"child_tool", "plain_tool"} & _child_names(rt)
+
+
+class _Mutating(Fake):
+    def _types(self) -> list[type[Tool]]:
+        t = make_tool("mut_tool")
+        t.for_children = True
+        t.mutating = True
+        r = make_tool("read")
+        r.for_children = True
+        return [t, r]
+
+    def tool_types(self) -> list[type[Tool]]:
+        return self._types()
+
+    def tools(self, ctx: PluginContext) -> list[Tool]:
+        return [t() for t in self._types()]
+
+
+def test_mutating_for_children_tool_never_reaches_a_child(tmp_path: Path) -> None:
+    # Bug caught: a mutating plugin tool reaching the task child or agent files despite the read-only rule.
+    from src.tools.fs import ReadTool
+
+    (tmp_path / ".agent" / "agents").mkdir(parents=True)
+    (tmp_path / ".agent" / "agents" / "a.md").write_text("---\ndescription: d\ntools: read, mut_tool\n---\nbody\n")
+    rt = _build(tmp_path, discover([ep("p", _Mutating("p"))]), images=True)
+    task: Any = next(t for t in rt.agent_factory(None).tools if t.name == "task")  # ty: ignore[invalid-argument-type]
+    assert "mut_tool" not in {t.name for t in task._tools}
+    assert any("mut_tool" in w and "not allowed" in w for w in rt.agents.warnings)
+    assert "mut_tool" not in {t.name for t in task.agent_pool(rt.agents.by_name["a"])}
+    assert any(w == "plugin p: tool mut_tool changes files and cannot be given to subagents; for_children ignored" for w in rt.warnings)
+    # a plugin tool named like a built-in is skipped; the child's `read` is the built-in
+    assert all(type(t) is ReadTool for t in task._tools if t.name == "read")

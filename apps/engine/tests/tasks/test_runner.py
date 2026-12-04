@@ -219,3 +219,12 @@ async def test_no_question_is_asked_when_no_job_changed_a_file(tmp_path: Path, r
 
     output = next(m.content for m in agent.history if m.role == "tool")
     assert chooser.apply_requests == [] and "applied" not in output
+
+
+def test_a_job_never_gets_an_opted_in_plugin_tool(tmp_path: Path, repo: Path) -> None:
+    # Bug caught: a plugin tool named by a custom agent reaching a write-capable `tasks` job.
+    from src.agents.loader import AgentDef
+
+    _, _, _, tool = _world(tmp_path, repo, [])
+    defn = AgentDef("a", "d", "p", ("read", "myplug"), None, None, "global", Path("/x/a.md"))
+    assert [t.name for t in tool._pool(defn)] == ["read"]

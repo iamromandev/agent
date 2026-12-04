@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from sdk.tools.base import Tool, ToolContext
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult
 from src.agents.loader import AgentDef, Agents
-from src.approval import Decision
+from src.approval import Choice, Decision
 from src.events import AgentEvent
 from src.loop import Agent
+from src.permissions.config import RuleFile
+from src.permissions.rules import parse_rule
+from src.permissions.setup import Rules
 from src.testing.fakes import FakeFetcher, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools, read_only_tools
 
@@ -39,12 +42,14 @@ def _make(
     delay: float = 0.0,
     approver: Any = None,
     agents: Agents | None = None,
+    plugin_tools: list[Tool] | None = None,
+    rules: Any = None,
 ) -> tuple[Agent, ScriptedProvider, RecordingApprover]:
     provider = ScriptedProvider(script, delay=delay, context_window=100_000)
     approver = approver or RecordingApprover(decisions)
     agent = Agent(
         provider,
-        default_tools(fetcher=fetcher),
+        default_tools(fetcher=fetcher, extra=plugin_tools or ()),
         approver,
         ctx,
         25,
@@ -54,6 +59,7 @@ def _make(
         task_tools=read_only_tools(fetcher),
         task_max_steps=max_steps,
         agents=agents,
+        rules=rules,
     )
     return agent, provider, approver
 
@@ -84,3 +90,42 @@ async def test_a_custom_agent_with_no_valid_tools_gets_none(ctx: ToolContext) ->
     agent, provider, _ = _make(ctx, [_agent_task("a"), _say("r"), _say("done")], agents=_agents(_def("a", tools=())))
     await _run(agent)
     assert provider.requests[1][1] == []
+
+
+class _PlugTool(Tool):
+    name: ClassVar[str] = "myplug"
+    description: ClassVar[str] = "x"
+    parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {}}
+    needs_approval: ClassVar[bool] = True
+    for_children: ClassVar[bool] = True
+
+    async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
+        async def execute() -> ToolResult:
+            return ToolResult("plug ran")
+
+        return Prepared(Preview("content", "myplug", "x"), execute)
+
+
+def _child_script() -> Script:
+    return [_agent_task("a"), _call("c1", "myplug"), _say("r"), _say("done")]
+
+
+async def test_a_deny_rule_refuses_an_opted_in_plugin_tool_inside_a_child(ctx: ToolContext) -> None:
+    # Bug caught: a plugin tool given to a child skipping the parent's deny rules.
+    none = RuleFile((), (), (), None, None)
+    rules = Rules(RuleFile((), (parse_rule("myplug"),), (), None, None), none, True)
+    agent, provider, approver = _make(
+        ctx, _child_script(), agents=_agents(_def("a", tools=("myplug",))), plugin_tools=[_PlugTool()], rules=rules
+    )
+    await _run(agent)
+    assert approver.requests == []
+    assert any("denied by rule" in m.content for r in provider.requests for m in r[0] if m.role == "tool")
+
+
+async def test_an_approval_for_an_opted_in_plugin_tool_names_the_subagent(ctx: ToolContext) -> None:
+    # Bug caught: the dialog not saying which subagent asks.
+    agent, _, approver = _make(
+        ctx, _child_script(), [Decision(Choice.ONCE)], agents=_agents(_def("a", tools=("myplug",))), plugin_tools=[_PlugTool()]
+    )
+    await _run(agent)
+    assert [r.subagent for r in approver.requests] == ["a"]

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import os
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -122,7 +122,7 @@ def project_agents_dir(workspace: Path) -> Path:
     return workspace / ".agent" / "agents"
 
 
-def _parse_tools(value: str, path: Path, warnings: list[str]) -> tuple[str, ...] | None:
+def _parse_tools(value: str, path: Path, warnings: list[str], allowed: Collection[str] = AGENT_TOOLS) -> tuple[str, ...] | None:
     """The listed tools; None (the default read-only set) when the list names none at all."""
     names: list[str] = []
     for item in value.split(","):
@@ -133,7 +133,7 @@ def _parse_tools(value: str, path: Path, warnings: list[str]) -> tuple[str, ...]
         return None
     tools: list[str] = []
     for name in names:
-        if name not in AGENT_TOOLS:
+        if name not in allowed:
             warnings.append(f"{path}: tool '{name}' is not allowed in an agent; ignored")
         else:
             tools.append(name)
@@ -142,7 +142,7 @@ def _parse_tools(value: str, path: Path, warnings: list[str]) -> tuple[str, ...]
     return tuple(tools)
 
 
-def _read(path: Path, name: str, source: Source, warnings: list[str]) -> AgentDef:
+def _read(path: Path, name: str, source: Source, warnings: list[str], allowed: Collection[str] = AGENT_TOOLS) -> AgentDef:
     data = read_regular(path, MAX_BYTES, follow=source == "global")
     keys, body = front_matter(data.decode("utf-8"))
     if keys is None:
@@ -152,7 +152,7 @@ def _read(path: Path, name: str, source: Source, warnings: list[str]) -> AgentDe
     prompt = body.lstrip("\n")
     if not prompt.strip():
         raise ValueError("the body is empty")
-    tools = _parse_tools(keys["tools"], path, warnings) if "tools" in keys else None
+    tools = _parse_tools(keys["tools"], path, warnings, allowed) if "tools" in keys else None
     model: str | None = None
     if "model" in keys:
         if keys["model"]:
@@ -163,7 +163,9 @@ def _read(path: Path, name: str, source: Source, warnings: list[str]) -> AgentDe
     return AgentDef(name, keys["description"], prompt, tools, model, None, source, shown)
 
 
-def _load_dir(directory: Path, source: Source, found: dict[str, AgentDef], warnings: list[str]) -> None:
+def _load_dir(
+    directory: Path, source: Source, found: dict[str, AgentDef], warnings: list[str], allowed: Collection[str] = AGENT_TOOLS
+) -> None:
     try:
         entries = sorted(directory.iterdir())
     except FileNotFoundError:
@@ -183,7 +185,7 @@ def _load_dir(directory: Path, source: Source, found: dict[str, AgentDef], warni
             warnings.append(f"{path}: a symlink is not followed in the project folder")
         else:
             try:
-                found[name] = _read(path, name, source, warnings)
+                found[name] = _read(path, name, source, warnings, allowed)
             except FileNotFoundError:
                 continue
             except (OSError, ValueError) as exc:  # UnicodeDecodeError is a ValueError
@@ -191,16 +193,20 @@ def _load_dir(directory: Path, source: Source, found: dict[str, AgentDef], warni
                 warnings.append(f"{path}: {reason}")
 
 
-def load_agents(workspace: Path, env: Mapping[str, str] = os.environ, *, hold_global: bool = False) -> Agents:
+def load_agents(
+    workspace: Path, env: Mapping[str, str] = os.environ, *, hold_global: bool = False, child_tools: Collection[str] = ()
+) -> Agents:
     """Read both folders once. A project agent replaces a global one; problems become warnings. `hold_global` (the
-    config watch's marker): the global ones are read only to name them in `held`, and not loaded."""
+    config watch's marker): the global ones are read only to name them in `held`, and not loaded. `child_tools`:
+    plugin tool names (`for_children`) that `tools:` may also list."""
+    allowed = AGENT_TOOLS | frozenset(child_tools)
     found: dict[str, AgentDef] = {}
     warnings: list[str] = []
     held: dict[str, AgentDef] = {}
-    _load_dir(global_agents_dir(env), "global", held if hold_global else found, [] if hold_global else warnings)
+    _load_dir(global_agents_dir(env), "global", held if hold_global else found, [] if hold_global else warnings, allowed)
     project = project_agents_dir(workspace)
     if project.parent.is_symlink() or project.is_symlink():
         warnings.append(f"{project}: a symlink is not followed in the project folder")
     else:
-        _load_dir(project, "project", found, warnings)
+        _load_dir(project, "project", found, warnings, allowed)
     return Agents(found, _cap(warnings), tuple(escape(w) for w in warnings), tuple(sorted(held)))

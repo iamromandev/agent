@@ -20,6 +20,7 @@ def test_a_tool_takes_no_pasted_images_and_has_no_work_by_default(tmp_path) -> N
     tool = _Plain()
     ctx = ToolContext(tmp_path, 5.0)
     assert tool.takes_pasted is False
+    assert tool.for_children is False
     assert tool.work({}, ctx) is None
     assert tool.work({}, ctx, True) is None
 

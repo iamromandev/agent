@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from sdk.text import escape as sdk_escape
+
 from src.plugins import Plugins
 
 if TYPE_CHECKING:
@@ -267,7 +269,7 @@ def build_runtime(
     from src.session import FileRecorder, SessionStore, sessions_root, workspace_dir
     from src.skills.loader import builtin_skills_dir, load_skills
     from src.terminal.manager import TerminalManager
-    from src.tools import default_tools, read_only_tools
+    from src.tools import child_capable, default_tools, read_only_tools
     from src.workflows.loader import load_workflows
 
     root = workspace.resolve()
@@ -295,7 +297,8 @@ def build_runtime(
         # Installed plugins (entry points), found once; their tools reach the app's main agent only (`images`)
         found_plugins = (plugins_found if plugins_found is not None else discover()) if images else []
         plugin_types = [t for _, p in found_plugins if not isinstance(p, Exception) for t in _tool_types(p)]
-        agents = load_agents(root, hold_global=global_held)  # same; `model:` names are checked at launch in Phase 3
+        child_tools = {t.name for t in plugin_types if child_capable(t)}
+        agents = load_agents(root, hold_global=global_held, child_tools=child_tools)  # same; `model:` names are checked at launch in Phase 3
         workflows = load_workflows(root, hold_global=global_held)  # same: read once (the app's `/workflow` only)
         # The permission rules: global ones are active; the project's allow rules wait for the user's trust. "Always
         # here" and the trust writes are the agent's own (`own_write`).
@@ -407,7 +410,15 @@ def build_runtime(
             off, switch_warnings = read_switches(permissions.global_data, permissions.project_data)
             reserved = _BUILTIN_TOOLS
             loaded = load_plugins(found_plugins, PluginContext(settings, guard, root), off=off, reserved=reserved, reserved_commands=builtins)
-            plugins = loaded_plugins = dataclasses.replace(loaded, warnings=(*switch_warnings, *loaded.warnings))
+            active = {n for n, _ in loaded.active}
+            ignored = tuple(
+                sdk_escape(f"plugin {p.name}: tool {t.name} changes files and cannot be given to subagents; for_children ignored")
+                for _, p in found_plugins
+                if not isinstance(p, Exception) and getattr(p, "name", None) in active
+                for t in _tool_types(p)
+                if t.for_children and not child_capable(t)
+            )
+            plugins = loaded_plugins = dataclasses.replace(loaded, warnings=(*switch_warnings, *loaded.warnings, *ignored))
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
@@ -470,7 +481,9 @@ def build_runtime(
                 compact_keep_turns=settings.compact_keep_turns,
                 instructions_share=settings.instructions_share,
                 extra_tools=mcp.tools,
-                task_tools=read_only_tools(web, search, skills),
+                task_tools=read_only_tools(
+                    web, search, skills, extra=[t for t in plugins.tools if child_capable(t)]
+                ),
                 agents=agents,
                 task_max_steps=settings.task_max_steps,
                 rules=permissions.rules,

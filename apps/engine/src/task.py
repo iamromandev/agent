@@ -11,6 +11,7 @@ from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
 from src.agents.loader import AGENT_TOOLS, AgentDef, Agents
 from src.events import AgentEvent, AssistantText, Notice, TurnEnded, UsageUpdate
 from src.hooks.setup import Hooks
+from src.tools import child_capable
 
 if TYPE_CHECKING:
     from src.loop import Agent
@@ -88,7 +89,7 @@ class TaskTool(Tool):
         if defn is None or defn.tools is None:
             return self._tools
         pool = {t.name: t for t in self._tools}
-        pool.update({t.name: t for t in self._parent.tools if t.name in AGENT_TOOLS})
+        pool.update({t.name: t for t in self._parent.tools if t.name in AGENT_TOOLS or child_capable(t)})
         return [pool[name] for name in defn.tools if name in pool]
 
     async def _run(self, prompt: str, progress: Any, defn: AgentDef | None = None) -> ToolResult:
