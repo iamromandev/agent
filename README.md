@@ -117,7 +117,7 @@ make cli-sync
 cp apps/cli/.env.example apps/cli/.env
 ```
 
-`make cli-sync` runs `uv sync` in `apps/cli/` (with `--extra image --extra media` on Apple Silicon: the `image` plugin in `plugins/image` for `generate_image`, `edit_image`, `upscale_image` and `/images`, and the `media` plugin for `speak` and `assemble_video`). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
+`make cli-sync` runs `uv sync` in `apps/cli/` (with `--extra image --extra media` on Apple Silicon: the `image` plugin in `plugins/image` for `generate_image`, `edit_image`, `upscale_image` and `/images`, and the `media` plugin for `speak` and `assemble_video`; the `web` plugin in `plugins/web`, for `web_fetch` and `web_search`, is installed on every platform). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
@@ -133,7 +133,7 @@ cp apps/cli/.env.example apps/cli/.env
 | `AGENT_LSP_WAIT` | `3` | Seconds a `write`/`edit` waits for language-server diagnostics (needs `"lsp": true`) |
 | `AGENT_LSP_START_WAIT` | `10` | Seconds the first call waits for a language server to start |
 | `AGENT_LSP_MAX_DIAGNOSTICS` | `20` | Diagnostics shown per file and server |
-| `AGENT_SEARCH_URL` | unset | SearXNG URL; turns on `web_search` (step 9) |
+| `AGENT_SEARCH_URL` | unset | SearXNG URL; turns on `web_search` (step 9; read by the `web` plugin, like `AGENT_FETCH_TIMEOUT` and `AGENT_FETCH_MAX_BYTES`) |
 | `AGENT_API_URL` | `http://localhost:8000` | API for `agent health check` |
 
 ### 4. Check the setup
@@ -176,7 +176,7 @@ make cli-install
 cd ~/projects/other-app && agent
 ```
 
-- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. On Apple Silicon it includes the `image` and `media` extras (the plugins in `plugins/image`, with mflux, and `plugins/media`). Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
+- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. On Apple Silicon it includes the `image` and `media` extras (the plugins in `plugins/image`, with mflux, and `plugins/media`); the `web` plugin (`plugins/web`) is always included. Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
 - `agent` not found: run `uv tool update-shell` and open a new shell. `command -v agent` shows which `agent` runs.
 - Uninstall: `make cli-uninstall`.
 
@@ -276,7 +276,7 @@ Web search (optional) uses your own SearXNG:
 docker run -d -p 8888:8080 -v "$PWD/searxng:/etc/searxng" searxng/searxng
 ```
 
-Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]`, otherwise SearXNG answers 403), restart the container, then set `AGENT_SEARCH_URL=http://localhost:8888`.
+Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]`, otherwise SearXNG answers 403), restart the container, then set `AGENT_SEARCH_URL=http://localhost:8888`. The `web` plugin provides `web_fetch` and `web_search` (also to the `task` child and custom agents, not in `--shared`); `{"plugins": {"web": false}}` in settings turns both off.
 
 ### 10. Develop and test
 
