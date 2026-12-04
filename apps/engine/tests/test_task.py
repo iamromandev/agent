@@ -15,7 +15,7 @@ from src.loop import Agent
 from src.permissions.config import RuleFile
 from src.permissions.rules import parse_rule
 from src.permissions.setup import Rules
-from src.testing.fakes import FakeFetcher, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools, read_only_tools
 
 URL = "https://example.com/docs"
@@ -35,7 +35,6 @@ def _make(
     script: Script,
     decisions: list[Decision] | None = None,
     *,
-    fetcher: FakeFetcher | None = None,
     max_steps: int = 15,
     recorder: Any = None,
     extra: list[Tool] | None = None,
@@ -49,14 +48,14 @@ def _make(
     approver = approver or RecordingApprover(decisions)
     agent = Agent(
         provider,
-        default_tools(fetcher=fetcher, extra=plugin_tools or ()),
+        default_tools(extra=plugin_tools or ()),
         approver,
         ctx,
         25,
         today=lambda: date(2026, 11, 14),
         recorder=recorder if recorder is not None else MemoryRecorder(),
         extra_tools=(lambda: extra) if extra is not None else None,
-        task_tools=read_only_tools(fetcher),
+        task_tools=read_only_tools(),
         task_max_steps=max_steps,
         agents=agents,
         rules=rules,

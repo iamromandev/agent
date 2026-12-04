@@ -25,7 +25,7 @@ class TaskTool(Tool):
     name: ClassVar[str] = "task"
     description: ClassVar[str] = (
         "Hand an investigation (finding code, reading many files, researching a question) to a "
-        "subagent with its own context and read-only tools (read, glob, grep, web_fetch). "
+        "subagent with its own context and read-only tools (read, glob, grep, and web tools when installed). "
         "Only its final report comes back. Use it to keep your context small. "
         "`prompt` must say exactly what to find and what to report."
     )

@@ -18,7 +18,6 @@ from src.mode import Mode
 from src.permissions.setup import Rules, prepare
 from src.terminal.manager import TerminalManager
 from src.testing.fakes import (
-    FakeFetcher,
     Gate,
     MemoryRecorder,
     RecordingApprover,
@@ -46,7 +45,6 @@ def _agent(
     mode: Mode = Mode.EDITS,
     rules: Rules | None = None,
     hooks: Hooks | None = None,
-    fetcher: FakeFetcher | None = None,
     terminals: TerminalManager | None = None,
     extra: list[Tool] | None = None,
 ) -> tuple[Agent, ScriptedProvider, RecordingApprover]:
@@ -54,7 +52,7 @@ def _agent(
     approver = RecordingApprover(decisions)
     agent = Agent(
         provider,
-        [*default_tools(terminals, fetcher=fetcher), *(extra or [])],
+        [*default_tools(terminals), *(extra or [])],
         approver,
         ctx,
         25,

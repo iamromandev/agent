@@ -8,7 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 import httpx
 
-from src.web import FetchError, FetchResponse, FetchTooLarge
+from web.contract import FetchError, FetchResponse, FetchTooLarge
 
 MAX_REDIRECTS = 5
 _REDIRECT_STATUSES = {301, 302, 303, 307, 308}
@@ -38,20 +38,28 @@ def _is_local(host: str) -> bool:
 
 
 class WebClient:
-    """Implements `src.web.Fetcher`: GET with redirects, a timeout and a byte cap."""
+    """Implements `web.contract.Fetcher`: GET with redirects, a timeout and a byte cap."""
 
     def __init__(
         self, timeout: float, max_bytes: int, transport: httpx.AsyncBaseTransport | None = None
     ) -> None:
         self._timeout = timeout
         self._max_bytes = max_bytes
-        # No automatic redirects: httpx reads a 3xx body in full, which would bypass the byte cap.
-        self._http = httpx.AsyncClient(
-            follow_redirects=False,
-            timeout=timeout,
-            headers={"User-Agent": f"agent-cli/{_version()}"},
-            transport=transport,
-        )
+        self._transport = transport
+        self._client: httpx.AsyncClient | None = None
+
+    @property
+    def _http(self) -> httpx.AsyncClient:
+        """Created on first use, so loading the plugin opens nothing."""
+        if self._client is None:
+            # No automatic redirects: httpx reads a 3xx body in full, which would bypass the byte cap.
+            self._client = httpx.AsyncClient(
+                follow_redirects=False,
+                timeout=self._timeout,
+                headers={"User-Agent": f"agent-cli/{_version()}"},
+                transport=self._transport,
+            )
+        return self._client
 
     async def fetch(self, url: str) -> FetchResponse:
         try:
@@ -121,4 +129,5 @@ class WebClient:
         )
 
     async def aclose(self) -> None:
-        await self._http.aclose()
+        if self._client is not None:
+            await self._client.aclose()

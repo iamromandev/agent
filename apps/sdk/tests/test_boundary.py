@@ -13,7 +13,7 @@ from pathlib import Path
 SDK_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = SDK_ROOT / "sdk"
 REPO = SDK_ROOT.parents[1]
-FORBIDDEN = ("src", "cli", "media", "image")
+FORBIDDEN = ("src", "cli", "media", "image", "web")
 OLD_PATHS = (
     "src.text",
     "src.env",
@@ -57,9 +57,9 @@ def test_no_sdk_module_imports_engine_cli_or_a_plugin() -> None:
 def test_scan_catches_nested_and_type_checking_imports() -> None:
     tree = ast.parse(
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from src.events import X\n"
-        "def f():\n    import media.core\n    from cli import app\n    import image.gen\n"
+        "def f():\n    import media.core\n    from cli import app\n    import image.gen\n    import web.plugin\n"
     )
-    assert _forbidden_imports(tree) == ["src.events", "media.core", "cli", "image.gen"]
+    assert _forbidden_imports(tree) == ["src.events", "media.core", "cli", "image.gen", "web.plugin"]
 
 
 def test_importing_the_sdk_loads_no_engine_module() -> None:

@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from src.agents.loader import Agents
     from src.approval import Approver
     from src.checkpoints.store import CheckpointStore
-    from src.client import OllamaClient, SearxClient, WebClient
+    from src.client import OllamaClient
     from src.client.clipboard import PasteFolder
     from src.commands.loader import Commands
     from src.config.settings import Settings
@@ -76,7 +76,7 @@ def _last_check(watch: ConfigWatch) -> None:
 _BUILTIN_TOOLS = frozenset(
     {
         "read", "glob", "grep", "write", "edit", "bash", "todo", "term_start", "term_read", "term_stop",
-        "web_fetch", "web_search", "skill",
+        "skill",
         "task", "tasks", "memory", "lsp",
     }
 )  # fmt: skip
@@ -99,8 +99,6 @@ class Runtime:
     settings: Settings
     root: Path
     client: OllamaClient
-    web: WebClient
-    search: SearxClient | None
     provider: SwitchableProvider
     store: SessionStore
     recorder_factory: Callable[[], Recorder]
@@ -154,10 +152,9 @@ class Runtime:
         _last_check(self.config_watch)  # what they wrote before they died
 
     def abort(self) -> None:
-        """Close the web and search clients of a launch that failed before it could be closed (no loop is running)."""
+        """Kill what a launch that failed before it could be closed started (no loop is running)."""
         with contextlib.suppress(Exception):
             self.plugins.kill()
-        _abort(self.web, self.search)
 
 
 def _tasks_store(root: Path, guard: Guardrails, images: bool) -> WorktreeStore | None:
@@ -205,14 +202,6 @@ class _ListOnce:
         return await self._inner.capabilities(name)
 
 
-def _abort(web: WebClient, search: SearxClient | None) -> None:
-    try:
-        asyncio.run(web.aclose())
-    finally:
-        if search is not None:
-            asyncio.run(search.aclose())
-
-
 def build_runtime(
     workspace: Path,
     builtins: Collection[str],
@@ -240,7 +229,7 @@ def build_runtime(
     from src import Agent
     from src.agents.loader import load_agents
     from src.checkpoints.setup import prepare_checkpoints
-    from src.client import OllamaClient, SearxClient, WebClient
+    from src.client import OllamaClient
     from src.client.clipboard import PasteFolder
     from src.client.clipboard import prune_stale as prune_pastes
     from src.client.mcp import SdkConnector
@@ -280,11 +269,8 @@ def build_runtime(
     client = OllamaClient(settings.ollama_url)
     sessions = sessions_root(settings.sessions_dir)
     store = SessionStore(sessions, root)
-    web = WebClient(settings.fetch_timeout, settings.fetch_max_bytes)
-    search: SearxClient | None = None
     loaded_plugins = Plugins.empty()  # for the failure path below
     try:
-        search = SearxClient(settings.search_url, settings.fetch_timeout) if settings.search_url else None
         mcp_store = TrustStore(trust_store_path())
         permission_store = TrustStore(trust_store_path(name="permission-trust.json"))
         # An earlier run saw a command change the global config (the marker): until the user trusts it, its allow
@@ -310,8 +296,6 @@ def build_runtime(
             permission_setup.tool_keys(
                 [*plugin_types, *default_tools(
                     TerminalManager(root),
-                    fetcher=web,
-                    searcher=search,
                     skills=skills,
                 )],
             ),
@@ -468,8 +452,6 @@ def build_runtime(
                 run_provider,
                 default_tools(
                     manager,
-                    fetcher=web,
-                    searcher=search,
                     skills=skills,
                     extra=plugins.tools,
                 ),
@@ -481,9 +463,7 @@ def build_runtime(
                 compact_keep_turns=settings.compact_keep_turns,
                 instructions_share=settings.instructions_share,
                 extra_tools=mcp.tools,
-                task_tools=read_only_tools(
-                    web, search, skills, extra=[t for t in plugins.tools if child_capable(t)]
-                ),
+                task_tools=read_only_tools(skills, extra=[t for t in plugins.tools if child_capable(t)]),
                 agents=agents,
                 task_max_steps=settings.task_max_steps,
                 rules=permissions.rules,
@@ -533,23 +513,14 @@ def build_runtime(
                         await manager.close_all()  # nor any terminal process
                 finally:
                     try:
-                        await web.aclose()
+                        await client.aclose()
                     finally:
-                        try:
-                            if search is not None:
-                                await search.aclose()
-                        finally:
-                            try:
-                                await client.aclose()
-                            finally:
-                                _last_check(config_watch)  # the hooks, servers and terminals are gone now
+                        _last_check(config_watch)  # the hooks, servers and terminals are gone now
 
         return Runtime(
             settings=settings,
             root=root,
             client=client,
-            web=web,
-            search=search,
             provider=run_provider,
             store=store,
             recorder_factory=recorder_factory,
@@ -586,5 +557,4 @@ def build_runtime(
     except BaseException:
         with contextlib.suppress(Exception):
             loaded_plugins.kill()  # a plugin may already own a background job
-        _abort(web, search)  # setup failed before anyone could close them (no loop is running here)
         raise

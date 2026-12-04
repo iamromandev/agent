@@ -62,3 +62,17 @@ def test_agent_pool_skips_a_mutating_for_children_tool() -> None:
     task._tools = read_only_tools()
     defn: Any = type("D", (), {"tools": ("read", "mutplug")})()
     assert [x.name for x in task.agent_pool(defn)] == ["read"]
+
+
+def test_default_tools_list_includes_child_tools_in_the_childs_order(tmp_path: Path) -> None:
+    # Bug caught: /agents showing only read-only tools for an agent that also gets the plugin tools.
+    from src.info import agents_summary
+
+    folder = tmp_path / ".agent" / "agents"
+    folder.mkdir(parents=True)
+    (folder / "a.md").write_text("---\ndescription: d\n---\nbody\n")
+    with_plugin = load_agents(tmp_path, {}, child_tools={"web_search", "web_fetch"})
+    assert "  tools: read, glob, grep, web_fetch, web_search, skill" in agents_summary(with_plugin)
+    assert "  tools: read, glob, grep, skill" in agents_summary(load_agents(tmp_path, {}))
+    models = with_plugin.with_models(None) if hasattr(with_plugin, "with_models") else with_plugin
+    assert models.default_tools == with_plugin.default_tools

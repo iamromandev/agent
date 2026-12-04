@@ -8,7 +8,7 @@ import cli.tui
 import cli.tui.app as tui_app
 import pytest
 from cli.tui.app import AgentApp
-from src.client import OllamaClient, SearxClient, WebClient
+from src.client import OllamaClient
 from src.config.settings import get_settings
 from src.terminal import manager as terminal_manager
 from src.terminal.manager import TerminalManager
@@ -29,29 +29,6 @@ def ollama(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(OllamaClient, "tags", tags)
     monkeypatch.setattr(OllamaClient, "show", show)
     return answers
-
-
-def test_the_search_client_is_closed_on_quit_and_if_setup_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    closed: list[str] = []
-
-    async def search_aclose(self: SearxClient) -> None:
-        closed.append("search")
-
-    monkeypatch.setenv("AGENT_SEARCH_URL", "http://localhost:8888")
-    get_settings.cache_clear()
-    monkeypatch.setattr(SearxClient, "aclose", search_aclose)
-
-    def failing_app(*args: Any, **kwargs: Any) -> None:
-        raise RuntimeError("no app")
-
-    monkeypatch.setattr(tui_app, "AgentApp", failing_app)
-    try:
-        with pytest.raises(RuntimeError, match="no app"):
-            cli.tui.run(tmp_path)
-    finally:
-        get_settings.cache_clear()
-
-    assert closed == ["search"]
 
 
 def _run_app(monkeypatch: pytest.MonkeyPatch, workspace: Path, **kwargs: object) -> AgentApp:
@@ -96,11 +73,7 @@ def wired(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Wired:
     async def aclose(self: OllamaClient) -> None:
         seen.order.append("client")
 
-    async def web_aclose(self: WebClient) -> None:
-        seen.order.append("web")
-
     monkeypatch.setattr(terminal_manager, "TerminalManager", SpyManager)
-    monkeypatch.setattr(WebClient, "aclose", web_aclose)
     monkeypatch.setattr(tui_app, "AgentApp", FakeApp)
     monkeypatch.setattr(OllamaClient, "aclose", aclose)
     cli.tui.run(tmp_path)

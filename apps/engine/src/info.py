@@ -13,7 +13,7 @@ from sdk.guardrails.paths import (
 from sdk.guardrails.setup import Guardrails
 from sdk.text import escape, escape_display
 
-from src.agents.loader import READ_ONLY_TOOLS, Agents
+from src.agents.loader import Agents
 from src.configguard import ConfigGuard
 from src.format.runner import FormatHub
 from src.hooks.setup import Hooks
@@ -55,7 +55,7 @@ def agents_summary(agents: Agents) -> str:
         if a.missing:
             model += " (not installed)"
         lines.append(f"{escape(a.name)} ({a.source}){model}: {escape_display(' '.join(a.description.split()))}")
-        tools = READ_ONLY_TOOLS if a.tools is None else a.tools
+        tools = agents.default_tools if a.tools is None else a.tools
         lines.append(f"  tools: {', '.join(tools) or 'none'}")
     lines.extend(agents.warnings)
     return "\n".join(lines) if lines else "No agents."

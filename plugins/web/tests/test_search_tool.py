@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 from sdk.tools.base import Prepared, ToolContext, ToolResult
-from src.search_web import SearchHit
-from src.testing.fakes import FakeSearcher
-from src.tools.web_search import WebSearch
+from web.search_contract import SearchHit
+from web.search_tool import WebSearch
+from web.testing import FakeSearcher
 
 
 @pytest.fixture

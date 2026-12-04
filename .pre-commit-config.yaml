@@ -27,7 +27,7 @@ repos:
       # in files nobody was looking at.
       - id: ruff-check
         args: [--fix]
-        files: ^(apps/(api|sdk|engine|cli)|plugins/(media|image))/.*\.py$
+        files: ^(apps/(api|sdk|engine|cli)|plugins/(media|image|web))/.*\.py$
 
   - repo: local
     hooks:
@@ -80,5 +80,13 @@ repos:
         language: system
         pass_filenames: false
         files: ^plugins/image/.*\.py$
+        types: [python]
+
+      - id: ty-web
+        name: ty (web plugin type check)
+        entry: uv run --directory plugins/web ty check
+        language: system
+        pass_filenames: false
+        files: ^plugins/web/.*\.py$
         types: [python]
 

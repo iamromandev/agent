@@ -8,7 +8,7 @@ from importlib.metadata import PackageNotFoundError, version
 
 import httpx
 
-from src.search_web import SearchError, SearchHit
+from web.search_contract import SearchError, SearchHit
 
 MAX_BYTES = 2_000_000
 _UNEXPECTED = "search failed: unexpected response from SearXNG"
@@ -22,7 +22,7 @@ def _version() -> str:
 
 
 class SearxClient:
-    """Implements `src.search_web.Searcher` against a SearXNG instance: one GET, never redirected."""
+    """Implements `web.search_contract.Searcher` against a SearXNG instance: one GET, never redirected."""
 
     def __init__(
         self, base_url: str, timeout: float, transport: httpx.AsyncBaseTransport | None = None
@@ -30,12 +30,20 @@ class SearxClient:
         self._base_url = base_url
         self._url = base_url.rstrip("/") + "/search"
         self._timeout = timeout
-        self._http = httpx.AsyncClient(
-            follow_redirects=False,
-            timeout=timeout,
-            headers={"User-Agent": f"agent-cli/{_version()}"},
-            transport=transport,
-        )
+        self._transport = transport
+        self._client: httpx.AsyncClient | None = None
+
+    @property
+    def _http(self) -> httpx.AsyncClient:
+        """Created on first use, so loading the plugin opens nothing."""
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                follow_redirects=False,
+                timeout=self._timeout,
+                headers={"User-Agent": f"agent-cli/{_version()}"},
+                transport=self._transport,
+            )
+        return self._client
 
     async def search(self, query: str, limit: int) -> list[SearchHit]:
         try:
@@ -115,4 +123,5 @@ class SearxClient:
         return hits
 
     async def aclose(self) -> None:
-        await self._http.aclose()
+        if self._client is not None:
+            await self._client.aclose()
