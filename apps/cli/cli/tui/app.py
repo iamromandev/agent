@@ -28,6 +28,7 @@ from sdk.models import (
     installed_name,
 )
 from sdk.plugins import Level as PluginLevel
+from sdk.plugins import TrustItems
 from sdk.provider import Image, SwitchableProvider
 from sdk.text import escape, escape_display, one_line
 from sdk.tools.base import Preview
@@ -632,10 +633,16 @@ class AgentApp(App[None]):
             or self.hooks.untrusted()
             or (self.lsp is not None and self.lsp.untrusted())
             or (self.format is not None and self.format.untrusted())
+            or self._plugin_items("project")
             or (self.mcp is not None and self.mcp.untrusted("project"))
             or self._global_waiting()
         ):
             self.run_worker(self._ask_trust(), group="trust")
+
+    def _plugin_items(self, source: Literal["project", "global"]) -> list[TrustItems]:
+        """What plugins list in the project or the global prompt while the matching trust is not given."""
+        given = self.permissions.project_trusted if source == "project" else self.permissions.global_active
+        return [] if given else self.plugins.trust_items(source)
 
     async def _ask_trust(self) -> None:
         transcript = self.query_one(Transcript)
@@ -671,6 +678,7 @@ class AgentApp(App[None]):
             held=self._held,
             lsp=self.lsp.untrusted("global") if self.lsp is not None else (),
             formatters=self.format.untrusted("global") if self.format is not None else (),
+            extra=self._plugin_items("global"),
         )
         trusted = await self.push_screen_wait(screen)
         # the marker is removed (and the store written) off the event loop
@@ -691,10 +699,11 @@ class AgentApp(App[None]):
         hooks = self.hooks.untrusted()
         lsp = self.lsp.untrusted() if self.lsp is not None else []
         formatters = self.format.untrusted() if self.format is not None else []
-        if not rules and not hooks and not lsp and not formatters:
+        extra = self._plugin_items("project")
+        if not rules and not hooks and not lsp and not formatters and not extra:
             return
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
-        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, lsp=lsp, formatters=formatters))
+        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, lsp=lsp, formatters=formatters, extra=extra))
         outcome = await asyncio.to_thread(  # writes the trust store: not on the event loop
             apply_trust,
             "permission_trust",
@@ -704,6 +713,7 @@ class AgentApp(App[None]):
             has_hooks=bool(hooks),
             has_lsp=bool(lsp),
             has_format=bool(formatters),
+            extra_plurals=[items.plural for items in extra],
         )
         await self._show_trust(outcome)
 

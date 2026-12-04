@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import unicodedata
+
+_SPACES = re.compile(r" {2,}")
 
 
 def escape(text: str) -> str:
@@ -21,6 +24,12 @@ def _written(char: str) -> str:
     if code < 0x10000:
         return f"\\u{code:04x}"
     return f"\\U{code:08x}"
+
+
+def visible(text: str) -> str:
+    """`text` as a file wrote it, shown whole: odd characters escaped, and each run of 2+ spaces written as a space
+    sign and a count, so padding cannot push the rest of a command out of sight."""
+    return _SPACES.sub(lambda run: f"\u2420\u00d7{len(run.group())}", escape(text))
 
 
 def escape_display(text: str) -> str:

@@ -28,7 +28,7 @@ from sdk.provider import (
     ToolCall,
     ToolCallEvent,
 )
-from sdk.text import escape
+from sdk.text import escape, escape_display
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
 from sdk.tools.paths import InvalidPath, resolve_path
 from sdk.tools.text import TOOL_OUTPUT_LIMIT, keep_sgr, truncate, truncate_ansi
@@ -111,6 +111,7 @@ from src.usage import UsageRecord, UsageTotals
 # little after it is still seen whole; one that has no end in sight is replaced to the end of what is read. The rest of
 # the output is dropped before redaction, because redaction must not cost more than the model could ever see.
 REDACT_MARGIN = 4_000
+NOTE_LIMIT = 200  # characters of one plugin `after_write` note, after escaping
 AGENT_FILE_SCAN_LIMIT = 1_000  # entries of `.agent/agents` compared by identity for a hard-linked target
 ACCEPTED_EDIT_TOOLS: frozenset[str] = frozenset({"write", "edit"})  # approved without a dialog in accept-edits mode
 # Workspace-relative names, case-folded: the config files no rule, grant or mode may approve, and the folders loaded
@@ -1310,6 +1311,13 @@ class Agent:
                 cancel = cancel or exc
             except Exception as exc:  # a broken formatter step never costs the result the tool produced
                 emit(Notice("warn", f"format failed: {escape(str(exc))[:200]}"))
+        if self.plugins is not None and self.plugins.has_after_write and edited and target is not None and cancel is None:
+            try:
+                result = await self._after_write(target, result, emit)
+            except asyncio.CancelledError as exc:  # Esc while a plugin works: the file is as it left it, keep the result
+                cancel = cancel or exc
+            except Exception as exc:  # a broken plugin step never costs the result the tool produced
+                emit(Notice("warn", f"plugin hook failed: {escape(str(exc))[:200]}"))
         if self.lsp is not None and edited and target is not None and cancel is None:
             try:
                 result = await self._diagnostics(target, result, emit)
@@ -1366,6 +1374,33 @@ class Agent:
             for o in outcomes
             if o.error or o.changed_lines
         ]
+        if not notes:
+            return result
+        return dataclasses.replace(result, output="\n".join([result.output, *notes]), display=None)
+
+    async def _after_write(self, target: Path, result: ToolResult, emit: EventSink) -> ToolResult:
+        """Let the plugins that offer `after_write` act on the file a write/edit just changed (never a file the config
+        watch guards). One note line per note they return, appended to the result; when one rewrote the file the undo
+        log rehashes it, so undo, the diff and the next call's checks see what it left."""
+        assert self.plugins is not None
+        if self.watch.watches(target):
+            return result
+        notes: list[str] = []
+        try:
+            async for name, outcome in self.plugins.after_write(target):
+                if isinstance(outcome, Exception):
+                    emit(Notice("warn", self.plugins.failure(name, outcome)))
+                    continue
+                if outcome is None:
+                    continue
+                try:  # take the notes whole, so one odd answer costs only its own notes
+                    said = (outcome.notes,) if isinstance(outcome.notes, str) else tuple(outcome.notes)  # a bare str is one note
+                except Exception as exc:
+                    emit(Notice("warn", self.plugins.failure(name, exc)))
+                    continue
+                notes.extend(escape_display(note)[:NOTE_LIMIT] for note in said if isinstance(note, str))
+        finally:  # whatever a plugin did, also on a cancel or a raise mid-rewrite: rehashing is cheap and keeps /undo correct
+            self._undo.after(target)
         if not notes:
             return result
         return dataclasses.replace(result, output="\n".join([result.output, *notes]), display=None)

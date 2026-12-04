@@ -417,9 +417,19 @@ class ConfigGuard:
             reaction += "; LSP servers stopped"
         if stopped_format:
             reaction += "; formatters stopped"
+        settings_changed = self._global_settings_changed(change, changed_global)
+        if self.plugins is not None and (project or settings_changed):
+            texts, plugin_problems = self.plugins.trust_withdraw(project, settings_changed)
+            reaction += "".join(f"; {text}" for text in texts)
+            problems.extend(plugin_problems)
         if problems:
             reaction += " (" + "; ".join(problems) + ")"
         return f"config changed by {change.cause.text}: {self._files(change.paths)}; {reaction}"
+
+    def _global_settings_changed(self, change: Change, changed_global: bool) -> bool:
+        """Did the global settings file itself change (what a withdrawal of global-sourced servers keys on)?"""
+        global_settings = self._watch.watched.root("global", "settings.json") if self._watch is not None else None
+        return changed_global and global_settings is not None and global_settings in change.paths
 
     def _withdraw_lsp(self, change: Change, project: bool, changed_global: bool, problems: list[str]) -> bool:
         """Stop the language servers whose file changed: the project-sourced ones for a project change, the
@@ -440,8 +450,7 @@ class ConfigGuard:
             names: list[str] = []
             if project:
                 names += [n for n, source in sources.items() if source == "project"]
-            global_settings = self._watch.watched.root("global", "settings.json") if self._watch is not None else None
-            if changed_global and global_settings is not None and global_settings in change.paths:
+            if self._global_settings_changed(change, changed_global):
                 names += [n for n, source in sources.items() if source == "global"]
             if names:
                 control.withdraw(names, STOP_REASON)

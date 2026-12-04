@@ -11,7 +11,7 @@ import dataclasses
 import os
 import sys
 import tempfile
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -212,16 +212,20 @@ def build_runtime(
     catalog: ModelCatalog | None = None,
     images: bool = False,
     plugins_found: list[Any] | None = None,
+    plugin_evidence: bool = False,
 ) -> Runtime:
     """Read the settings files once and wire the run for `workspace` (a folder).
 
     `model` (`--model`) is the model for this launch only: it beats `AGENT_MODEL` and the project's `model` key.
     `builtins` are the slash commands a custom command may not shadow. With `terminals=False` there is no
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
-    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the plugins' tools. `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`."""
+    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the plugins' tools. `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`. `plugin_evidence=True` (the
+    shared daemon, which loads no plugins) still discovers them, only to take their trust items and evidence into the
+    project trust (`permissions.plugin_trust`), so the app and the daemon agree on one entry and show the same list. This means the daemon now discovers
+    (imports) the installed plugins, though it loads none of them."""
     from sdk.guardrails.setup import prepare as prepare_guardrails
     from sdk.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
-    from sdk.plugins import PluginContext
+    from sdk.plugins import PluginContext, TrustNeeds
     from sdk.tools.base import ToolContext
 
     from src import Agent
@@ -249,7 +253,7 @@ def build_runtime(
     from src.mcp.trust import TrustStore, trust_store_path
     from src.permissions import setup as permission_setup
     from src.permissions.config import global_settings_path, project_settings_path
-    from src.plugins import discover, load_plugins, read_switches
+    from src.plugins import discover, load_plugins, read_switches, trust_contributions
     from src.provider.ollama import OllamaProvider
     from src.provider.vision import VisionCheck
     from src.session import FileRecorder, SessionStore, sessions_root, workspace_dir
@@ -283,6 +287,23 @@ def build_runtime(
         child_tools = {t.name for t in plugin_types if child_capable(t)}
         agents = load_agents(root, hold_global=global_held, child_tools=child_tools)  # same; `model:` names are checked at launch in Phase 3
         workflows = load_workflows(root, hold_global=global_held)  # same: read once (the app's `/workflow` only)
+        # What plugins say their settings need trusted: asked inside `prepare`, once both files are parsed. The daemon
+        # (no plugins loaded) only adds their evidence to the hashed bytes.
+        trust_found = found_plugins if images else ((plugins_found if plugins_found is not None else discover()) if plugin_evidence else [])
+        trust_failed: dict[str, str] = {}
+        trust_warnings: list[str] = []
+
+        def plugin_trust(
+            global_data: Mapping[str, object] | None, project_data: Mapping[str, object] | None
+        ) -> list[tuple[str, TrustNeeds]]:
+            if not trust_found:
+                return []
+            switched_off, _ = read_switches(global_data, project_data)
+            contributions, failed, said = trust_contributions(trust_found, global_data, project_data, root, switched_off)
+            trust_failed.update(failed)  # the daemon loads no plugin, so only the app reads this
+            trust_warnings.extend(said)
+            return contributions
+
         # The permission rules: global ones are active; the project's allow rules wait for the user's trust. "Always
         # here" and the trust writes are the agent's own (`own_write`).
         permissions = permission_setup.prepare(
@@ -297,6 +318,7 @@ def build_runtime(
                 )],
             ),
             own_write=config_watch.own_write,
+            plugin_trust=plugin_trust,
         )
         rules = permissions.rules
         # Both MCP files are read once, here; the project's servers stay untrusted until the user says yes, and the
@@ -392,10 +414,18 @@ def build_runtime(
             reserved = _BUILTIN_TOOLS
             loaded = load_plugins(
                 found_plugins,
-                PluginContext(settings, guard, root, own_write=config_watch.own_write),
+                PluginContext(
+                    settings,
+                    guard,
+                    root,
+                    own_write=config_watch.own_write,
+                    project_trusted=lambda: permissions.rules.project_trusted,
+                    global_active=lambda: permissions.rules.global_active,
+                ),
                 off=off,
                 reserved=reserved,
                 reserved_commands=builtins,
+                failed=trust_failed,
             )
             active = {n for n, _ in loaded.active}
             ignored = tuple(
@@ -409,8 +439,12 @@ def build_runtime(
             for owner in dict.fromkeys(o for o, _ in loaded.watch_roots):  # the baseline is the state right now
                 root_warnings += config_watch.add_roots(owner, [f for o, f in loaded.watch_roots if o == owner])
             plugins = loaded_plugins = dataclasses.replace(
-                loaded, warnings=(*switch_warnings, *loaded.warnings, *ignored, *root_warnings)
+                loaded,
+                warnings=(*switch_warnings, *trust_warnings, *loaded.warnings, *ignored, *root_warnings),
+                trust=permissions.plugin_trust,
             )
+        elif trust_warnings:  # the daemon loads no plugin; a failing `trust_needs` is still said
+            plugins = Plugins(warnings=tuple(trust_warnings))
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )

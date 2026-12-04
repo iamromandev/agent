@@ -112,7 +112,7 @@ def serve(workspace: Path, model: str | None = None) -> int:
             return 1
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stderr)
         log.info("agent daemon for %s on %s (pid %d)", ws, path, os.getpid())
-        rt = build_runtime(ws, BUILTINS, terminals=False, images=False, checkpoints=True, model=model)  # ctrl+c still aborts here
+        rt = build_runtime(ws, BUILTINS, terminals=False, images=False, plugin_evidence=True, checkpoints=True, model=model)  # plugin_evidence: the daemon imports installed plugins to read their trust items; ctrl+c still aborts here
         with _signals_ignored():  # from here to the last file removed, a signal cannot skip the cleanup
             try:
                 asyncio.run(run_daemon(Daemon(rt), sock))

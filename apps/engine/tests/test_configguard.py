@@ -171,6 +171,87 @@ async def test_ac10_a_global_settings_change_stops_the_global_lsp_servers_only(
     await assert_all_gone(proj_pid)
 
 
+def _format_hub(env: Env) -> FormatHub:
+    from sdk.guardrails.setup import Guardrails
+    from src.format.config import FormatSetup, FormatterSpec
+
+    specs = tuple(
+        FormatterSpec(name, ("/bin/true", "{file}"), frozenset({".txt"}), {}, source)
+        for name, source in (("pf", "project"), ("gf", "global"))
+    )
+    return FormatHub(FormatSetup(True, specs, (), ()), env.workspace, Guardrails.off(env.workspace), timeout=5)
+
+
+async def test_a_project_change_warning_names_the_stopped_lsp_servers_then_the_formatters(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Golden: the whole text, in this order; the plugin trust withdrawal text comes after it (step 7)."""
+    hub, _ = _hub(env, monkeypatch)
+    guard = env.guard(env.rules(), lsp=hub, format=_format_hub(env))
+    watch = env.watch(guard)
+
+    project_settings_path(env.workspace).write_text("{}")
+    watch.check(Cause.background())
+    await guard.settle()
+
+    assert env.warnings == [
+        "config changed by a background process or terminal (during the turn): .agent/settings.json; "
+        "project trust revoked — the next launch will ask; LSP servers stopped; formatters stopped"
+    ]
+    await hub.close()
+
+
+def _withdrawing(env: Env, text: str | Exception | None) -> tuple[Plugins, list[str]]:
+    from tests.test_plugin_trust import Trusty
+    from tests.test_plugins import ep, load
+
+    plugin = Trusty("p", withdraw=text)
+    return load(env.tmp, [ep("p", plugin)]), plugin.withdrawn
+
+
+async def test_a_plugins_withdraw_text_follows_the_formatters_suffix(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    hub, _ = _hub(env, monkeypatch)
+    plugins, asked = _withdrawing(env, "p stopped")
+    guard = env.guard(env.rules(), lsp=hub, format=_format_hub(env), plugins=plugins)
+    watch = env.watch(guard)
+
+    project_settings_path(env.workspace).write_text("{}")
+    watch.check(Cause.background())
+    await guard.settle()
+
+    assert env.warnings == [
+        "config changed by a background process or terminal (during the turn): .agent/settings.json; "
+        "project trust revoked — the next launch will ask; LSP servers stopped; formatters stopped; p stopped"
+    ]
+    assert asked == ["project"]
+    await hub.close()
+
+
+async def test_a_global_settings_change_asks_for_global_but_a_global_mcp_change_does_not(env: Env) -> None:
+    plugins, asked = _withdrawing(env, "p stopped")
+    guard = env.guard(env.rules(), plugins=plugins)
+    watch = env.watch(guard)
+
+    (env.config / "mcp.json").write_text("{}")
+    watch.check(Cause.background())
+    assert asked == [] and not env.warnings[-1].endswith("p stopped")
+
+    (env.config / "settings.json").write_text("{}")
+    watch.check(Cause.background())
+    assert asked == ["global"] and env.warnings[-1].endswith("; p stopped")
+
+
+async def test_a_plugin_that_fails_to_withdraw_is_a_problem_in_the_parentheses(env: Env) -> None:
+    plugins, _ = _withdrawing(env, RuntimeError("x"))
+    guard = env.guard(env.rules(), plugins=plugins)
+    watch = env.watch(guard)
+
+    project_settings_path(env.workspace).write_text("{}")
+    watch.check(Cause.background())
+
+    assert env.warnings[0].endswith("the next launch will ask (could not stop plugin p (RuntimeError))")
+
+
 # --- plugin folders ----------------------------------------------------------------------------------------------
 
 
