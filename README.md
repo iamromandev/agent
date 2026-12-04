@@ -49,6 +49,10 @@ agent/
 │       ├── tests/
 │       └── pyproject.toml
 ├── plugins/
+│   ├── image/              # `image` plugin (generate_image, edit_image, upscale_image, /images; package `image`), optional `--extra image`; depends only on `agent-sdk`
+│   │   ├── image/
+│   │   ├── tests/
+│   │   └── pyproject.toml
 │   └── media/              # `media` plugin (speak, assemble_video; package `media`), optional `--extra media`; depends only on `agent-sdk`
 │       ├── media/
 │       ├── tests/
@@ -113,7 +117,7 @@ make cli-sync
 cp apps/cli/.env.example apps/cli/.env
 ```
 
-`make cli-sync` runs `uv sync` in `apps/cli/` (with `--extra image` on Apple Silicon, for the `generate_image` tool). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
+`make cli-sync` runs `uv sync` in `apps/cli/` (with `--extra image --extra media` on Apple Silicon: the `image` plugin in `plugins/image` for `generate_image`, `edit_image`, `upscale_image` and `/images`, and the `media` plugin for `speak` and `assemble_video`). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
@@ -172,7 +176,7 @@ make cli-install
 cd ~/projects/other-app && agent
 ```
 
-- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. On Apple Silicon it includes the `image` extra (mflux). Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
+- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. On Apple Silicon it includes the `image` and `media` extras (the plugins in `plugins/image`, with mflux, and `plugins/media`). Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
 - `agent` not found: run `uv tool update-shell` and open a new shell. `command -v agent` shows which `agent` runs.
 - Uninstall: `make cli-uninstall`.
 
