@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 from rich.text import Text
+from sdk.plugins import TrustItems
 from src.format.config import FormatterSpec
 from src.hooks.config import HookEntry
 from src.lsp.config import ServerSpec
@@ -47,6 +48,7 @@ class PermissionTrustScreen(ModalScreen[bool]):
         ask: TrustAsk | None = None,
         lsp: Sequence[ServerSpec] = (),
         formatters: Sequence[FormatterSpec] = (),
+        extra: Sequence[TrustItems] = (),
     ) -> None:
         """The project's rules and hooks, or (`ask`) a prompt whose texts were built elsewhere: the daemon's trust
         prompts in `--shared` mode, of any kind."""
@@ -54,12 +56,13 @@ class PermissionTrustScreen(ModalScreen[bool]):
         self.hooks = list(hooks)
         self.lsp = list(lsp)
         self.formatters = list(formatters)
+        self.extra = list(extra)  # what plugins list (their own lines, header and footer)
         # What allows the most comes first: a bare tool, a prefix; then the exact calls, in the file's order.
         self.rules = sort_rules(rules)
         self.ask = ask
 
     def compose(self) -> ComposeResult:
-        ask = self.ask or trust_lines("permission_trust", rules=self.rules, hooks=self.hooks, lsp=self.lsp, formatters=self.formatters)
+        ask = self.ask or trust_lines("permission_trust", rules=self.rules, hooks=self.hooks, lsp=self.lsp, formatters=self.formatters, extra=self.extra)
         with Vertical():
             yield Label(Text(ask.title, "bold"), id="title")
             for line in ask.header:

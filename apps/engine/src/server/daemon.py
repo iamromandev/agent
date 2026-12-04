@@ -21,6 +21,7 @@ from src.host.session import OTHER_SESSION, ModelSwitch, SessionHost, SessionSou
 from src.ledger import TurnLedger
 from src.loop import close_recorder
 from src.mentions_index import FileIndex
+from src.plugins import trust_items_of
 from src.session import FileRecorder, SessionError, SessionInfo, new_ulid, sessions_root, workspace_dir
 from src.session.lock import LOCKED_HINT, SessionLock, SessionLocked
 from src.session.store import AmbiguousSession, SessionNotFound
@@ -283,6 +284,7 @@ class Daemon:
                 held=rt.held,
                 lsp=lsp_global,
                 formatters=format_global,
+                extra=trust_items_of(rt.permissions.plugin_trust, "global"),
             )
             yes = await self.asks.ask("global_trust", ask)
             self._show(
@@ -306,9 +308,11 @@ class Daemon:
         allow, project_hooks = rules.untrusted_allow, hooks.untrusted()
         project_lsp = rt.lsp.untrusted() if rt.lsp is not None else []
         project_format = rt.format.untrusted() if rt.format is not None else []
-        if allow or project_hooks or project_lsp or project_format:
+        extra = [] if rules.project_trusted else trust_items_of(rt.permissions.plugin_trust, "project")  # the app's gate
+        if allow or project_hooks or project_lsp or project_format or extra:
             yes = await self.asks.ask(
-                "permission_trust", trust_lines("permission_trust", rules=allow, hooks=project_hooks, lsp=project_lsp, formatters=project_format)
+                "permission_trust",
+                trust_lines("permission_trust", rules=allow, hooks=project_hooks, lsp=project_lsp, formatters=project_format, extra=extra),
             )
             self._show(
                 await asyncio.to_thread(
@@ -320,6 +324,7 @@ class Daemon:
                     has_hooks=bool(project_hooks),
                     has_lsp=bool(project_lsp),
                     has_format=bool(project_format),
+                    extra_plurals=[items.plural for items in extra],
                 )
             )
 

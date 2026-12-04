@@ -29,6 +29,32 @@ Optional members, read with `getattr` (they are not in the protocol, so a tools-
   other answer is reported as a plugin failure. Folders must be absolute and must not overlap the agent's config or
   another plugin's. A plugin's folders never revoke trust.
 
+- `trust_needs(global_data, project_data, workspace) -> TrustNeeds | None`: what the plugin starts or runs because
+  of the settings files and that therefore waits for the user's trust. `project` (items waiting for project trust,
+  listed in the project prompt) and `global_items` (listed in the global prompt while the launch marker holds) carry
+  prompt `lines` that must already be escaped with `sdk.text.visible` (the engine fails a plugin whose lines change
+  under it; `noun`, `plural`, `header` and `footer` are escaped by the engine); `evidence` (bytes) is part of what is
+  trusted: the engine hashes, after the project settings' bytes, a framed record of the plugin's name, its listed
+  `project` lines (as the prompt shows them) and its evidence, so a changed item list, evidence or plugin asks again.
+  Lines are checked: no escapes and no run of 3 or more spaces (two, as in `cmd  (env: A)`, are fine). Called once at launch with
+  each file's parsed top-level object (None when it has none), for plugins that are not switched off. It must be
+  cheap, free of side effects and independent of the process environment beyond what it fingerprints: it also runs
+  in the `--shared` daemon (which loads no plugin otherwise), and the app and the daemon must hash the same bytes.
+  A malformed answer (wrong types) or a raise makes the plugin count as failed for the run (one warning, not
+  loaded, contributes nothing). Project items with no settings file and no evidence still wait for trust. Gate your
+  own work on `PluginContext.project_trusted()` / `global_active()`.
+- `async after_write(path: Path) -> AfterWrite | None`: called after a successful `write` or `edit` by the main
+  agent (never for `task` children, custom agents or workflows, and not for files the config watch guards), before
+  the language-server diagnostics. `path` is any path a main-agent write/edit changed except config-watched files, so
+  the plugin must itself refuse protected paths, paths outside the workspace, symlinks, files with more than one hard
+  link and non-regular files (as the engine's formatter hub does). `AfterWrite.notes` (a tuple of str) are appended
+  to the tool result, one per line; `changed` is informational (the engine always rehashes); a bare str for `notes` is one note, each note is escaped and cut to 200 characters. The engine rehashes the file in
+  the undo log after the plugins ran whatever they answered (even on a raise), so `/undo` restores the pre-call
+  content; a raise or a malformed answer is one warning and the next plugin still runs.
+- `trust_withdraw(source: "project" | "global") -> str | None`: called when the config watch saw the project's
+  trust-relevant files (or the global settings file) change; stop what that source's trust covered for the rest of
+  the run and return a short clause for the warning (None: nothing to say).
+
 A hook that raises is one launch or run warning `plugin <name> failed: <Class>: <text>` and never breaks the host.
 
 `PluginContext.warn` is collected only during `tools(ctx)`; a later call is ignored. Text a plugin hands to the host
@@ -94,6 +120,10 @@ def _no_own_write(paths: Iterable[Path]) -> AbstractContextManager[None]:
     return contextlib.nullcontext()
 
 
+def _no() -> bool:
+    return False
+
+
 class PluginContext(NamedTuple):
     settings: Any  # the engine's `Settings` (typed loosely: the SDK never imports the engine)
     guard: Guardrails
@@ -101,6 +131,38 @@ class PluginContext(NamedTuple):
     warn: Callable[[str], None] = _ignore  # a launch warning; the loader shows it as "plugin <name>: <text>"
     # Wrap a write of watched files: `with ctx.own_write([paths]): ...` so the config watch accepts them silently.
     own_write: Callable[[Iterable[Path]], AbstractContextManager[None]] = _no_own_write
+    # Is the project's settings trust given (and not revoked)? Is the global config active (no launch marker, no
+    # change seen)? Both fail closed on a bare context; gate whatever `trust_needs` described on them.
+    project_trusted: Callable[[], bool] = _no
+    global_active: Callable[[], bool] = _no
+
+
+@dataclass(frozen=True)
+class TrustItems:
+    """What a plugin lists in a trust prompt (escaped by the plugin with `sdk.text.visible`)."""
+
+    lines: tuple[str, ...]  # prompt lines
+    noun: tuple[str, str]  # ("formatter", "formatters"): for counts like "1 formatter"
+    plural: str  # "formatters": the accept button's name list and the decline notice
+    header: str = ""  # project prompt header line (the global prompt ignores it)
+    footer: str = ""  # project prompt footer line
+
+
+@dataclass(frozen=True)
+class TrustNeeds:
+    """What a plugin's settings need the user to trust."""
+
+    project: TrustItems | None = None  # items that wait for project trust
+    global_items: TrustItems | None = None  # listed in the global prompt while the launch marker holds
+    evidence: bytes = b""  # appended to the project settings' bytes in what is trusted
+
+
+@dataclass(frozen=True)
+class AfterWrite:
+    """What a plugin's `after_write` hook did to a file the agent just wrote."""
+
+    notes: tuple[str, ...] = ()  # appended to the tool result, one per line
+    changed: bool = False  # informational only: the engine rehashes the file in the undo log after any after_write plugin ran
 
 
 @runtime_checkable

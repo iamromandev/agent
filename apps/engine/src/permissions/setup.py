@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from sdk.plugins import TrustNeeds
 from sdk.text import escape
 from sdk.tools.base import Tool
 
@@ -62,12 +63,13 @@ class Rules:
         project_lsp: bool = False,
         project_format: bool = False,
         trust_without_file: bool = False,
+        project_extra: bool = False,
     ) -> None:
         """`save(rule_text)` writes the rule to the project file and returns the new bytes when they may be trusted
         (None: written, but the file was changed since launch, so its content is not vouched for). `trust(bytes)`
         remembers bytes as trusted. `project_hooks`: the project file holds hooks, which wait for the same trust;
         `project_lsp`: so does an `lsp` value that starts language servers, and `project_format` a `format` value
-        that starts formatters.
+        that starts formatters, and `project_extra` the items plugins list for the project prompt.
         `save_key(key, value)` is `save` for a top-level string key (the model choice). `own_write(paths)` wraps
         each of those writes (the config watch's `own_write`: it accepts only the paths named); none: no watch."""
         self._global = global_file
@@ -79,6 +81,7 @@ class Rules:
         self._project_hooks = project_hooks
         self._project_lsp = project_lsp
         self._project_format = project_format
+        self._project_extra = project_extra
         self._trust_without_file = trust_without_file  # trust is also recorded when there is no project file
         self._added: list[Rule] = []  # saved with "Always here" in this run: active at once
         self._deny: tuple[tuple[Rule, Source], ...] = (*((r, "global") for r in global_file.deny), *((r, "project") for r in project_file.deny))
@@ -187,7 +190,7 @@ class Rules:
     @property
     def pending_trust(self) -> bool:
         """Does the project file hold allow rules, hooks or language servers that wait for the user's trust?"""
-        return not self._trusted and (bool(self._project.allow) or self._project_hooks or self._project_lsp or self._project_format)
+        return not self._trusted and (bool(self._project.allow) or self._project_hooks or self._project_lsp or self._project_format or self._project_extra)
 
     def deny(self, tool: str, args: Mapping[str, Any], key: str | None) -> Verdict | None:
         """A deny rule that matches, from either file. Project deny rules need no trust: they only refuse."""
@@ -309,6 +312,7 @@ class PermissionSetup:
     warnings: tuple[str, ...]
     global_data: Mapping[str, object] | None = None  # each file's parsed top-level object, for the other settings keys
     project_data: Mapping[str, object] | None = None
+    plugin_trust: tuple[tuple[str, TrustNeeds], ...] = ()  # what each plugin said it needs trusted (name order)
 
 
 _URL_HOST = re.compile(r"[a-z][a-z0-9+.-]*://[^/]*$", re.IGNORECASE)
@@ -343,6 +347,27 @@ def _keyless(tool: str, keys: Mapping[str, str | None] | None) -> bool:
     return keys is not None and tool in keys and keys[tool] is None
 
 
+PLUGIN_TAG = b"\x00agent-plugin\x00"
+
+
+def _field(data: bytes) -> bytes:
+    return len(data).to_bytes(8, "big") + data
+
+
+def plugin_trust_bytes(contributions: Iterable[tuple[str, TrustNeeds]]) -> bytes:
+    """What the plugins add to the trusted bytes: per plugin (name order) that lists project items or has evidence, a
+    framed record (tag, length-prefixed name, line count, each project line as the prompt shows it, evidence), so a
+    changed name, item list or evidence split always hashes differently. No such plugin: `b""`."""
+    out = b""
+    for name, needs in sorted(contributions, key=lambda item: item[0]):
+        lines = needs.project.lines if needs.project is not None else ()
+        if not lines and not needs.evidence:
+            continue
+        out += PLUGIN_TAG + _field(name.encode()) + len(lines).to_bytes(8, "big")
+        out += b"".join(_field(line.encode()) for line in lines) + _field(needs.evidence)
+    return out
+
+
 def prepare(
     workspace: Path,
     global_path: Path,
@@ -350,11 +375,14 @@ def prepare(
     keys: Mapping[str, str | None] | None = None,
     *,
     own_write: OwnWrite | None = None,
+    plugin_trust: Callable[[Mapping[str, object] | None, Mapping[str, object] | None], Sequence[tuple[str, TrustNeeds]]] | None = None,
 ) -> PermissionSetup:
     """Read the global and the project settings file once; the project's bytes are hashed as they were parsed.
 
     `keys` (see `tool_keys`) lets it warn about a rule that names a tool's argument when the tool has none.
-    `own_write` (the config watch's) wraps the rules' own writes to the project file and the trust store."""
+    `own_write` (the config watch's) wraps the rules' own writes to the project file and the trust store.
+    `plugin_trust(global_data, project_data)` is asked once, after both files are parsed, for what plugins need trusted:
+    their evidence joins the hashed bytes and their project items make the file wait for trust like a formatter."""
     project_path = project_settings_path(workspace)
     global_file = read_rules(global_path, follow_symlink=True)  # the user's own file: dotfile setups link it
     project_file = read_rules(project_path)
@@ -366,9 +394,12 @@ def prepare(
     # What a workspace formatter runs (a node_modules program, a prettier config that loads code) is trusted together
     # with the file's bytes, so it waits for trust with no settings file too and a changed program asks again.
     evidence = trust_evidence(format_setup)
+    contributions = tuple(plugin_trust(global_file.data, project_file.data)) if plugin_trust is not None else ()
+    evidence += plugin_trust_bytes(contributions)
+    project_extra = any(n.project is not None and n.project.lines for _, n in contributions)
     needs_trust = (
-        (bool(project_file.allow) or project_hooks or project_lsp or project_format)
-        and (raw is not None or bool(evidence))
+        (bool(project_file.allow) or project_hooks or project_lsp or project_format or project_extra)
+        and (raw is not None or bool(evidence))  # a plugin's items wait for trust with no file too
         and not store.is_trusted(workspace, (raw or b"") + evidence)
     )
     warnings = [
@@ -415,8 +446,9 @@ def prepare(
         project_lsp=project_lsp,
         project_format=project_format,
         trust_without_file=bool(evidence),
+        project_extra=project_extra,
     )
     if len(warnings) > MAX_WARNINGS:
         more = len(warnings) - MAX_WARNINGS
         warnings = [*warnings[:MAX_WARNINGS], f"and {more} more warnings"]
-    return PermissionSetup(rules, tuple(warnings), global_file.data, project_file.data)
+    return PermissionSetup(rules, tuple(warnings), global_file.data, project_file.data, contributions)

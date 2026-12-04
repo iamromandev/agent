@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from typing import ClassVar
 
 from rich.text import Text
+from sdk.plugins import TrustItems
 from src.configguard import HeldGlobal, MarkerInfo
 from src.format.config import FormatterSpec
 from src.hooks.config import HookEntry
@@ -53,6 +54,7 @@ class GlobalTrustScreen(ModalScreen[bool]):
         held: HeldGlobal | None = None,
         lsp: Sequence[ServerSpec] = (),
         formatters: Sequence[FormatterSpec] = (),
+        extra: Sequence[TrustItems] = (),
     ) -> None:
         super().__init__()
         # What allows the most comes first, as in the project prompt.
@@ -61,6 +63,7 @@ class GlobalTrustScreen(ModalScreen[bool]):
         self.servers = list(servers)
         self.lsp = list(lsp)
         self.formatters = list(formatters)
+        self.extra = list(extra)  # what plugins list for the global prompt
         self.marker = marker
         self.deny = list(deny)  # shown for the full picture: deny rules apply either way
         self.held = held if held is not None else HeldGlobal()
@@ -76,6 +79,7 @@ class GlobalTrustScreen(ModalScreen[bool]):
             held=self.held,
             lsp=self.lsp,
             formatters=self.formatters,
+            extra=self.extra,
         )
         with Vertical():
             yield Label(Text(ask.title, "bold"), id="title")

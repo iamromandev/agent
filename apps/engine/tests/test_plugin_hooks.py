@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
 from typing import Any
 
-from sdk.plugins import WatchReply
+import pytest
+from sdk.plugins import AfterWrite, WatchReply
 from sdk.provider import Done, TextDelta
 from sdk.tools.base import ToolContext
 from src.configwatch import Cause, NullWatch
@@ -280,3 +282,197 @@ def test_failures_recorded_from_many_threads_are_reported_once(tmp_path: Path) -
         t.join()
     taken.extend(plugins.take_warnings())
     assert sorted(taken) == [f"plugin p{i} failed: RuntimeError: x" for i in range(4)]
+
+
+# --- after_write -----------------------------------------------------------------------------------------------------
+
+
+class Writer(Fake):
+    """A plugin with `after_write`: upper-cases the file and says so, or raises."""
+
+    def __init__(self, name: str, *, fail: Exception | None = None, notes: tuple[str, ...] = ("[upper]",), change: bool = True) -> None:
+        super().__init__(name)
+        self.fail = fail
+        self.notes = notes
+        self.change = change
+        self.paths: list[Path] = []
+
+    async def after_write(self, path: Path) -> AfterWrite | None:
+        self.paths.append(path)
+        if self.fail is not None:
+            raise self.fail
+        if self.change:
+            path.write_text(path.read_text().upper())
+        return AfterWrite(self.notes, self.change)
+
+
+class GuardWatch(NullWatch):
+    def watches(self, path: Path) -> bool:
+        return path.name == "settings.json"
+
+
+def _writes(tmp_path: Path, plugins: Plugins | None, name: str = "a.txt", **options: Any) -> Agent:
+    from datetime import date
+
+    from sdk.provider import ProviderEvent, ToolCall, ToolCallEvent
+    from src.approval import Choice, Decision
+    from src.testing.fakes import Gate
+    from src.tools import default_tools
+
+    (tmp_path / "a.txt").write_text("hello\n")
+    (tmp_path / ".agent").mkdir(exist_ok=True)
+    script: list[list[ProviderEvent | Gate]] = [
+        [ToolCallEvent(ToolCall("c1", "write", {"path": name, "content": "one\n"})), Done(1, 1)],
+        [TextDelta("ok"), Done(1, 1)],
+    ]
+    return Agent(
+        ScriptedProvider(script, context_window=100_000),
+        default_tools(),
+        RecordingApprover([Decision(Choice.ONCE)] * 3),
+        ToolContext(tmp_path, 5.0),
+        10,
+        today=lambda: date(2026, 11, 14),
+        recorder=MemoryRecorder(),
+        plugins=plugins,
+        **options,
+    )
+
+
+def _result(agent: Agent) -> str:
+    return next(m.content for m in agent.history if m.role == "tool")
+
+
+async def test_after_write_notes_are_appended_and_undo_restores_the_pre_call_content(tmp_path: Path) -> None:
+    # Bug caught: notes dropped, or the undo log keeping the pre-hook digest so /undo refuses the rewritten file.
+    plugin = Writer("w")
+    agent = _writes(tmp_path, _load(tmp_path, plugin))
+    events: list[Any] = []
+
+    await agent.run_turn("go", events.append)
+
+    assert plugin.paths == [tmp_path / "a.txt"]
+    assert (tmp_path / "a.txt").read_text() == "ONE\n"
+    assert _result(agent).endswith("\n[upper]")
+    await agent.undo(events.append)
+    assert (tmp_path / "a.txt").read_text() == "hello\n"
+
+
+async def test_a_raising_after_write_is_one_warn_notice_and_the_other_plugins_still_run(tmp_path: Path) -> None:
+    bad = Writer("a", fail=RuntimeError("x\x1by"))
+    good = Writer("b", notes=("[b ran]",), change=False)
+    agent = _writes(tmp_path, _load(tmp_path, bad, good))
+    events: list[Any] = []
+
+    await agent.run_turn("go", events.append)
+
+    warns = [e.text for e in events if isinstance(e, Notice) and e.level == "warn"]
+    assert warns == ["plugin a failed: RuntimeError: x\\x1by"]
+    assert _result(agent).endswith("\n[b ran]") and (tmp_path / "a.txt").read_text() == "one\n"
+
+
+async def test_after_write_that_rewrites_then_raises_still_updates_the_undo_log(tmp_path: Path) -> None:
+    # Bug caught: a plugin that changed the file and then raised leaves the undo log with the pre-hook digest.
+    class Rewrites(Writer):
+        async def after_write(self, path: Path) -> AfterWrite | None:
+            path.write_text("REWRITTEN\n")
+            raise RuntimeError("late")
+
+    agent = _writes(tmp_path, _load(tmp_path, Rewrites("a"), Writer("b", notes=("[b ran]",), change=False)))
+    events: list[Any] = []
+
+    await agent.run_turn("go", events.append)
+    assert "[b ran]" in _result(agent)  # the next plugin still ran
+    await agent.undo(events.append)
+
+    assert (tmp_path / "a.txt").read_text() == "hello\n"
+
+
+async def test_after_write_with_non_iterable_notes_is_one_warning_and_later_plugins_run(tmp_path: Path) -> None:
+    # Bug caught: notes=None aborting the loop and losing the later plugins' notes.
+    class Odd(Writer):
+        async def after_write(self, path: Path) -> AfterWrite | None:
+            return AfterWrite(None, False)  # ty: ignore[invalid-argument-type]
+
+    agent = _writes(tmp_path, _load(tmp_path, Odd("a"), Writer("b", notes=("[b ran]",), change=False)))
+    events: list[Any] = []
+
+    await agent.run_turn("go", events.append)
+
+    warns = [e.text for e in events if isinstance(e, Notice) and e.level == "warn"]
+    assert len(warns) == 1 and warns[0].startswith("plugin a failed")
+    assert _result(agent).endswith("\n[b ran]")
+
+
+async def test_a_bare_string_note_is_one_note_not_one_per_character(tmp_path: Path) -> None:
+    # Bug caught: iterating a str gave one note line per character.
+    class Bare(Writer):
+        async def after_write(self, path: Path) -> AfterWrite | None:
+            return AfterWrite("[bare]", False)  # ty: ignore[invalid-argument-type]
+
+    agent = _writes(tmp_path, _load(tmp_path, Bare("a")))
+
+    await agent.run_turn("go", [].append)
+
+    assert _result(agent).split("\n")[1:] == ["[bare]"]
+
+
+async def test_a_long_note_is_cut_to_200_characters(tmp_path: Path) -> None:
+    # Bug caught: a plugin note of any length filling the tool result.
+    agent = _writes(tmp_path, _load(tmp_path, Writer("a", notes=("x" * 5000,), change=False)))
+
+    await agent.run_turn("go", [].append)
+
+    assert "x" * 200 in _result(agent) and "x" * 201 not in _result(agent)
+
+
+async def test_a_cancel_during_the_format_step_never_calls_after_write(tmp_path: Path) -> None:
+    # Bug caught: after_write running (and rewriting) after Esc, like the LSP block guards against.
+    import asyncio
+
+    plugin = Writer("w")
+
+    class Cancelling:
+        async def format(self, *args: Any, **kwargs: Any) -> Any:
+            raise asyncio.CancelledError
+
+    agent = _writes(tmp_path, _load(tmp_path, plugin), format=Cancelling())
+    with contextlib.suppress(asyncio.CancelledError):
+        await agent.run_turn("go", lambda e: None)
+
+    assert plugin.paths == [] and (tmp_path / "a.txt").read_text() == "one\n"
+
+
+async def test_a_guarded_config_file_never_reaches_after_write(tmp_path: Path) -> None:
+    plugin = Writer("w")
+    (tmp_path / ".agent").mkdir()
+    agent = _writes(tmp_path, _load(tmp_path, plugin), name=".agent/settings.json", watch=GuardWatch())
+
+    await agent.run_turn("go", lambda e: None)
+
+    assert plugin.paths == [] and "[upper]" not in _result(agent)
+
+
+async def test_a_custom_agent_never_calls_after_write(tmp_path: Path) -> None:
+    plugin = Writer("w")
+    agent = _writes(tmp_path, _load(tmp_path, plugin), subagent="custom")
+
+    await agent.run_turn("go", lambda e: None)
+
+    assert plugin.paths == [] and (tmp_path / "a.txt").read_text() == "one\n"
+
+
+async def test_without_an_after_write_plugin_the_hook_path_is_not_entered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Bug caught: every write paying a file read and a thread hop though no plugin asked for it.
+    entered: list[Path] = []
+
+    async def spy(self: Plugins, path: Path):
+        entered.append(path)
+        return
+        yield
+
+    monkeypatch.setattr(Plugins, "after_write", spy)
+    for plugins in (None, Plugins.empty(), _load(tmp_path, Fake("plain"))):
+        agent = _writes(tmp_path, plugins)
+        await agent.run_turn("go", lambda e: None)
+        assert plugins is None or not plugins.has_after_write
+    assert entered == []

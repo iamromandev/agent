@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-import re
 import shlex
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
-from sdk.text import escape
+from sdk.plugins import TrustItems
+from sdk.text import escape, visible
 
 from src.configguard import MAX_SHOWN, NEXT_LAUNCH, HeldGlobal, MarkerInfo
 from src.configwatch import TrustRevoked
@@ -21,8 +21,6 @@ from src.permissions.rules import Rule
 
 TrustKind = Literal["global_trust", "mcp_trust", "permission_trust"]
 Level = Literal["info", "warn"]
-
-_SPACES = re.compile(r" {2,}")
 
 
 @dataclass(frozen=True)
@@ -52,12 +50,6 @@ class GlobalGuard(Protocol):
 
 class ProjectPermissions(Protocol):
     def trust_project(self) -> None: ...
-
-
-def visible(text: str) -> str:
-    """`text` as a file wrote it, shown whole: odd characters escaped, and each run of 2+ spaces written as a space
-    sign and a count, so padding cannot push the rest of a command out of sight."""
-    return _SPACES.sub(lambda run: f"\u2420\u00d7{len(run.group())}", escape(text))
 
 
 def command_line(server: ServerConfig) -> str:
@@ -129,6 +121,7 @@ def trust_lines(
     held: HeldGlobal | None = None,
     lsp: Sequence[ServerSpec] = (),
     formatters: Sequence[FormatterSpec] = (),
+    extra: Sequence[TrustItems] = (),
 ) -> TrustAsk:
     """What the prompt of `kind` lists, in the order the screens show it, with its title, texts and choices."""
     if kind == "mcp_trust":
@@ -145,11 +138,14 @@ def trust_lines(
     if kind == "permission_trust":
         lines += [lsp_line(server) for server in lsp]
         lines += [format_line(spec) for spec in formatters]
+        for more in extra:
+            lines += more.lines
         parts = [
             _count(len(items), what)
             for items, what in ((rules, "allow rule"), (hooks, "hook"), (lsp, "language server"), (formatters, "formatter"))
             if items
         ]
+        parts += [_count_of(more) for more in extra if more.lines]
         header, footer = [], []
         if rules:
             header.append(".agent/settings.json in this folder wants to allow these calls without asking:")
@@ -163,8 +159,14 @@ def trust_lines(
         if formatters:
             header.append(".agent/settings.json in this folder wants to run these formatters on files the agent writes:")
             footer.append("Formatters run in this folder like bash, on every file you edit that they match.")
+        for more in extra:
+            if more.lines and more.header:
+                header.append(more.header)
+            if more.lines and more.footer:
+                footer.append(more.footer)
         what = " and ".join(
-            name for name, items in (("rules", rules), ("hooks", hooks), ("language servers", lsp), ("formatters", formatters)) if items
+            [name for name, items in (("rules", rules), ("hooks", hooks), ("language servers", lsp), ("formatters", formatters)) if items]
+            + [more.plural for more in extra if more.lines]
         )
         return TrustAsk(
             kind,
@@ -187,6 +189,7 @@ def trust_lines(
         )
         if items
     ]
+    parts += [_count_of(more) for more in extra if more.lines]
     parts += [_count(len(names), f"global {label}") for label, names in held.kinds()]
     if held.keep_env:
         parts.append(_count(len(held.keep_env), "keepEnv name"))
@@ -205,6 +208,8 @@ def trust_lines(
         lines.append(f"mcp {visible(server.name)}  {visible(command_line(server))}{env}")
     lines += [lsp_line(server) for server in lsp]
     lines += [format_line(spec) for spec in formatters]
+    for more in extra:
+        lines += more.lines
     lines += [f"keepEnv {visible(name)}" for name in held.keep_env]
     for label, names in held.kinds():
         lines += [f"{label} {visible(name)}" for name in names]
@@ -225,46 +230,9 @@ def _count(n: int, what: str) -> str:
     return f"{n} {what}{'s' if n != 1 else ''}"
 
 
-def pending_trust(
-    *,
-    global_waiting: bool,
-    marker: MarkerInfo | None,
-    global_rules: Sequence[Rule],
-    global_hooks: Sequence[HookEntry],
-    global_servers: Sequence[ServerConfig],
-    global_deny: Sequence[Rule],
-    held: HeldGlobal,
-    project_servers: Sequence[ServerConfig],
-    project_rules: Sequence[Rule],
-    project_hooks: Sequence[HookEntry],
-    project_lsp: Sequence[ServerSpec] = (),
-    global_lsp: Sequence[ServerSpec] = (),
-    project_format: Sequence[FormatterSpec] = (),
-    global_format: Sequence[FormatterSpec] = (),
-) -> list[TrustAsk]:
-    """The prompts to show at launch, in the order they are asked: global, MCP, permissions."""
-    asks: list[TrustAsk] = []
-    if global_waiting:
-        asks.append(
-            trust_lines(
-                "global_trust",
-                rules=global_rules,
-                hooks=global_hooks,
-                servers=global_servers,
-                marker=marker,
-                deny=global_deny,
-                held=held,
-                lsp=global_lsp,
-                formatters=global_format,
-            )
-        )
-    if project_servers:
-        asks.append(trust_lines("mcp_trust", servers=project_servers))
-    if project_rules or project_hooks or project_lsp or project_format:
-        asks.append(
-            trust_lines("permission_trust", rules=project_rules, hooks=project_hooks, lsp=project_lsp, formatters=project_format)
-        )
-    return asks
+def _count_of(items: TrustItems) -> str:
+    n = len(items.lines)
+    return f"{n} {items.noun[0] if n == 1 else items.noun[1]}"
 
 
 def apply_trust(
@@ -280,6 +248,7 @@ def apply_trust(
     has_hooks: bool = False,
     has_lsp: bool = False,
     has_format: bool = False,
+    extra_plurals: Sequence[str] = (),
 ) -> TrustOutcome:
     """What a yes or a no does. Blocking (writes the trust stores): call it off the event loop. The caller shows the
     notices and starts `start` (MCP servers) itself."""
@@ -317,9 +286,10 @@ def apply_trust(
         out.start = list(servers)
     else:
         if not yes:
-            if has_lsp or has_format:
+            if has_lsp or has_format or extra_plurals:
                 off = [name for name, on in (("allow rules", has_rules), ("hooks", has_hooks)) if on]
                 off += [name for name, on in (("language servers", has_lsp), ("formatters", has_format)) if on]
+                off += list(extra_plurals)
                 text = f"project settings not trusted: {', '.join(off)} are off for this run"
             elif has_rules and has_hooks:
                 text = "project permission rules and hooks not trusted: allow rules and hooks are off for this run"

@@ -9,14 +9,14 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
-from sdk.plugins import Plugin, PluginCommand, PluginContext, WatchReply
-from sdk.text import escape
+from sdk.plugins import AfterWrite, Plugin, PluginCommand, PluginContext, TrustItems, TrustNeeds, WatchReply
+from sdk.text import escape, escape_display
 from sdk.tools.base import Tool
 
 GROUP = "agent.plugins"
@@ -73,6 +73,7 @@ class Plugins:
     commands: tuple[LoadedCommand, ...] = ()
     active: tuple[tuple[str, Any], ...] = ()  # the loaded plugin objects by name, in load order
     watch_roots: tuple[tuple[str, Path], ...] = ()  # (plugin name, folder) the config watch fingerprints
+    trust: tuple[tuple[str, TrustNeeds], ...] = ()  # what each plugin said its settings need trusted (name order)
     # Hook failures at run time, each reported once per (plugin, hook); read from any thread, so under `lock`.
     _pending: list[str] = field(default_factory=list, compare=False, repr=False)
     _reported: set[tuple[str, str]] = field(default_factory=set, compare=False, repr=False)
@@ -114,6 +115,31 @@ class Plugins:
     def has_session_hook(self) -> bool:
         return any(getattr(plugin, "session_reset", None) is not None for _, plugin in self.active)
 
+    @property
+    def has_after_write(self) -> bool:
+        return any(getattr(plugin, "after_write", None) is not None for _, plugin in self.active)
+
+    @staticmethod
+    def failure(name: str, exc: Exception) -> str:
+        """`plugin <name> failed: <Class>: <text>`, escaped and cut like every plugin failure."""
+        return _failed(name, exc)
+
+    async def after_write(self, path: Path) -> AsyncIterator[tuple[str, AfterWrite | Exception | None]]:
+        """Run each active plugin's `after_write(path)` one after another in name order; yields `(name, AfterWrite |
+        None | the exception it raised)`. A wrong answer is a `TypeError`. A cancel propagates."""
+        for name, plugin in sorted(self.active, key=lambda item: item[0]):
+            hook = getattr(plugin, "after_write", None)
+            if hook is None:
+                continue
+            try:
+                outcome = await hook(path)
+                if outcome is not None and not isinstance(outcome, AfterWrite):
+                    raise TypeError("after_write must return AfterWrite or None")
+            except Exception as exc:
+                yield name, exc
+                continue
+            yield name, outcome
+
     def session_reset(self) -> None:
         """Tell every active plugin a session starts; a raising hook never stops the others."""
         for name, plugin in self.active:
@@ -124,6 +150,31 @@ class Plugins:
                 hook()
             except Exception as exc:
                 self._record(name, "session_reset", exc)
+
+    def trust_items(self, source: Literal["project", "global"]) -> list[TrustItems]:
+        """The plugins' items for the project or the global trust prompt, in name order (none when a plugin has none)."""
+        return trust_items_of(self.trust, source)
+
+    def trust_withdraw(self, project: bool, global_settings: bool) -> tuple[list[str], list[str]]:
+        """Tell each active plugin that has the hook that its project (and/or global) trust is gone; `(clauses, problems)`.
+        A plugin that raises is a problem (`could not stop plugin <name> (<Class>)`), never an error."""
+        texts: list[str] = []
+        problems: list[str] = []
+        for name, plugin in self.active:
+            hook = getattr(plugin, "trust_withdraw", None)
+            if hook is None:
+                continue
+            for flag, source in ((project, "project"), (global_settings, "global")):
+                if not flag:
+                    continue
+                try:
+                    text = hook(source)
+                except Exception as exc:
+                    problems.append(escape(f"could not stop plugin {name} ({type(exc).__name__})"))
+                    continue
+                if isinstance(text, str) and text:
+                    texts.append(_cut(text))
+        return texts, problems
 
     def react(self, paths: Sequence[Path], cause: str, owner_of: Mapping[Path, str]) -> list[WatchReply]:
         """Give each plugin the changed paths under its own watched folders. Any thread; never raises."""
@@ -202,6 +253,49 @@ class Plugins:
         return warnings
 
 
+def trust_items_of(trust: Sequence[tuple[str, TrustNeeds]], source: Literal["project", "global"]) -> list[TrustItems]:
+    """The non-empty items of the project or the global prompt from plugin contributions, in the given order."""
+    picked = [n.project if source == "project" else n.global_items for _, n in trust]
+    return [items for items in picked if items is not None and items.lines]
+
+
+def _checked_items(items: object) -> TrustItems | None:
+    """`items` validated and made safe to show: lines must already be `visible`-safe (a plugin that sends an escape
+    or a run of spaces is failed, not repaired), the other texts are escaped here. Raises on any wrong shape."""
+    if items is None:
+        return None
+    if not isinstance(items, TrustItems):
+        raise TypeError("trust items must be TrustItems or None")
+    lines, noun = items.lines, items.noun
+    if not isinstance(lines, tuple) or not all(isinstance(line, str) for line in lines):
+        raise TypeError("trust items: lines must be a tuple of str")
+    if not isinstance(noun, tuple) or len(noun) != 2 or not all(isinstance(word, str) for word in noun):
+        raise TypeError("trust items: noun must be a pair of str")
+    if not all(isinstance(text, str) for text in (items.plural, items.header, items.footer)):
+        raise TypeError("trust items: plural, header and footer must be str")
+    # `visible` is not idempotent (its space sign would be escaped again), so compare with `escape_display`, which
+    # leaves what `visible` produced alone, plus a ban on runs of 3+ spaces (the engine's own lines join a command and its `(env: ...)` note with two).
+    if any(escape_display(line) != line or "   " in line for line in lines):
+        raise ValueError("trust items: lines must be escaped with sdk.text.visible")
+    return TrustItems(
+        lines,
+        (escape_display(noun[0]), escape_display(noun[1])),
+        escape_display(items.plural),
+        escape_display(items.header),
+        escape_display(items.footer),
+    )
+
+
+def _checked_needs(needs: object) -> TrustNeeds | None:
+    if needs is None:
+        return None
+    if not isinstance(needs, TrustNeeds):
+        raise TypeError("trust_needs must return TrustNeeds or None")
+    if not isinstance(needs.evidence, bytes):
+        raise TypeError("trust needs: evidence must be bytes")
+    return TrustNeeds(_checked_items(needs.project), _checked_items(needs.global_items), needs.evidence)
+
+
 def discover(eps: Sequence[Any] | None = None) -> list[tuple[Any, Plugin | Exception]]:
     """Load each entry point of the group, sorted by entry-point name. A load error or a non-plugin is the exception."""
     chosen = list(entry_points(group=GROUP)) if eps is None else list(eps)
@@ -219,6 +313,40 @@ def discover(eps: Sequence[Any] | None = None) -> list[tuple[Any, Plugin | Excep
         except Exception as exc:
             found.append((point, exc))
     return found
+
+
+def trust_contributions(
+    found: Sequence[tuple[Any, Plugin | Exception]],
+    global_data: Mapping[str, Any] | None,
+    project_data: Mapping[str, Any] | None,
+    root: Path,
+    off: frozenset[str],
+) -> tuple[list[tuple[str, TrustNeeds]], dict[str, str], list[str]]:
+    """Ask each plugin that is not off and has `trust_needs` what its settings need trusted: `(contributions in name
+    order, the failed names with their reason, warnings)`. A plugin that raises, or answers with anything but a well-formed `TrustNeeds` or None
+    (see `_checked_items`: its lines must already be `visible`-safe; the other texts are escaped here), is failed: it contributes nothing and the loader does not load it. Only the first of two plugins with a name counts."""
+    contributions: list[tuple[str, TrustNeeds]] = []
+    failed: dict[str, str] = {}
+    warnings: list[str] = []
+    seen: set[str] = set()
+    for _, plugin in found:
+        if isinstance(plugin, Exception) or plugin.name in seen:
+            continue
+        name = plugin.name
+        seen.add(name)
+        hook = getattr(plugin, "trust_needs", None)
+        if name in off or hook is None:
+            continue
+        try:
+            needs = _checked_needs(hook(global_data, project_data, root))
+        except Exception as exc:
+            failed[name] = f"{type(exc).__name__}: {exc}"
+            warnings.append(_failed(name, exc))
+            continue
+        if needs is not None:
+            contributions.append((name, needs))
+    contributions.sort(key=lambda item: item[0])
+    return contributions, failed, warnings
 
 
 def read_switches(global_data: Mapping[str, Any] | None, project_data: Mapping[str, Any] | None) -> tuple[frozenset[str], list[str]]:
@@ -252,9 +380,11 @@ def load_plugins(
     off: frozenset[str],
     reserved: frozenset[str] | set[str],
     reserved_commands: Collection[str] = (),
+    failed: Mapping[str, str] | None = None,
 ) -> Plugins:
     """Ask every plugin that is not off for its tools and commands. `reserved` are the built-in tool names and
-    `reserved_commands` the built-in command names, which always win."""
+    `reserved_commands` the built-in command names, which always win. `failed` maps a plugin name to the reason it
+    must not load (its `trust_needs` raised): such a plugin is a `failed` row and is never asked for tools."""
     rows: list[PluginRow] = []
     tools: list[Tool] = []
     commands: list[LoadedCommand] = []
@@ -282,6 +412,9 @@ def load_plugins(
         seen.add(name)
         if name in off:
             rows.append(PluginRow(name, source, "off: settings"))
+            continue
+        if failed is not None and name in failed:
+            rows.append(PluginRow(name, source, f"failed: {_cut(failed[name])}"))
             continue
         own: list[str] = []
         try:
