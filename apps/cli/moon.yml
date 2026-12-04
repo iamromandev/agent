@@ -2,11 +2,11 @@ id: "cli"
 language: "python"
 layer: "application"
 
-dependsOn: ["engine", "sdk", "web", "memory"]
+dependsOn: ["engine", "sdk", "web", "memory", "format"]
 
 fileGroups:
-  sources: ["cli/**/*", "evals/**/*", "/apps/engine/src/**/*", "/apps/sdk/sdk/**/*", "/plugins/web/web/**/*", "/plugins/memory/memory/**/*"]
-  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/engine/pyproject.toml", "/apps/sdk/pyproject.toml", "/plugins/web/pyproject.toml", "/plugins/memory/pyproject.toml"]
+  sources: ["cli/**/*", "evals/**/*", "/apps/engine/src/**/*", "/apps/sdk/sdk/**/*", "/plugins/web/web/**/*", "/plugins/memory/memory/**/*", "/plugins/format/format_plugin/**/*"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/engine/pyproject.toml", "/apps/sdk/pyproject.toml", "/plugins/web/pyproject.toml", "/plugins/memory/pyproject.toml", "/plugins/format/pyproject.toml"]
 
 # Apple Silicon Macs also get the `image` extra (the agent-plugin-image plugin in plugins/image: generate_image,
 # edit_image, upscale_image, /images) and the `media` extra (agent-plugin-media in plugins/media, for speak and

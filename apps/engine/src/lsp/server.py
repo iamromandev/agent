@@ -15,9 +15,10 @@ from pathlib import Path
 from typing import Literal, TypeVar
 from urllib.parse import unquote, urlparse
 
+from sdk.programs import changed_since_launch
 from sdk.text import escape
 
-from src.lsp.config import ServerSpec, changed_since_launch
+from src.lsp.config import ServerSpec
 from src.lsp.protocol import encode, read_message
 
 State = Literal["idle", "starting", "running", "exited", "timed out", "off", "untrusted"]

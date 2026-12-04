@@ -14,7 +14,6 @@ BUILTINS: dict[str, str] = {
     "hooks": "configured hooks",
     "lsp": "language servers",
     "plugins": "installed plugins and their tools",
-    "format": "formatters that run after write and edit",
     "skills": "loaded skills",
     "agents": "loaded subagents",
     "compact": "shrink the context",

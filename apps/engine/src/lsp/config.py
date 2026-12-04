@@ -3,16 +3,14 @@ the lookup of executables (`.venv/bin` under a rule, then the absolute entries o
 
 from __future__ import annotations
 
-import hashlib
 import os
-import shutil
-import stat
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from sdk.programs import MAX_PROGRAM_BYTES, Fingerprint, find_on_path, inside, take_fingerprint
 from sdk.text import escape
 
 from src.checkpoints.git import find_git
@@ -20,48 +18,6 @@ from src.mentions_index import git_env
 
 Source = Literal["builtin", "global", "project"]
 GIT_LIMIT = 5.0
-MAX_PROGRAM_BYTES = 64 * 1024 * 1024  # a `.venv/bin` program is fingerprinted by reading it whole: at most this big
-
-
-@dataclass(frozen=True)
-class Fingerprint:
-    """A program as it was at launch: the real file behind the path (symlinks resolved), its sha256 and
-    `(st_dev, st_ino, st_size, st_mtime_ns)`."""
-
-    path: str
-    sha256: str
-    stat: tuple[int, int, int, int]
-
-
-def take_fingerprint(command: str) -> Fingerprint:
-    """Read the file `command` names (through symlinks) once, bounded by `MAX_PROGRAM_BYTES`. Raises OSError (also
-    for a file that is too big or not a regular file)."""
-    real = os.path.realpath(command)
-    fd = os.open(real, os.O_RDONLY | os.O_NOFOLLOW)
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise OSError("not a regular file")
-        if info.st_size > MAX_PROGRAM_BYTES:
-            raise OSError("too big")
-        digest = hashlib.sha256()
-        total = 0
-        while chunk := os.read(fd, 1 << 20):
-            total += len(chunk)
-            if total > MAX_PROGRAM_BYTES:
-                raise OSError("too big")
-            digest.update(chunk)
-    finally:
-        os.close(fd)
-    return Fingerprint(real, digest.hexdigest(), (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns))
-
-
-def changed_since_launch(command: str, expected: Fingerprint) -> bool:
-    """Is the program at `command` not the one that was fingerprinted? (blocking: reads the file)"""
-    try:
-        return take_fingerprint(command) != expected
-    except OSError:
-        return True
 
 
 @dataclass(frozen=True)
@@ -107,12 +63,6 @@ BUILTINS: tuple[_Builtin, ...] = (
     _Builtin("rust-analyzer", "rust-analyzer", (), frozenset({".rs"})),
 )
 CHECKERS = ("ty", "basedpyright", "pyright")
-
-
-def find_on_path(name: str) -> str | None:
-    """`name` on the absolute entries of PATH only (an empty or relative entry means the current folder)."""
-    entries = [e for e in os.environ.get("PATH", "").split(os.pathsep) if e and os.path.isabs(e)]
-    return shutil.which(name, path=os.pathsep.join(entries)) if entries else None
 
 
 class _Venvs:
@@ -175,14 +125,6 @@ class _Venvs:
             return None
 
 
-def _inside(path: Path, workspace: Path) -> bool:
-    """Does `path` lie in the workspace once symlinks are resolved on both sides?"""
-    try:
-        return path.resolve().is_relative_to(workspace.resolve())
-    except (OSError, RuntimeError):
-        return True  # cannot tell: treat it as the repository's
-
-
 def _on(value: object) -> bool:
     if value is True:
         return True
@@ -215,7 +157,7 @@ def _entry(
         if not usable:
             return None, f"command {command} is not an executable file"
         resolved = str(target)
-        if _inside(target, workspace):  # a program the repository supplies is the repository's, whoever named it
+        if inside(target, workspace):  # a program the repository supplies is the repository's, whoever named it
             source = "project"
     else:  # a bare name: only an absolute PATH entry may supply it, never the spawn's own lookup
         found = which(command)

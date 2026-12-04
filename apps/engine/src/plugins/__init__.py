@@ -164,6 +164,7 @@ class Plugins:
             hook = getattr(plugin, "trust_withdraw", None)
             if hook is None:
                 continue
+            clauses: list[str] = []
             for flag, source in ((project, "project"), (global_settings, "global")):
                 if not flag:
                     continue
@@ -173,7 +174,8 @@ class Plugins:
                     problems.append(escape(f"could not stop plugin {name} ({type(exc).__name__})"))
                     continue
                 if isinstance(text, str) and text:
-                    texts.append(_cut(text))
+                    clauses.append(_cut(text))
+            texts.extend(dict.fromkeys(clauses))  # told for both sources, a plugin's same clause is said once
         return texts, problems
 
     def react(self, paths: Sequence[Path], cause: str, owner_of: Mapping[Path, str]) -> list[WatchReply]:
@@ -277,12 +279,21 @@ def _checked_items(items: object) -> TrustItems | None:
     # leaves what `visible` produced alone, plus a ban on runs of 3+ spaces (the engine's own lines join a command and its `(env: ...)` note with two).
     if any(escape_display(line) != line or "   " in line for line in lines):
         raise ValueError("trust items: lines must be escaped with sdk.text.visible")
+    keys = items.keys
+    if keys is not None:
+        if not isinstance(keys, tuple) or not all(isinstance(key, str) for key in keys):
+            raise TypeError("trust items: keys must be a tuple of str or None")
+        if len(keys) != len(lines):
+            raise ValueError("trust items: keys must have one entry per line")
+        if any(escape_display(key) != key or "   " in key for key in keys):
+            raise ValueError("trust items: keys must be escaped with sdk.text.visible")
     return TrustItems(
         lines,
         (escape_display(noun[0]), escape_display(noun[1])),
         escape_display(items.plural),
         escape_display(items.header),
         escape_display(items.footer),
+        keys,
     )
 
 

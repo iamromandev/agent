@@ -14,11 +14,10 @@ from pathlib import Path
 
 from sdk.guardrails.setup import Guardrails
 from sdk.helper import ImageGenError, run_helper, tail
+from sdk.programs import changed_since_launch, read_nofollow
 from sdk.text import escape
 
-from src.format.config import PLACEHOLDER, FormatSetup, FormatterSpec
-from src.lsp.config import changed_since_launch
-from src.undo import read_nofollow
+from format_plugin.config import PLACEHOLDER, FormatSetup, FormatterSpec
 
 FILE_LIMIT = 2 * 1024 * 1024
 NOTE_LIMIT = 200

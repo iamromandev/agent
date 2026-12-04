@@ -101,31 +101,43 @@ def _tool_results(app: AgentApp) -> list[str]:
     return [m.content for m in app.agent.history if m.role == "tool"]
 
 
-async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_hub_run_it(launch: Launch) -> None:
+async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_plugin_run_it(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
+    from format_plugin.plugin import FormatPlugin
     from sdk.guardrails.setup import Guardrails
-    from src.format.config import read_format
-    from src.format.runner import FormatHub
+    from sdk.plugins import PluginContext
+    from src.plugins import Plugins, trust_contributions
 
-    launch.project(format={"servers": {"mine": {"command": "/bin/sh", "args": ["-c", "x  y"], "extensions": [".m"]}}})
-    setup = prepare(launch.workspace, launch.global_path, launch.store)
-    hub = FormatHub(
-        read_format(setup.global_data, setup.project_data, launch.workspace, which=lambda name: None),
-        launch.workspace,
-        Guardrails.off(launch.workspace),
-        timeout=1,
-        project_active=lambda: launch.setup.rules.project_trusted,
+    empty = launch.workspace.parent / "emptybin"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))  # no real formatter takes part
+    data = {"format": {"servers": {"mine": {"command": "/bin/sh", "args": ["-c", "x  y"], "extensions": [".m"]}}}}
+    launch.project(**data)
+    plugin = FormatPlugin()
+    contributions, _, _ = trust_contributions([(None, plugin)], None, data, launch.workspace, frozenset())
+    # the host builds the tools after the settings were read, with the gates on the rules it makes (launch.setup, below)
+    plugin.tools(
+        PluginContext(
+            None,
+            Guardrails.off(launch.workspace),
+            launch.workspace,
+            project_trusted=lambda: launch.setup.rules.project_trusted,
+            global_active=lambda: launch.setup.rules.global_active,
+        )
     )
-    app = launch.app(format=hub)
+    plugins = Plugins(active=(("format", plugin),), trust=tuple(contributions))
+    app = launch.app(plugin_trust=lambda g, p: contributions, plugins=plugins)
     async with app.run_test() as pilot:
         await until(pilot, lambda: _is_prompt(app))
         text = "\n".join(_labels(app))
-        assert "1 formatter" in text and "format mine: /bin/sh -c 'x\u2420\u00d72y'" in text
-        assert hub.untrusted() != []
+        assert "(1 formatter)" in text and "format mine: /bin/sh -c 'x\u2420\u00d72y'" in text
+        assert "wants to run these formatters on files the agent writes" in text
+        assert str(app.screen.query_one(OptionList).get_option("trust").prompt) == "Trust these formatters"
+        assert "mine (project) off: untrusted" in plugin.summary()
 
         await _answer(pilot, "trust")
         await until(pilot, lambda: not isinstance(app.screen, PermissionTrustScreen))
 
-        assert hub.untrusted() == []
+        assert "mine (project) found" in plugin.summary()
 
 
 def _widget_plugins(count: int = 1):

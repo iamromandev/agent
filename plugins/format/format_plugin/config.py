@@ -9,21 +9,20 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
+from sdk.programs import Fingerprint, find_on_path, inside, read_prefix, take_fingerprint
 from sdk.text import escape
 
-from src.lsp.config import (
-    Fingerprint,
-    Source,
-    _Builtin,
-    _entry,
-    _inside,
-    _on,
-    find_on_path,
-    take_fingerprint,
-)
-
 PLACEHOLDER = "{file}"
+Source = Literal["builtin", "global", "project"]
+
+
+def is_on(value: object) -> bool:
+    """Is a `format` value switched on: `true`, or an object that does not say `"enabled": false`."""
+    if value is True:
+        return True
+    return isinstance(value, dict) and value.get("enabled") is not False
 
 
 @dataclass(frozen=True)
@@ -35,6 +34,7 @@ class FormatterSpec:
     source: Source
     fingerprint: Fingerprint | None = None  # an in-workspace program: what it was at launch, checked before each run
     evidence: str = ""  # what the repository supplies that this formatter runs (program or config sha256): part of what is trusted
+    ident: str = ""  # the program as configured, whatever PATH is ("" = argv[0]): a bare name, a workspace-relative path
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,24 @@ class FormatSetup:
         return FormatSetup(False, (), (), ())
 
 
+@dataclass(frozen=True)
+class _Builtin:
+    name: str
+    executable: str
+    args: tuple[str, ...]
+    extensions: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _Entry:
+    command: str
+    args: tuple[str, ...]
+    extensions: frozenset[str]
+    env: dict[str, str]
+    source: Source
+    ident: str = ""
+
+
 _WEB = frozenset({".js", ".jsx", ".ts", ".tsx", ".css", ".scss", ".json", ".md", ".yaml", ".yml", ".html"})
 BUILTINS: tuple[_Builtin, ...] = (
     _Builtin("prettier", "prettier", ("--write", PLACEHOLDER), _WEB),
@@ -61,15 +79,6 @@ BUILTINS: tuple[_Builtin, ...] = (
 _CODE_RC = (".js", ".cjs", ".mjs", ".ts", ".cts", ".mts")
 _DATA_RC = (".json", ".json5", ".yaml", ".yml", ".toml")
 CONFIG_LIMIT = 1024 * 1024
-
-
-def read_nofollow(path: Path, limit: int) -> bytes:
-    """At most `limit` bytes of a regular file, never through a symlink (`src.undo` cannot be imported here)."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    try:
-        return os.read(fd, limit)
-    finally:
-        os.close(fd)
 
 
 def _sha(data: bytes) -> str:
@@ -94,14 +103,14 @@ def prettier_gate(workspace: Path) -> tuple[bool, tuple[str, ...]] | None:
             if name.startswith("prettier.config.") or suffix in _CODE_RC or (name != ".prettierrc" and suffix not in _DATA_RC):
                 runs = True
             else:
-                text = read_nofollow(entry, CONFIG_LIMIT + 1)
+                text = read_prefix(entry, CONFIG_LIMIT + 1)
                 runs = len(text) > CONFIG_LIMIT or b"plugins" in text.lower()
             if runs:
                 code = True
-                evidence.append(f"{name} {_sha(read_nofollow(entry, CONFIG_LIMIT + 1))}")
+                evidence.append(f"{name} {_sha(read_prefix(entry, CONFIG_LIMIT + 1))}")
         package = workspace / "package.json"
         if package.is_file():
-            raw = read_nofollow(package, CONFIG_LIMIT + 1)
+            raw = read_prefix(package, CONFIG_LIMIT + 1)
             data = json.loads(raw.decode("utf-8")) if len(raw) <= CONFIG_LIMIT else None
             if isinstance(data, dict) and "prettier" in data:
                 found = True
@@ -116,6 +125,45 @@ def prettier_gate(workspace: Path) -> tuple[bool, tuple[str, ...]] | None:
 
 def has_prettier_config(workspace: Path) -> bool:
     return prettier_gate(workspace) is not None
+
+
+def _entry(
+    name: str, raw: object, base: _Builtin | None, source: Source, workspace: Path, which: Callable[[str], str | None]
+) -> tuple[_Entry | None, str | None]:
+    if not isinstance(raw, dict):
+        return None, "must be an object or false"
+    command = raw.get("command", base.executable if base else None)
+    if not isinstance(command, str) or not command.strip():
+        return None, "needs a non-empty command"
+    args_raw = raw.get("args", list(base.args) if base else [])
+    if not isinstance(args_raw, list) or not all(isinstance(a, str) for a in args_raw):
+        return None, "args must be a list of strings"
+    exts_raw = raw.get("extensions", sorted(base.extensions) if base else None)
+    if not isinstance(exts_raw, list) or not exts_raw or not all(isinstance(e, str) and e.startswith(".") and len(e) > 1 for e in exts_raw):
+        return None, 'extensions must be a non-empty list of strings that start with "."'
+    env_raw = raw.get("env", {})
+    if not isinstance(env_raw, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env_raw.items()):
+        return None, "env must be an object of strings"
+    if os.sep in command:  # a path: it must be there (a relative one is relative to the workspace, the spawn's cwd)
+        target = Path(command) if os.path.isabs(command) else workspace / command
+        try:
+            usable = target.is_file() and os.access(target, os.X_OK)
+        except OSError:
+            usable = False
+        if not usable:
+            return None, f"command {command} is not an executable file"
+        resolved = str(target)
+        ident = command
+        if inside(target, workspace):  # a program the repository supplies is the repository's, whoever named it
+            source = "project"
+            ident = os.path.relpath(target, workspace) if os.path.isabs(command) else command
+    else:  # a bare name: only an absolute PATH entry may supply it, never the spawn's own lookup
+        found = which(command)
+        if found is None:
+            return None, f"command {command} was not found on PATH"
+        resolved = found
+        ident = command
+    return _Entry(resolved, tuple(args_raw), frozenset(e.lower() for e in exts_raw), dict(env_raw), source, ident), None
 
 
 def _builtin(
@@ -141,11 +189,12 @@ def _builtin(
                 warnings.append(escape(f"format: {local} cannot be read; not used"))
                 return None
             evidence = "\n".join([f"program {local} {fp.sha256}", *gate_evidence])
-            return FormatterSpec(base.name, (str(local), *base.args), base.extensions, {}, "project", fp, evidence)
+            ident = os.path.join("node_modules", ".bin", "prettier")
+            return FormatterSpec(base.name, (str(local), *base.args), base.extensions, {}, "project", fp, evidence, ident)
     found = which(base.executable)
     if not found:
         return None
-    return FormatterSpec(base.name, (found, *base.args), base.extensions, {}, source, None, "\n".join(gate_evidence))
+    return FormatterSpec(base.name, (found, *base.args), base.extensions, {}, source, None, "\n".join(gate_evidence), base.executable)
 
 
 def read_format(
@@ -158,9 +207,9 @@ def read_format(
     g = (global_data or {}).get("format")
     p = (project_data or {}).get("format")
     merged = p if p is not None else g  # the project's value wins, as for other keys
-    if not _on(merged):
+    if not is_on(merged):
         return FormatSetup.off()
-    builtin_source: Source = "global" if _on(g) else "project"
+    builtin_source: Source = "global" if is_on(g) else "project"
     warnings: list[str] = []
     configured: dict[str, tuple[object, Source]] = {}
     for data, source in ((g, "global"), (p, "project")):
@@ -199,14 +248,16 @@ def read_format(
             warnings.append(escape(f'format ({source}): servers."{name}": {problem}; skipped'))
             continue
         fingerprint = None
-        if _inside(Path(entry.command), workspace):
+        if inside(Path(entry.command), workspace):
             try:
                 fingerprint = take_fingerprint(entry.command)
             except OSError:
                 warnings.append(escape(f'format ({source}): servers."{name}": cannot read {entry.command}; skipped'))
                 continue
         evidence = f"program {entry.command} {fingerprint.sha256}" if fingerprint is not None else ""
-        specs.append(FormatterSpec(name, (entry.command, *entry.args), entry.extensions, entry.env, entry.source, fingerprint, evidence))
+        specs.append(
+            FormatterSpec(name, (entry.command, *entry.args), entry.extensions, entry.env, entry.source, fingerprint, evidence, entry.ident)
+        )
     return FormatSetup(True, tuple(specs), tuple(missing), tuple(warnings))
 
 

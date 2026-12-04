@@ -47,7 +47,7 @@ Optional members, read with `getattr` (they are not in the protocol, so a tools-
   agent (never for `task` children, custom agents or workflows, and not for files the config watch guards), before
   the language-server diagnostics. `path` is any path a main-agent write/edit changed except config-watched files, so
   the plugin must itself refuse protected paths, paths outside the workspace, symlinks, files with more than one hard
-  link and non-regular files (as the engine's formatter hub does). `AfterWrite.notes` (a tuple of str) are appended
+  link and non-regular files (as the format plugin does). `AfterWrite.notes` (a tuple of str) are appended
   to the tool result, one per line; `changed` is informational (the engine always rehashes); a bare str for `notes` is one note, each note is escaped and cut to 200 characters. The engine rehashes the file in
   the undo log after the plugins ran whatever they answered (even on a raise), so `/undo` restores the pre-call
   content; a raise or a malformed answer is one warning and the next plugin still runs.
@@ -146,6 +146,11 @@ class TrustItems:
     plural: str  # "formatters": the accept button's name list and the decline notice
     header: str = ""  # project prompt header line (the global prompt ignores it)
     footer: str = ""  # project prompt footer line
+    # What the engine hashes into the trust decision for each item, instead of `lines`, when given: same length as
+    # `lines`, escaped like them. Keys must not depend on the environment (PATH, the current venv, the shell that
+    # started the daemon), so the same project is trusted the same way everywhere; the prompt still shows `lines`.
+    # `None` (default): the engine hashes the lines as shown.
+    keys: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

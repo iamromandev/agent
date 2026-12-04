@@ -425,21 +425,54 @@ async def test_a_long_note_is_cut_to_200_characters(tmp_path: Path) -> None:
     assert "x" * 200 in _result(agent) and "x" * 201 not in _result(agent)
 
 
-async def test_a_cancel_during_the_format_step_never_calls_after_write(tmp_path: Path) -> None:
-    # Bug caught: after_write running (and rewriting) after Esc, like the LSP block guards against.
+async def test_a_cancel_during_one_plugins_after_write_never_calls_the_next_one(tmp_path: Path) -> None:
+    # Bug caught: a later plugin's after_write (and the LSP block) running, and rewriting, after Esc (the formatters
+    # are such a plugin now: Esc while one runs must not start the next).
     import asyncio
 
-    plugin = Writer("w")
-
-    class Cancelling:
-        async def format(self, *args: Any, **kwargs: Any) -> Any:
+    class Cancelling(Writer):
+        async def after_write(self, path: Path) -> AfterWrite | None:
             raise asyncio.CancelledError
 
-    agent = _writes(tmp_path, _load(tmp_path, plugin), format=Cancelling())
+    later = Writer("b")
+    agent = _writes(tmp_path, _load(tmp_path, Cancelling("a"), later))
     with contextlib.suppress(asyncio.CancelledError):
         await agent.run_turn("go", lambda e: None)
 
-    assert plugin.paths == [] and (tmp_path / "a.txt").read_text() == "one\n"
+    assert later.paths == [] and (tmp_path / "a.txt").read_text() == "one\n"
+
+
+async def test_the_language_server_gets_the_text_an_after_write_plugin_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bug caught: the diagnostics reading the file before a rewriting plugin (a formatter) ran, so they described stale text.
+    import os
+
+    from src.lsp import server as server_module
+    from src.lsp.config import LspSetup, ServerSpec
+    from src.lsp.hub import LspHub
+    from src.testing.lsp_fakes import fake_lsp
+
+    monkeypatch.setattr(server_module, "QUIET", 0.1)
+    monkeypatch.setenv("FAKE_LSP_DUMP", str(tmp_path / "lsp.jsonl"))
+    folder = tmp_path / "lspbin"
+    folder.mkdir()
+    spec = ServerSpec("ty", str(fake_lsp(folder, "ty")), (), frozenset({".txt"}), {}, "global")
+    lsp = LspHub(LspSetup(True, False, (spec,), ()), tmp_path, dict(os.environ), wait=3, start_wait=5, max_lines=20)
+    seen: list[str] = []
+    original = lsp.block
+
+    async def spy(path: Path, text: str, emit: Any, budget: int) -> str:
+        seen.append(text)
+        return await original(path, text, emit, budget)
+
+    monkeypatch.setattr(lsp, "block", spy)
+    agent = _writes(tmp_path, _load(tmp_path, Writer("w")), lsp=lsp)
+
+    await agent.run_turn("go", lambda e: None)
+
+    assert seen == ["ONE\n"]
+    await lsp.close()
 
 
 async def test_a_guarded_config_file_never_reaches_after_write(tmp_path: Path) -> None:

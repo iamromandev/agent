@@ -13,7 +13,6 @@ import pytest
 from sdk.testing.helpers import assert_all_gone
 from src.configguard import ConfigGuard, GlobalMarker
 from src.configwatch import Cause, ConfigWatch, WatchedSet
-from src.format.runner import FormatHub
 from src.lsp.config import LspSetup, ServerSpec
 from src.lsp.hub import LspHub
 from src.mcp.trust import TrustStore
@@ -74,9 +73,7 @@ class Env:
         rules.trust_project()
         return rules
 
-    def guard(
-        self, rules: Rules, lsp: LspHub | None = None, format: FormatHub | None = None, plugins: Plugins | None = None
-    ) -> ConfigGuard:
+    def guard(self, rules: Rules, lsp: LspHub | None = None, plugins: Plugins | None = None) -> ConfigGuard:
         guard = ConfigGuard(
             self.workspace,
             rules,
@@ -85,7 +82,6 @@ class Env:
             self.marker,
             home=self.tmp / "home",
             lsp=lsp,
-            format=format,
             plugins=plugins,
         )
         guard.listeners.append(self.warnings.append)
@@ -171,23 +167,23 @@ async def test_ac10_a_global_settings_change_stops_the_global_lsp_servers_only(
     await assert_all_gone(proj_pid)
 
 
-def _format_hub(env: Env) -> FormatHub:
-    from sdk.guardrails.setup import Guardrails
-    from src.format.config import FormatSetup, FormatterSpec
+def _formatters_plugin(env: Env, *others: str) -> tuple[Plugins, dict[str, list[str]]]:
+    """Stands in for the format plugin (its own tests pin its answers): it says `formatters stopped` when told, and any
+    other plugins named in `others` say `<name> stopped`; each records what it was asked."""
+    from tests.test_plugin_trust import Trusty
+    from tests.test_plugins import ep, load
 
-    specs = tuple(
-        FormatterSpec(name, ("/bin/true", "{file}"), frozenset({".txt"}), {}, source)
-        for name, source in (("pf", "project"), ("gf", "global"))
-    )
-    return FormatHub(FormatSetup(True, specs, (), ()), env.workspace, Guardrails.off(env.workspace), timeout=5)
+    plugins = [Trusty("format", withdraw="formatters stopped"), *(Trusty(name, withdraw=f"{name} stopped") for name in others)]
+    return load(env.tmp, [ep(p.name, p) for p in plugins]), {p.name: p.withdrawn for p in plugins}
 
 
 async def test_a_project_change_warning_names_the_stopped_lsp_servers_then_the_formatters(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Golden: the whole text, in this order; the plugin trust withdrawal text comes after it (step 7)."""
+    """Golden: the whole text, in this order (the formatters now answer through the plugin withdraw hook)."""
     hub, _ = _hub(env, monkeypatch)
-    guard = env.guard(env.rules(), lsp=hub, format=_format_hub(env))
+    plugins, asked = _formatters_plugin(env)
+    guard = env.guard(env.rules(), lsp=hub, plugins=plugins)
     watch = env.watch(guard)
 
     project_settings_path(env.workspace).write_text("{}")
@@ -198,6 +194,7 @@ async def test_a_project_change_warning_names_the_stopped_lsp_servers_then_the_f
         "config changed by a background process or terminal (during the turn): .agent/settings.json; "
         "project trust revoked — the next launch will ask; LSP servers stopped; formatters stopped"
     ]
+    assert asked["format"] == ["project"]
     await hub.close()
 
 
@@ -209,10 +206,27 @@ def _withdrawing(env: Env, text: str | Exception | None) -> tuple[Plugins, list[
     return load(env.tmp, [ep("p", plugin)]), plugin.withdrawn
 
 
-async def test_a_plugins_withdraw_text_follows_the_formatters_suffix(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_change_to_both_sources_says_formatters_stopped_once(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Bug caught: the plugin hook is asked per source, so its clause came twice ("; formatters stopped; formatters stopped").
     hub, _ = _hub(env, monkeypatch)
-    plugins, asked = _withdrawing(env, "p stopped")
-    guard = env.guard(env.rules(), lsp=hub, format=_format_hub(env), plugins=plugins)
+    plugins, asked = _formatters_plugin(env)
+    guard = env.guard(env.rules(), lsp=hub, plugins=plugins)
+    watch = env.watch(guard)
+
+    project_settings_path(env.workspace).write_text("{}")
+    (env.config / "settings.json").write_text("{}")
+    watch.check(Cause.background())
+    await guard.settle()
+
+    assert asked["format"] == ["project", "global"]
+    assert env.warnings[0].count("formatters stopped") == 1 and env.warnings[0].endswith("; formatters stopped")
+    await hub.close()
+
+
+async def test_a_plugins_withdraw_text_follows_the_formatters_text(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    hub, _ = _hub(env, monkeypatch)
+    plugins, asked = _formatters_plugin(env, "p")
+    guard = env.guard(env.rules(), lsp=hub, plugins=plugins)
     watch = env.watch(guard)
 
     project_settings_path(env.workspace).write_text("{}")
@@ -223,7 +237,7 @@ async def test_a_plugins_withdraw_text_follows_the_formatters_suffix(env: Env, m
         "config changed by a background process or terminal (during the turn): .agent/settings.json; "
         "project trust revoked — the next launch will ask; LSP servers stopped; formatters stopped; p stopped"
     ]
-    assert asked == ["project"]
+    assert asked == {"format": ["project"], "p": ["project"]}
     await hub.close()
 
 

@@ -1,6 +1,5 @@
 
 from sdk.plugins import TrustItems
-from src.configguard import MarkerInfo
 from src.hooks.config import HookEntry
 from src.lsp.config import ServerSpec
 from src.permissions.rules import parse_rule
@@ -25,43 +24,23 @@ def test_lsp_servers_are_listed_after_the_hooks_in_the_project_and_global_prompt
 # --- plugin items (`extra`) ---------------------------------------------------------------------------------------
 
 
-def _items(spec_line: str, count: int = 1) -> TrustItems:
-    from tests.test_trust_golden import FORMAT_FOOTER, FORMAT_HEADER
-
-    return TrustItems((spec_line,) * count, ("formatter", "formatters"), "formatters", FORMAT_HEADER, FORMAT_FOOTER)
-
-
-def test_extra_items_that_equal_the_formatter_items_give_the_same_prompts() -> None:
-    from tests.test_trust_golden import HOOK, SPEC, SPEC_LINE
-
-    rules = [parse_rule("bash(a)")]
-    old = trust_lines("permission_trust", rules=rules, hooks=[HOOK], formatters=[SPEC, SPEC])
-    new = trust_lines("permission_trust", rules=rules, hooks=[HOOK], extra=[_items(SPEC_LINE, 2)])
-    assert new == old
-    assert trust_lines("permission_trust", extra=[_items(SPEC_LINE)]) == trust_lines("permission_trust", formatters=[SPEC])
-    marker = MarkerInfo(None, ("settings.json",))
-    assert trust_lines("global_trust", hooks=[HOOK], marker=marker, extra=[_items(SPEC_LINE)]) == trust_lines(
-        "global_trust", hooks=[HOOK], marker=marker, formatters=[SPEC]
-    )
-
-
-def test_extra_items_go_after_the_formatters_with_their_own_noun_and_plural() -> None:
-    from tests.test_trust_golden import SPEC, SPEC_LINE
+def test_extra_items_keep_their_order_with_their_own_noun_and_plural() -> None:
+    from tests.test_trust_golden import SPEC_LINE, formatters
 
     other = TrustItems(("thing a",), ("widget", "widgets"), "widgets", "H2", "F2")
-    ask = trust_lines("permission_trust", formatters=[SPEC], extra=[other])
+    ask = trust_lines("permission_trust", extra=[formatters(), other])
     assert ask.lines == [SPEC_LINE, "thing a"]
     assert ask.title == "Trust this project's settings? (1 formatter, 1 widget)"
     assert ask.header[-1] == "H2" and ask.footer[-1] == "F2"
     assert ask.accept == "Trust these formatters and widgets"
-    glob = trust_lines("global_trust", formatters=[SPEC], extra=[other], marker=None)
+    glob = trust_lines("global_trust", extra=[formatters(), other], marker=None)
     assert glob.lines == [SPEC_LINE, "thing a"] and "1 formatter, 1 widget" in glob.title
 
 
-def test_declining_names_the_extra_plurals_after_the_formatters() -> None:
+def test_declining_names_the_extra_plurals_in_order() -> None:
     out = apply_trust("permission_trust", False, has_rules=True, extra_plurals=["widgets"])
     assert out.notices == [("info", "project settings not trusted: allow rules, widgets are off for this run")]
-    both = apply_trust("permission_trust", False, has_rules=False, has_format=True, extra_plurals=["widgets"])
+    both = apply_trust("permission_trust", False, has_rules=False, extra_plurals=["formatters", "widgets"])
     assert both.notices == [("info", "project settings not trusted: formatters, widgets are off for this run")]
 
 
