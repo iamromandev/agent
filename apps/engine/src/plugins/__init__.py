@@ -6,21 +6,24 @@ A failing plugin is one launch warning and never stops the launch."""
 
 from __future__ import annotations
 
+import asyncio
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import entry_points
-from typing import Any
+from typing import Any, NamedTuple
 
-from sdk.plugins import Plugin, PluginContext
+from sdk.plugins import Plugin, PluginCommand, PluginContext
 from sdk.text import escape
 from sdk.tools.base import Tool
 
 GROUP = "agent.plugins"
 NAME = re.compile(r"[a-z0-9-]{1,64}")
 BUILTIN_DIST = "agent-engine"
+COMMAND_NAME = re.compile(r"[a-z0-9-]{1,32}")
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 WARNING_LIMIT = 200
+HOOK_TIMEOUT = 5.0  # seconds each plugin `close()` gets at quit
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,33 @@ class PluginRow:
     source: str  # "builtin" (distribution agent-engine) | "installed"
     state: str  # "loaded" | "off: settings" | "failed: <reason>"
     tools: tuple[str, ...] = ()
+    commands: tuple[str, ...] = ()
+
+
+class LoadedCommand(NamedTuple):
+    plugin: str
+    command: PluginCommand
+
+
+def _cut(text: str) -> str:
+    return escape(text[:WARNING_LIMIT])
+
+
+def _valid_command(item: object) -> bool:
+    try:
+        return (
+            isinstance(item, PluginCommand)
+            and isinstance(item.name, str)
+            and COMMAND_NAME.fullmatch(item.name) is not None
+            and isinstance(item.help, str)
+            and callable(item.run)
+        )
+    except Exception:
+        return False
+
+
+def _failed(name: str, exc: Exception) -> str:
+    return _cut(f"plugin {name} failed: {type(exc).__name__}: {exc}")
 
 
 @dataclass(frozen=True)
@@ -36,14 +66,54 @@ class Plugins:
     rows: tuple[PluginRow, ...] = ()
     tools: tuple[Tool, ...] = ()
     warnings: tuple[str, ...] = ()
+    commands: tuple[LoadedCommand, ...] = ()
+    active: tuple[tuple[str, Any], ...] = ()  # the loaded plugin objects by name, in load order
 
     @classmethod
     def empty(cls) -> Plugins:
         return cls()
 
+    def busy(self) -> str | None:
+        """The first non-empty reason of an active plugin; a raising `busy()` counts as not busy."""
+        for _, plugin in self.active:
+            check = getattr(plugin, "busy", None)
+            if check is None:
+                continue
+            try:
+                reason = check()
+            except Exception:
+                continue
+            if isinstance(reason, str) and reason:
+                return reason
+        return None
 
-def _cut(text: str) -> str:
-    return escape(text[:WARNING_LIMIT])
+    async def close(self) -> list[str]:
+        """Await each active plugin's `close()`; a hook that raises is one warning and the others still run."""
+        warnings: list[str] = []
+        for name, plugin in self.active:
+            hook = getattr(plugin, "close", None)
+            if hook is None:
+                continue
+            try:
+                await asyncio.wait_for(hook(), HOOK_TIMEOUT)
+            except TimeoutError:
+                warnings.append(_cut(f"plugin {name} failed: close timed out after {HOOK_TIMEOUT:g}s"))
+            except Exception as exc:
+                warnings.append(_failed(name, exc))
+        return warnings
+
+    def kill(self) -> list[str]:
+        """Call each active plugin's `kill()`; a hook that raises is one warning and the others still run."""
+        warnings: list[str] = []
+        for name, plugin in self.active:
+            hook = getattr(plugin, "kill", None)
+            if hook is None:
+                continue
+            try:
+                hook()
+            except Exception as exc:
+                warnings.append(_failed(name, exc))
+        return warnings
 
 
 def discover(eps: Sequence[Any] | None = None) -> list[tuple[Any, Plugin | Exception]]:
@@ -95,12 +165,17 @@ def load_plugins(
     *,
     off: frozenset[str],
     reserved: frozenset[str] | set[str],
+    reserved_commands: Collection[str] = (),
 ) -> Plugins:
-    """Ask every plugin that is not off for its tools. `reserved` are the built-in tool names, which always win."""
+    """Ask every plugin that is not off for its tools and commands. `reserved` are the built-in tool names and
+    `reserved_commands` the built-in command names, which always win."""
     rows: list[PluginRow] = []
     tools: list[Tool] = []
+    commands: list[LoadedCommand] = []
+    active: list[tuple[str, Any]] = []
     warnings: list[str] = []
     taken = set(reserved)
+    taken_commands = set(reserved_commands)
     seen: set[str] = set()
     known: set[str] = set()
     for point, plugin in found:
@@ -121,13 +196,15 @@ def load_plugins(
         if name in off:
             rows.append(PluginRow(name, source, "off: settings"))
             continue
+        own: list[str] = []
         try:
-            built = list(plugin.tools(ctx))
+            built = list(plugin.tools(ctx._replace(warn=lambda text, own=own: own.append(text))))
         except Exception as exc:
             text = f"{type(exc).__name__}: {exc}"
             warnings.append(_cut(f"plugin {name} failed: {text}"))
             rows.append(PluginRow(name, source, f"failed: {_cut(text)}"))
             continue
+        warnings.extend(_cut(f"plugin {name}: {text}") for text in own)
         kept: list[str] = []
         for tool in built:
             tool_name = tool.name if isinstance(tool, Tool) else None
@@ -141,6 +218,25 @@ def load_plugins(
                 taken.add(tool_name)
                 tools.append(tool)
                 kept.append(tool_name)
-        rows.append(PluginRow(name, source, "loaded", tuple(kept)))
+        kept_commands: list[str] = []
+        offered = getattr(plugin, "commands", None)
+        if offered is not None:
+            try:
+                listed = list(offered())
+            except Exception as exc:
+                warnings.append(_failed(name, exc))
+                listed = []
+            for item in listed:
+                if not _valid_command(item):
+                    shown = item.name if isinstance(item, PluginCommand) and isinstance(item.name, str) else type(item).__name__
+                    warnings.append(_cut(f"plugin {name}: command {shown} is invalid; skipped"))
+                elif item.name in taken_commands:
+                    warnings.append(_cut(f"plugin {name}: command {item.name} already exists; skipped"))
+                else:
+                    taken_commands.add(item.name)
+                    commands.append(LoadedCommand(name, item))
+                    kept_commands.append(item.name)
+        active.append((name, plugin))
+        rows.append(PluginRow(name, source, "loaded", tuple(kept), tuple(kept_commands)))
     warnings.extend(_cut(f"settings: plugins: unknown plugin {name}") for name in sorted(off - known))
-    return Plugins(tuple(rows), tuple(tools), tuple(warnings))
+    return Plugins(tuple(rows), tuple(tools), tuple(warnings), tuple(commands), tuple(active))

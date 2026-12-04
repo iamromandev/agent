@@ -3,11 +3,31 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from src.runtime import NEW, StartChoice, build_runtime
 
-__all__ = ["NEW", "StartChoice", "run"]
+__all__ = ["NEW", "StartChoice", "installed_command_names", "run"]
+
+
+def installed_command_names(found: Sequence[tuple[Any, Any]] | None = None) -> frozenset[str]:
+    """The slash-command names of the installed plugins (`--shared` refuses them: the daemon offers no plugins).
+    A broken plugin, one without `commands` or a raising `commands()` is ignored; settings switches are not read."""
+    from sdk.plugins import PluginCommand
+    from src.plugins import discover
+
+    names: set[str] = set()
+    for _, plugin in discover() if found is None else found:
+        offered = None if isinstance(plugin, Exception) else getattr(plugin, "commands", None)
+        if offered is None:
+            continue
+        try:
+            names.update(c.name for c in offered() if isinstance(c, PluginCommand) and isinstance(c.name, str))
+        except Exception:
+            continue
+    return frozenset(names)
 
 
 def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, shared: bool = False) -> int:
@@ -78,6 +98,8 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             # Config watch warnings the quit checks saw after the transcript was gone (already escaped).
             for text in rt.config_guard.undelivered():
                 print(f"warning: {text}", file=sys.stderr)
+            for text in rt.late_warnings:  # plugin hooks that failed at quit (already escaped)
+                print(f"warning: {text}", file=sys.stderr)
     return app.return_code or 0
 
 
@@ -96,6 +118,6 @@ def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = No
     except (RunDirError, OSError, TimeoutError) as exc:
         print(f"agent --shared: {exc}", file=sys.stderr)
         return 1
-    app = AgentApp(RemotePort(socket, ws), start=start, model=model)
+    app = AgentApp(RemotePort(socket, ws), start=start, model=model, plugin_command_names=installed_command_names())
     app.run()
     return app.return_code or 0

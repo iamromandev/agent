@@ -32,6 +32,7 @@ from src.mcp.hub import McpHub
 from src.memory.store import MemoryStore
 from src.mentions_index import FileIndex
 from src.permissions.setup import Rules
+from src.plugins import Plugins
 from src.session import (
     FileRecorder,
     Recorder,
@@ -140,6 +141,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         format: FormatHub | None = None,
         tasks: WorktreeStore | None = None,
         memory: MemoryStore | None = None,
+        plugins: Plugins | None = None,
     ) -> AgentApp:
         """Wired like `cli.tui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -211,6 +213,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             lsp=lsp,
             format=format,
             tasks=tasks,
+            plugins=plugins,
         )
 
     return build

@@ -27,6 +27,7 @@ from sdk.models import (
     ModelInfo,
     installed_name,
 )
+from sdk.plugins import Level as PluginLevel
 from sdk.provider import Image, SwitchableProvider
 from sdk.text import escape, escape_display, one_line
 from sdk.tools.base import Preview
@@ -82,7 +83,7 @@ from src.memory.store import NAME, MemoryRefused, Scope
 from src.mentions_index import FileIndex
 from src.mode import Mode
 from src.permissions.setup import Rules
-from src.plugins import Plugins
+from src.plugins import LoadedCommand, Plugins
 from src.session import (
     SessionError,
     SessionInfo,
@@ -179,6 +180,56 @@ PLAN_LINES = 40 # calls listed in the plan dialog; the counts above them cover t
 _COMMAND = re.compile(r"/(\S+)(\s.*)?\Z", re.DOTALL)
 
 
+def _help_line(text: str) -> str:
+    """A plugin's one-line help, cut and escaped (it comes from code we did not write)."""
+    return escape(" ".join(text.split())[:200])
+
+
+NOTICE_LIMIT = 4000  # characters of a plugin notice
+STATUS_LIMIT = 100  # characters of a plugin status line
+
+
+class _PluginHost:
+    """What a plugin command may do (`sdk.plugins.CommandHost`) for one plugin and command: it never sees the app."""
+
+    def __init__(self, app: AgentApp, plugin: str, command: str) -> None:
+        self._app = app
+        self._plugin = plugin
+        self._command = command
+
+    async def notice(self, level: PluginLevel, text: str) -> None:
+        """A transcript notice with secrets out of it (fail closed); display only, never in the session."""
+        app = self._app
+        if app._shutting_down:
+            return
+        try:
+            redacted = app.guard.redactor.redact(str(text)[:NOTICE_LIMIT])[0]
+            shown = "\n".join(escape_display(line) for line in redacted.split("\n"))
+        except Exception:
+            level, shown = "warn", f"plugin {self._plugin}: notice withheld (redaction failed)"
+        if level not in ("info", "warn", "error"):
+            level = "info"
+        await app.query_one(Transcript).add_notice(level, shown)
+
+    def start(self, job: Callable[[], Awaitable[None]]) -> bool:
+        return self._app._start_plugin_job(self._plugin, self._command, job)
+
+    def status(self, text: str | None) -> None:
+        app = self._app
+        if not app._shutting_down:
+            try:
+                line = escape_display(" ".join(str(text).split()))[:STATUS_LIMIT] if text else ""
+            except Exception:  # an object whose `__str__` raises: the line is cleared, the app goes on
+                line = ""
+            app.query_one(StatusBar).background = line
+
+    def turn_active(self) -> bool:
+        return self._app.port.turn_active
+
+    def workflow_active(self) -> bool:
+        return self._app.port.workflow_active
+
+
 class AgentApp(App[None]):
     CSS = """
     #transcript { height: 1fr; }
@@ -221,6 +272,7 @@ class AgentApp(App[None]):
         held: HeldGlobal | None = None,
         lsp: LspHub | None = None,
         plugins: Plugins | None = None,
+        plugin_command_names: frozenset[str] = frozenset(),
         format: FormatHub | None = None,
         model: str | None = None,
     ) -> None:
@@ -232,6 +284,9 @@ class AgentApp(App[None]):
         # with them): the global keepEnv and the global commands, skills, agents and workflows.
         self._held = held if held is not None else HeldGlobal()
         self.plugins = plugins if plugins is not None else Plugins.empty()  # `/plugins`
+        self._plugin_commands = {c.command.name: c for c in self.plugins.commands}  # `/name` of an installed plugin
+        self._plugin_command_names = plugin_command_names  # `--shared`: installed plugins' names, refused there
+        self._plugin_jobs: set[str] = set()  # the plugins whose background job runs (one each)
         self.lsp = lsp  # language servers: its project-sourced ones wait for the same trust as the rules and hooks
         self.format = format  # formatters: the same
         # The config watch's reaction object: its warnings go to the transcript, `/guardrails` lists its changes, and
@@ -1476,6 +1531,12 @@ class AgentApp(App[None]):
                     return
                 self.run_worker(functools.partial(self._model_command, rest.strip()), group="model", exit_on_error=False)
             case _:
+                if self.shared and name[1:] in self._plugin_command_names:  # the daemon offers no plugins
+                    await self._refuse_shared()
+                    return
+                if (plugin_command := self._plugin_commands.get(name[1:])) is not None:  # a clashing custom one was skipped at load
+                    await self._run_plugin_command(plugin_command, rest.strip())
+                    return
                 custom = self.commands.get(name[1:])
                 if self.shared:  # the daemon looks the name up in its own commands, expands it and says if it is unknown
                     queueing = self._queueing()
@@ -1501,6 +1562,7 @@ class AgentApp(App[None]):
     def _suggestion_entries(self) -> list[tuple[str, str, str | None]]:
         entries: list[tuple[str, str, str | None]] = [(name, text, None) for name, text in BUILTINS.items()]
         entries.extend((c.name, c.description or "", c.source) for c in self.commands.sorted())
+        entries.extend((c.command.name, _help_line(c.command.help), c.plugin) for c in self.plugins.commands)
         return entries
 
     def _reindex(self) -> None:
@@ -1584,13 +1646,57 @@ class AgentApp(App[None]):
 
     def _help(self) -> str:
         """The key and command help, plus the custom commands (names, descriptions and paths come from files: escaped)."""
-        if not self.commands.by_name:
-            return HELP
-        lines = [
-            f"/{escape(c.name)}" + (f"  {escape(c.description)}" if c.description else "") + f" ({c.source})"
-            for c in self.commands.sorted()
-        ]
-        return f"{HELP}\nCustom commands:\n" + "\n".join(lines)
+        text = HELP
+        if self.commands.by_name:
+            lines = [
+                f"/{escape(c.name)}" + (f"  {escape(c.description)}" if c.description else "") + f" ({c.source})"
+                for c in self.commands.sorted()
+            ]
+            text += "\nCustom commands:\n" + "\n".join(lines)
+        if self.plugins.commands:
+            lines = [f"/{escape(c.command.name)} ({escape(c.plugin)}): {_help_line(c.command.help)}" for c in self.plugins.commands]
+            text += "\nPlugin commands:\n" + "\n".join(lines)
+        return text
+
+    # plugin commands
+
+    async def _run_plugin_command(self, loaded: LoadedCommand, text: str) -> None:
+        host = _PluginHost(self, loaded.plugin, loaded.command.name)
+        try:
+            await loaded.command.run(text, host)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            await self._plugin_failed(loaded.plugin, loaded.command.name, exc)
+
+    async def _plugin_failed(self, plugin: str, command: str, exc: Exception) -> None:
+        text = f"plugin {plugin}: {command} failed: {type(exc).__name__}: {str(exc)[:200]}"
+        await _PluginHost(self, plugin, command).notice("warn", text)
+
+    def _start_plugin_job(self, plugin: str, command: str, job: Callable[[], Awaitable[None]]) -> bool:
+        """One background job per plugin, in its own worker group; it takes no turn or switch claim."""
+        if plugin in self._plugin_jobs or self._shutting_down:
+            return False
+
+        async def run() -> None:
+            try:
+                await job()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                await self._plugin_failed(plugin, command, exc)
+            finally:
+                self._plugin_jobs.discard(plugin)
+
+        self._plugin_jobs.add(plugin)
+        coroutine = run()
+        try:
+            self.run_worker(coroutine, group=f"plugin-{plugin}", exit_on_error=False)
+        except BaseException:
+            coroutine.close()
+            self._plugin_jobs.discard(plugin)
+            raise
+        return True
 
     # workflows
 
@@ -1642,6 +1748,9 @@ class AgentApp(App[None]):
             return
         if self.images is not None and self.images.busy:
             await transcript.add_notice("warn", "an image pull is running (/images cancel stops it)")
+            return
+        if (reason := self.plugins.busy()) is not None:
+            await transcript.add_notice("warn", escape(" ".join(reason.split())[:200]))
             return
         runner = self._workflow_runner()
         if sub == "run":
@@ -2062,7 +2171,7 @@ class AgentApp(App[None]):
     async def _image_pull(self, images: ImagePuller, roles: tuple[Role, ...]) -> None:
         def progress(text: str) -> None:
             if not self._shutting_down:
-                self.query_one(StatusBar).background = text
+                self.query_one(StatusBar).background = f"images: {text[:80]}" if text else ""
 
         try:
             await images.pull(roles, self._image_notice, progress)

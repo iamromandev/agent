@@ -10,7 +10,7 @@ from sdk.guardrails.setup import Guardrails
 from sdk.plugins import PluginContext
 from sdk.tools.base import Tool
 from src.config.settings import Settings
-from src.plugins import discover, load_plugins, read_switches
+from src.plugins import Plugins, discover, load_plugins, read_switches
 
 
 def make_tool(tool_name: str) -> type[Tool]:
@@ -129,3 +129,124 @@ def test_duplicate_plugin_name_first_wins(tmp_path: Path) -> None:
 def test_warning_text_is_escaped_and_cut(tmp_path: Path) -> None:
     result = load(tmp_path, [ep("a", RuntimeError("x\x1b[31m" + "y" * 500))])
     assert "\x1b" not in result.warnings[0] and len(result.warnings[0]) < 260
+
+
+# --- commands, busy, hooks -------------------------------------------------------------------------------------
+
+
+async def _noop(text: str, host: Any) -> None: ...
+
+
+class Rich(Fake):
+    def __init__(self, name: str, cmds: Any = (), hooks: dict[str, Any] | None = None, **kw: Any) -> None:
+        super().__init__(name, **kw)
+        self._cmds = cmds
+        self._hooks = hooks or {}
+        self.order: list[str] = []
+
+    def commands(self) -> Any:
+        if isinstance(self._cmds, Exception):
+            raise self._cmds
+        return self._cmds
+
+    def busy(self) -> Any:
+        return self._hooks.get("busy")
+
+    async def close(self) -> None:
+        self.order.append("close")
+        if "close" in self._hooks:
+            raise self._hooks["close"]
+
+    def kill(self) -> None:
+        self.order.append("kill")
+        if "kill" in self._hooks:
+            raise self._hooks["kill"]
+
+
+def cmd(name: str, help: str = "h") -> Any:
+    from sdk.plugins import PluginCommand
+
+    return PluginCommand(name, help, _noop)
+
+
+def load_cmds(tmp_path: Path, eps: list[Any], off: frozenset[str] = frozenset(), reserved_commands: Any = ()):
+    return load_plugins(discover(eps), ctx(tmp_path), off=off, reserved=frozenset(), reserved_commands=reserved_commands)
+
+
+def test_commands_loaded_clashes_and_invalid_skipped(tmp_path: Path) -> None:
+    a = Rich("a", [cmd("hello"), cmd("model"), cmd("Bad Name"), "junk", cmd("x" * 33)])
+    b = Rich("b", [cmd("hello"), cmd("other")])
+    result = load_cmds(tmp_path, [ep("a", a), ep("b", b)], reserved_commands={"model"})
+    assert [(c.plugin, c.command.name) for c in result.commands] == [("a", "hello"), ("b", "other")]
+    assert result.rows[0].commands == ("hello",)
+    assert "plugin a: command model already exists; skipped" in result.warnings
+    assert "plugin b: command hello already exists; skipped" in result.warnings
+    assert sum("is invalid; skipped" in w for w in result.warnings) == 3
+    assert [n for n, _ in result.active] == ["a", "b"]
+
+
+def test_raising_commands_keeps_tools(tmp_path: Path) -> None:
+    result = load_cmds(tmp_path, [ep("a", Rich("a", ValueError("boom"), tools=["t"]))])
+    assert [t.name for t in result.tools] == ["t"] and result.commands == ()
+    assert result.warnings == ("plugin a failed: ValueError: boom",)
+
+
+def test_off_plugin_has_no_commands_and_is_not_active(tmp_path: Path) -> None:
+    result = load_cmds(tmp_path, [ep("a", Rich("a", [cmd("hello")]))], off=frozenset({"a"}), reserved_commands=())
+    assert result.commands == () and result.active == ()
+
+
+def test_context_warn_becomes_plugin_warning(tmp_path: Path) -> None:
+    class Warns(Fake):
+        def tools(self, ctx: PluginContext) -> list[Tool]:
+            ctx.warn("careful\x1b")
+            return []
+
+    result = load_cmds(tmp_path, [ep("w", Warns("w"))])
+    assert len(result.warnings) == 1 and result.warnings[0].startswith("plugin w: careful") and "\x1b" not in result.warnings[0]
+
+
+async def test_busy_close_kill_isolate_failures(tmp_path: Path) -> None:
+    a = Rich("a", hooks={"busy": "pulling", "close": RuntimeError("x"), "kill": OSError("y")})
+    b = Rich("b")
+    result = load_cmds(tmp_path, [ep("a", a), ep("b", b)])
+    assert result.busy() == "pulling"
+    assert await result.close() == ["plugin a failed: RuntimeError: x"] and b.order == ["close"]
+    assert result.kill() == ["plugin a failed: OSError: y"] and b.order == ["close", "kill"]
+    assert Plugins.empty().busy() is None
+
+
+def test_raising_busy_counts_as_not_busy(tmp_path: Path) -> None:
+    class Bad(Rich):
+        def busy(self) -> Any:
+            raise RuntimeError
+
+    assert load_cmds(tmp_path, [ep("a", Bad("a"))]).busy() is None
+
+
+def test_a_command_object_whose_repr_raises_is_a_warning_not_a_load_failure(tmp_path: Path) -> None:
+    class Nasty:
+        def __str__(self) -> str:
+            raise RuntimeError("str")
+
+        __repr__ = __str__
+
+    result = load_cmds(tmp_path, [ep("a", Rich("a", [Nasty(), cmd("ok")], tools=["t"]))])
+    assert [c.command.name for c in result.commands] == ["ok"]
+    assert "plugin a: command Nasty is invalid; skipped" in result.warnings
+
+
+async def test_a_hung_close_hook_times_out_and_the_others_still_run(tmp_path: Path, monkeypatch: Any) -> None:
+    import asyncio
+
+    import src.plugins as mod
+
+    class Hangs(Rich):
+        async def close(self) -> None:
+            await super().close()
+            await asyncio.sleep(30)
+
+    monkeypatch.setattr(mod, "HOOK_TIMEOUT", 0.05)
+    a, b = Hangs("a"), Rich("b")
+    result = load_cmds(tmp_path, [ep("a", a), ep("b", b)])
+    assert await result.close() == ["plugin a failed: close timed out after 0.05s"] and b.order == ["close"]

@@ -84,7 +84,7 @@ class StatusBar(Static):
     compacting: reactive[bool] = reactive(False)  # a summary is being written: slow, and Esc cancels it
     error: reactive[str | None] = reactive(None)
     progress: reactive[str] = reactive("")  # a running tool's live line (generate_image); cleared when it ends
-    background: reactive[str] = reactive("")  # the `/images pull` live line: not tied to a turn, so `busy` never clears it
+    background: reactive[str] = reactive("")  # a plugin's live line (the `/images pull` one): not tied to a turn, so `busy` never clears it
 
     workflow: reactive[str] = reactive("")  # the live line of a `/workflow` run; cleared when it ends
 
@@ -169,7 +169,7 @@ class StatusBar(Static):
         if self.workflow:
             parts.append(f"◐ {self.workflow[:WORKFLOW_SHOWN]} · {self._workflow_clock()}")
         if self.background:
-            parts.append(f"◐ images: {self.background[:80]}")
+            parts.append(f"◐ {self.background[:100]}")
         if self.error:
             parts.append(f"✗ {self.error}")
         if self.window and self.used / self.window >= WARN_AT:
