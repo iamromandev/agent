@@ -6,15 +6,14 @@ from pathlib import Path
 
 import pytest
 from cli.tui.widgets.attachment_panel import AttachmentPanel
-from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from sdk.testing.image_fakes import png
 from src.client import clipboard
-from src.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
 from src.loop import PASTED_NOTE
-from src.testing.image_fakes import fake_mflux
 
-from tests.tui.conftest import AppFactory, settled, type_and_send, until
+from tests.tui.conftest import AppFactory, ImagePluginFactory, settled, type_and_send, until
+
+pytest.importorskip("image.plugin")  # the image extra (Apple Silicon only); the fixture loads the plugin by name
 
 PASTED = png(40, 30) + b"clip"
 CALL = {"prompt": "pencil sketch", "image": "clipboard:1", "path": "sketch.png", "width": 256, "height": 256, "seed": 3}
@@ -28,12 +27,6 @@ def clip(monkeypatch: pytest.MonkeyPatch) -> None:
         return path
 
     monkeypatch.setattr(clipboard, "read_clipboard_image", read)
-
-
-def _editor(tmp_path: Path, workspace: Path) -> MfluxGenerator:
-    folder = tmp_path / "bin"
-    folder.mkdir()
-    return MfluxGenerator(fake_mflux(folder, EDIT_COMMAND), "x/y", 60, Guardrails.off(workspace), extra=EDIT_EXTRA)
 
 
 def _script(**overrides: object) -> list:
@@ -55,7 +48,7 @@ def _user_contents(app) -> list[str]:
 
 
 async def test_a_merged_queue_turn_labels_the_images_that_turn_took(
-    make_app: AppFactory, clip: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    make_app: AppFactory, image_plugins: ImagePluginFactory, clip: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from src.testing.fakes import Gate
 
@@ -65,7 +58,7 @@ async def test_a_merged_queue_turn_labels_the_images_that_turn_took(
     workspace = tmp_path / "ws"
     workspace.mkdir()
     gate = Gate()
-    app = make_app([[gate], REPLY], workspace=workspace, editor=_editor(tmp_path, workspace), context_window=20_000)
+    app = make_app([[gate], REPLY], workspace=workspace, plugins=image_plugins(generate=False, upscale=False, workspace=workspace), context_window=20_000)
     async with app.run_test() as pilot:
         await type_and_send(pilot, "first")
         await reached(gate)

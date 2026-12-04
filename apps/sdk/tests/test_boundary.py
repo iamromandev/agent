@@ -13,7 +13,7 @@ from pathlib import Path
 SDK_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = SDK_ROOT / "sdk"
 REPO = SDK_ROOT.parents[1]
-FORBIDDEN = ("src", "cli", "media")
+FORBIDDEN = ("src", "cli", "media", "image")
 OLD_PATHS = (
     "src.text",
     "src.env",
@@ -57,9 +57,9 @@ def test_no_sdk_module_imports_engine_cli_or_a_plugin() -> None:
 def test_scan_catches_nested_and_type_checking_imports() -> None:
     tree = ast.parse(
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from src.events import X\n"
-        "def f():\n    import media.core\n    from cli import app\n"
+        "def f():\n    import media.core\n    from cli import app\n    import image.gen\n"
     )
-    assert _forbidden_imports(tree) == ["src.events", "media.core", "cli"]
+    assert _forbidden_imports(tree) == ["src.events", "media.core", "cli", "image.gen"]
 
 
 def test_importing_the_sdk_loads_no_engine_module() -> None:
@@ -77,7 +77,7 @@ def test_importing_the_sdk_loads_no_engine_module() -> None:
 def test_no_importer_uses_a_moved_module_path() -> None:
     pattern = re.compile(r"\b(" + "|".join(re.escape(p) for p in OLD_PATHS) + r")(?![\w])")
     hits: list[str] = []
-    for top in ("apps/engine", "apps/cli", "plugins/media"):
+    for top in ("apps/engine", "apps/cli", "plugins/media", "plugins/image"):
         for path in (REPO / top).rglob("*.py"):
             if ".venv" in path.parts:
                 continue

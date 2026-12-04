@@ -12,18 +12,8 @@ dependencies = [
     "uvicorn==0.54.0",
 ]
 
-[project.optional-dependencies]
-# Image generation (the `generate_image` tool): Apple Silicon Macs only. `uv sync --extra image`.
-image = [
-    "mflux==0.24.0; sys_platform == 'darwin' and platform_machine == 'arm64' and platform_python_implementation == 'CPython'",
-    # the masked edit_image compositing helper (a separate process, never imported by the agent)
-    "pillow==13.0.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
-    "numpy==2.5.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
-]
-
 [tool.uv]
-# The agent is Unix-only (ptys). Without this, uv's universal lock fails on the `image` extra: mflux's other-platform
-# dependencies (mlx[cuda13]==0.32.2) have no cp315 wheels, even though the extra is limited to Apple Silicon.
+# The agent is Unix-only (ptys); uv resolves one universal lock for these platforms only.
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 
 [tool.uv.sources]

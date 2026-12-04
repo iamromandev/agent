@@ -1,16 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import os
 import signal
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cli.tui import NEW, StartChoice
 from cli.tui.app import AgentApp
 from sdk.guardrails.setup import Guardrails
+from sdk.plugins import PluginContext
 from sdk.provider import Message, ProviderEvent
 from sdk.testing.helpers import assert_all_gone
 from sdk.tools.base import Tool, ToolContext
@@ -18,6 +21,7 @@ from src import Agent
 from src.agents.loader import Agents
 from src.approval import Approver
 from src.checkpoints.store import CheckpointStore
+from src.commands.builtins import BUILTINS
 from src.commands.loader import Commands
 from src.configguard import ConfigGuard, HeldGlobal
 from src.configwatch import Watch
@@ -25,14 +29,12 @@ from src.format.runner import FormatHub
 from src.hooks.setup import Hooks
 from src.host.port import LocalPort
 from src.host.session import SessionHost
-from src.image_pull import ImagePuller
-from src.imagegen import MfluxGenerator
 from src.lsp.hub import LspHub
 from src.mcp.hub import McpHub
 from src.memory.store import MemoryStore
 from src.mentions_index import FileIndex
 from src.permissions.setup import Rules
-from src.plugins import Plugins
+from src.plugins import Plugins, discover, load_plugins
 from src.session import (
     FileRecorder,
     Recorder,
@@ -127,9 +129,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         window_cap: int = 8192,
         launch_notices: Sequence[str] = (),
         checkpoints: CheckpointStore | None = None,
-        imager: MfluxGenerator | None = None,
-        editor: MfluxGenerator | None = None,
-        images: ImagePuller | None = None,
         workflows: Workflows | None = None,
         run_index: RunIndex | None = None,
         timings: TimingStore | None = None,
@@ -161,7 +160,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         def factory(approver: Approver) -> Agent:
             return Agent(
                 provider,
-                default_tools(manager, skills=skills, imager=imager, editor=editor, pull=images) if tools else [],
+                default_tools(manager, skills=skills, extra=plugins.tools if plugins is not None else ()) if tools else [],
                 approver,
                 ToolContext(root, 5.0, guard=guard),
                 max_steps,
@@ -204,7 +203,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             skills=skills,
             agents=agents,
             launch_notices=launch_notices,
-            images=images,
             workflows=workflows,
             run_index=run_index if run_index is not None else RunIndex(tmp_path.parent / f"{tmp_path.name}-runs.json"),
             timings=timings if timings is not None else TimingStore(None),  # never the real data folder
@@ -214,6 +212,56 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             format=format,
             tasks=tasks,
             plugins=plugins,
+        )
+
+    return build
+
+
+ImagePluginFactory = Callable[..., Plugins]
+
+
+@pytest.fixture
+def image_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImagePluginFactory:
+    """`Plugins` holding a real `ImagePlugin` whose mflux commands are fakes (`image.testing.fake_mflux`).
+
+    The plugin is loaded by name: the image extra exists only on Apple Silicon, so a static import would not resolve
+    on Linux CI (the tests that use this fixture are skipped there)."""
+    pytest.importorskip("image.plugin")
+    plugin_module = importlib.import_module("image.plugin")
+    gen_module = importlib.import_module("image.gen")
+    fakes = importlib.import_module("image.testing")
+
+    def build(
+        *,
+        generate: bool = True,
+        edit: bool = True,
+        upscale: bool = True,
+        hf: Path | None = None,
+        model: str = "org/gen",
+        workspace: Path | None = None,
+        guard: Guardrails | None = None,
+    ) -> Plugins:
+        root = (workspace or tmp_path).resolve()
+        folder = tmp_path / "bin"
+        folder.mkdir(exist_ok=True)
+        mflux = fakes.fake_mflux(folder)
+        answers = {
+            gen_module.COMMAND: mflux if generate else None,
+            gen_module.EDIT_COMMAND: mflux if edit else None,
+            gen_module.UPSCALE_COMMAND: mflux if upscale else None,
+            "hf": hf,
+        }
+        monkeypatch.setattr(gen_module, "find_mflux", lambda command=gen_module.COMMAND, **_: answers.get(command))
+        monkeypatch.setenv("AGENT_IMAGE_MODEL", model)
+        monkeypatch.setenv("AGENT_IMAGE_EDIT_MODEL", "org/edit")
+        monkeypatch.setenv("AGENT_IMAGE_UPSCALE_MODEL", "seedvr2-3b")
+        found = discover([SimpleNamespace(name="image", load=lambda: plugin_module.ImagePlugin(), dist=None)])
+        return load_plugins(
+            found,
+            PluginContext(None, guard or Guardrails.off(root), root),
+            off=frozenset(),
+            reserved=set(),
+            reserved_commands=BUILTINS,
         )
 
     return build

@@ -36,8 +36,6 @@ if TYPE_CHECKING:
     from src.format.runner import FormatHub
     from src.hooks.runner import ProcessRunner
     from src.hooks.setup import Hooks
-    from src.image_pull import ImagePuller
-    from src.imagegen import MfluxGenerator
     from src.lsp.hub import LspHub
     from src.mcp.contract import McpConnector
     from src.mcp.hub import McpHub
@@ -76,7 +74,7 @@ def _last_check(watch: ConfigWatch) -> None:
 _BUILTIN_TOOLS = frozenset(
     {
         "read", "glob", "grep", "write", "edit", "bash", "todo", "term_start", "term_read", "term_stop",
-        "web_fetch", "web_search", "skill", "generate_image", "edit_image", "upscale_image",
+        "web_fetch", "web_search", "skill",
         "task", "tasks", "memory", "lsp",
     }
 )  # fmt: skip
@@ -88,30 +86,6 @@ def _tool_types(plugin: Any) -> list[Any]:
         return list(plugin.tool_types())
     except Exception:
         return []
-
-
-def _image_generators(
-    commands: tuple[Path | None, Path | None, Path | None], settings: Settings, guard: Guardrails
-) -> tuple[MfluxGenerator | None, MfluxGenerator | None, MfluxGenerator | None]:
-    """The mflux generators (generate_image, edit_image, upscale_image) for the main agent; each is None when mflux
-    was not asked for or its own command was not found."""
-    from src.imagegen import EDIT_EXTRA, UPSCALE_EXTRA, MfluxGenerator
-
-    generate, edit, upscale = commands
-    imager = None if generate is None else MfluxGenerator(generate, settings.image_model, settings.image_timeout, guard)
-    editor = (
-        None
-        if edit is None
-        else MfluxGenerator(edit, settings.image_edit_model, settings.image_timeout, guard, extra=EDIT_EXTRA)
-    )
-    upscaler = (
-        None
-        if upscale is None
-        else MfluxGenerator(
-            upscale, settings.image_upscale_model, settings.image_timeout, guard, extra=UPSCALE_EXTRA, kind="upscale"
-        )
-    )
-    return imager, editor, upscaler
 
 
 @dataclass
@@ -152,7 +126,6 @@ class Runtime:
     warnings: tuple[str, ...]
     close: Callable[[], Awaitable[None]]
     paste: PasteFolder
-    images: ImagePuller | None = None  # the app only: `/images` and the tools' refusal while a warm-up runs
     format: FormatHub | None = None  # formatters after write/edit; None unless the settings turn them on
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
     memory: MemoryStore | None = None  # persistent memory: the app's main agent only, when the share is above 0 and the store is usable
@@ -161,8 +134,6 @@ class Runtime:
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
-        if self.images is not None:
-            self.images.kill_all()  # a warm-up's mflux (a no-op once `close` ran)
         with contextlib.suppress(Exception):
             self.late_warnings.extend(self.plugins.kill())  # a plugin's kill hook; a failure is a warning
         self.hook_runner.kill_all()  # nor a hook (a no-op once `close` ran)
@@ -258,9 +229,7 @@ def build_runtime(
     `model` (`--model`) is the model for this launch only: it beats `AGENT_MODEL` and the project's `model` key.
     `builtins` are the slash commands a custom command may not shadow. With `terminals=False` there is no
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
-    (for tests), and so does `connector` for the MCP servers. `images=True` (the app) offers `generate_image` to the main agent when
-    mflux is found. `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`."""
-    from sdk.guardrails.setup import Guardrails
+    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the plugins' tools. `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`."""
     from sdk.guardrails.setup import prepare as prepare_guardrails
     from sdk.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
     from sdk.plugins import PluginContext
@@ -282,8 +251,6 @@ def build_runtime(
     from src.format.runner import FormatHub
     from src.hooks.runner import ProcessRunner
     from src.hooks.setup import prepare as prepare_hooks
-    from src.image_pull import HF_COMMAND, ImagePuller
-    from src.imagegen import EDIT_COMMAND, UPSCALE_COMMAND, find_mflux
     from src.lsp.config import read_lsp
     from src.lsp.hub import LspHub
     from src.mcp.config import global_config_path, normalise_url
@@ -325,18 +292,11 @@ def build_runtime(
         global_held = marker.active
 
         skills = load_skills(root, builtin=builtin_skills_dir(), hold_global=global_held)  # read once, like the commands
-        # None: no tool, no warning (not macOS arm64, or no extra); each command is found on its own
-        image_commands = (
-            (find_mflux(), find_mflux(command=EDIT_COMMAND), find_mflux(command=UPSCALE_COMMAND))
-            if images
-            else (None, None, None)
-        )
         # Installed plugins (entry points), found once; their tools reach the app's main agent only (`images`)
         found_plugins = (plugins_found if plugins_found is not None else discover()) if images else []
         plugin_types = [t for _, p in found_plugins if not isinstance(p, Exception) for t in _tool_types(p)]
         agents = load_agents(root, hold_global=global_held)  # same; `model:` names are checked at launch in Phase 3
         workflows = load_workflows(root, hold_global=global_held)  # same: read once (the app's `/workflow` only)
-        probe_imager, probe_editor, probe_upscaler = _image_generators(image_commands, settings, Guardrails.off(root))
         # The permission rules: global ones are active; the project's allow rules wait for the user's trust. "Always
         # here" and the trust writes are the agent's own (`own_write`).
         permissions = permission_setup.prepare(
@@ -350,9 +310,6 @@ def build_runtime(
                     fetcher=web,
                     searcher=search,
                     skills=skills,
-                    imager=probe_imager,
-                    editor=probe_editor,
-                    upscaler=probe_upscaler,
                 )],
             ),
             own_write=config_watch.own_write,
@@ -492,18 +449,10 @@ def build_runtime(
         config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub, memory=memory_store)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
-        puller: ImagePuller | None = None
-        if images:
-            pull_gen, pull_edit, pull_upscale = _image_generators(image_commands, settings, guard)
-            puller = ImagePuller(
-                {"generate": pull_gen, "edit": pull_edit, "upscale": pull_upscale}, find_mflux(command=HF_COMMAND), guard
-            )
-
         def recorder_factory() -> Recorder:
             return FileRecorder(workspace_dir(sessions, root), root)  # lazy: no file until the first message
 
         def agent_factory(approver: Approver) -> Agent:
-            imager, editor, upscaler = _image_generators(image_commands, settings, guard)
             return Agent(
                 run_provider,
                 default_tools(
@@ -511,10 +460,6 @@ def build_runtime(
                     fetcher=web,
                     searcher=search,
                     skills=skills,
-                    imager=imager,
-                    editor=editor,
-                    upscaler=upscaler,
-                    pull=puller,
                     extra=plugins.tools,
                 ),
                 approver,
@@ -556,8 +501,6 @@ def build_runtime(
                 await config_guard.settle()  # the servers the reaction stops
             with contextlib.suppress(Exception):
                 late_warnings.extend(await plugins.close())  # a plugin may own a background job: stop it before the rest
-            if puller is not None:
-                await puller.cancel()  # first: it may be downloading, and its mflux must not outlive the run
             paste.remove()
             hook_runner.kill_all()  # a hook still running is killed with its process group, and no more start
             if format_hub is not None:
@@ -622,7 +565,6 @@ def build_runtime(
             warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *format_setup.warnings, *plugins.warnings, *shadow_warnings, *memory_warnings),
             close=close,
             paste=paste,
-            images=puller,
             tasks=tasks_store,
             memory=memory_store,
             plugins=plugins,

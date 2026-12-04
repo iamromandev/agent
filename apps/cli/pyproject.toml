@@ -12,8 +12,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Image generation and reel media tools (Apple Silicon Macs only): image dependencies live in agent-engine, the media ones in plugins/media.
-image = ["agent-engine[image]"]
+# Image and media tools (Apple Silicon Macs only): plugins/image and plugins/media, installed as plugins.
+image = ["agent-plugin-image"]
 media = ["agent-plugin-media"]
 
 [tool.uv]
@@ -24,6 +24,7 @@ environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 [tool.uv.sources]
 agent-engine = { path = "../engine", editable = true }
 agent-sdk = { path = "../sdk", editable = true }
+agent-plugin-image = { path = "../../plugins/image", editable = true }
 agent-plugin-media = { path = "../../plugins/media", editable = true }
 
 [project.scripts]

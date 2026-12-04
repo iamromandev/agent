@@ -57,33 +57,6 @@ class Settings(BaseSettings):
     search_url: Annotated[
         str | None, Field(default=None, description="SearXNG base URL for web_search; unset hides the tool")
     ]
-    image_model: Annotated[
-        str,
-        Field(
-            default="filipstrand/Z-Image-Turbo-mflux-4bit",
-            min_length=1,
-            description="mflux model (Hugging Face repo or folder) for generate_image",
-        ),
-    ]
-    image_edit_model: Annotated[
-        str,
-        Field(
-            default="black-forest-labs/FLUX.2-klein-4B",
-            min_length=1,
-            description="mflux model (Hugging Face repo or folder) for edit_image",
-        ),
-    ]
-    image_upscale_model: Annotated[
-        str,
-        Field(
-            default="seedvr2-3b",
-            min_length=1,
-            description="mflux model (alias, Hugging Face repo or folder) for upscale_image",
-        ),
-    ]
-    image_timeout: Annotated[
-        float, Field(default=900.0, gt=0, description="Seconds before a generate_image or edit_image call is killed")
-    ]
     speech_model: Annotated[
         str,
         Field(

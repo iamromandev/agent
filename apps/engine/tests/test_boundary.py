@@ -1,4 +1,4 @@
-"""The engine must never import from what depends on it: apps/cli (`cli`) or the media plugin (`media`)."""
+"""The engine must never import from what depends on it: apps/cli (`cli`) or a plugin (`media`, `image`); the CLI package never imports a plugin either."""
 
 from __future__ import annotations
 
@@ -6,9 +6,11 @@ import ast
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src"
+CLI_PACKAGE = Path(__file__).resolve().parents[2] / "cli" / "cli"
 
 
-FORBIDDEN = ("cli", "media")
+FORBIDDEN = ("cli", "media", "image")
+PLUGINS = ("media", "image")
 
 
 def _is_forbidden(name: str) -> bool:
@@ -34,6 +36,15 @@ def test_no_module_in_engine_imports_cli() -> None:
     assert offenders == {}
 
 
-def test_boundary_rejects_media_imports() -> None:
-    tree = ast.parse("import media\nfrom media.core import x\nimport src.media")
-    assert _imports_cli(tree) == ["media", "media.core"]
+def test_no_module_in_the_cli_package_imports_a_plugin() -> None:
+    offenders = {}
+    for path in sorted(CLI_PACKAGE.rglob("*.py")):
+        bad = [n for n in _imports_cli(ast.parse(path.read_text(), filename=str(path))) if n.split(".")[0] in PLUGINS]
+        if bad:
+            offenders[str(path.relative_to(CLI_PACKAGE))] = bad
+    assert offenders == {}
+
+
+def test_boundary_rejects_plugin_imports() -> None:
+    tree = ast.parse("import media\nfrom media.core import x\nimport src.media\nimport image.gen\nfrom image import tools")
+    assert _imports_cli(tree) == ["media", "media.core", "image.gen", "image"]

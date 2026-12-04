@@ -13,7 +13,12 @@ from typing import Any
 
 import pytest
 from evals.images import Tools, main, options_from_env, plan_cases
-from src.testing.image_fakes import dry_run, fake_compare, fake_composite, fake_hf, fake_mflux
+
+# Imported through importorskip, not `from image ...`: the image extra exists only on Apple Silicon, so ty on
+# Linux CI could not resolve a static import (the tests are skipped there anyway).
+image_testing = pytest.importorskip("image.testing")
+dry_run, fake_compare, fake_composite = image_testing.dry_run, image_testing.fake_compare, image_testing.fake_composite
+fake_hf, fake_mflux = image_testing.fake_hf, image_testing.fake_mflux
 
 CLI = Path(__file__).resolve().parents[2]
 GEN, EDIT = "mflux-generate-z-image-turbo", "mflux-generate-flux2-edit"

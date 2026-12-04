@@ -83,7 +83,7 @@ class StatusBar(Static):
     busy: reactive[bool] = reactive(False)
     compacting: reactive[bool] = reactive(False)  # a summary is being written: slow, and Esc cancels it
     error: reactive[str | None] = reactive(None)
-    progress: reactive[str] = reactive("")  # a running tool's live line (generate_image); cleared when it ends
+    progress: reactive[str] = reactive("")  # a running tool's live line (an image tool); cleared when it ends
     background: reactive[str] = reactive("")  # a plugin's live line (the `/images pull` one): not tied to a turn, so `busy` never clears it
 
     workflow: reactive[str] = reactive("")  # the live line of a `/workflow` run; cleared when it ends

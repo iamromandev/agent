@@ -13,7 +13,7 @@ from src.testing.workflow_fakes import AssembleVideo, GenerateImage, SlowTool, S
 from src.workflows.loader import Workflows
 from src.workflows.runs import RunIndex
 
-from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
+from tests.tui.conftest import AppFactory, ImagePluginFactory, choose, dialog, settled, type_and_send, until
 
 RUN_GLOB = "workflows/reel/*"
 
@@ -145,13 +145,12 @@ def _held_app(make_app: AppFactory, tmp_path: Path, gate: Gate, **kwargs):
 
 
 async def test_image_pull_is_refused_during_a_run_but_status_and_cancel_work(
-    make_app: AppFactory, tmp_path: Path
+    make_app: AppFactory, image_plugins: ImagePluginFactory, tmp_path: Path
 ) -> None:
-    from tests.tui.test_images_command import _puller
-
     gate = Gate()
-    puller = _puller(tmp_path)
-    app, _ = _held_app(make_app, tmp_path, gate, images=puller)
+    plugins = image_plugins()
+    puller = plugins.active[0][1].puller
+    app, _ = _held_app(make_app, tmp_path, gate, plugins=plugins)
     async with app.run_test() as pilot:
         await _held(pilot, app, gate)
         await type_and_send(pilot, "/images pull")

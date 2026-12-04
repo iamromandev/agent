@@ -27,7 +27,7 @@ from sdk.hfcache import KNOWN_MODELS, hub_cache, is_alias, resolve_model, snapsh
 from sdk.process import kill_group
 from sdk.text import escape, escape_display
 
-from src.imagegen import ImageRequest, MfluxGenerator, png_size, run_with_ticker
+from image.gen import ImageRequest, MfluxGenerator, png_size, run_with_ticker
 
 if TYPE_CHECKING:
     from sdk.guardrails.setup import Guardrails
@@ -40,7 +40,7 @@ WARMUP_SIDE, WARMUP_STEPS, WARMUP_SEED = 256, 1, 0
 WARMUP_PROMPT = "a plain grey square"
 UPSCALE_WARMUP_SIDE = 64  # the source of the upscale warm-up; at 2x the output is 128x128
 HF_COMMAND = "hf"
-NOT_INSTALLED = "image tools are not installed (uv sync --directory cli --extra image on Apple Silicon)"
+NOT_INSTALLED = "image tools are not installed (uv sync --directory apps/cli --extra image on Apple Silicon)"
 REFUSED = "a model warm-up is running (/images cancel stops it)"
 _OUTPUT_CAP = 1024 * 1024
 _UNITS = {"": 1, "K": 1_000, "M": 1_000_000, "G": 1_000_000_000, "T": 1_000_000_000_000}

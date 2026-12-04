@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 from sdk.tools.base import Tool
 
 from .fs import EditTool, ReadTool, WriteTool
-from .image import EditImageTool, GenerateImageTool, UpscaleImageTool
 from .search import GlobTool, GrepTool
 from .shell import BashTool
 from .skill import SkillTool
@@ -16,8 +15,6 @@ from .web import WebFetch
 from .web_search import WebSearch
 
 if TYPE_CHECKING:
-    from src.image_pull import ImagePuller
-    from src.imagegen import MfluxGenerator
     from src.search_web import Searcher
     from src.skills.loader import Skills
     from src.terminal.manager import TerminalManager
@@ -43,13 +40,9 @@ def default_tools(
     fetcher: Fetcher | None = None,
     searcher: Searcher | None = None,
     skills: Skills | None = None,
-    imager: MfluxGenerator | None = None,
-    editor: MfluxGenerator | None = None,
-    upscaler: MfluxGenerator | None = None,
-    pull: ImagePuller | None = None,
     extra: Sequence[Tool] = (),
 ) -> list[Tool]:
-    """The built-in tools; the terminal, web and image tools only when there is a manager, fetcher or generator to
+    """The built-in tools; the terminal, web and skill tools only when there is a manager, fetcher or searcher to
     use, then `extra` (plugin tools) last."""
     tools: list[Tool] = [ReadTool(), GlobTool(), GrepTool(), WriteTool(), EditTool(), BashTool(), TodoTool()]
     if terminals is not None:
@@ -60,11 +53,5 @@ def default_tools(
         tools.append(WebSearch(searcher))
     if skills is not None and skills.by_name:
         tools.append(SkillTool(skills))
-    if imager is not None:
-        tools.append(GenerateImageTool(imager, pull))
-    if editor is not None:
-        tools.append(EditImageTool(editor, pull, upscaler))
-    if upscaler is not None:
-        tools.append(UpscaleImageTool(upscaler, pull))
     tools.extend(extra)
     return tools

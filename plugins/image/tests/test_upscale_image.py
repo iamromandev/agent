@@ -9,13 +9,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from image.gen import UPSCALE_COMMAND, UPSCALE_EXTRA, MfluxGenerator, png_size
+from image.testing import fake_mflux
+from image.tools import UpscaleImageTool
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Image
 from sdk.testing.image_fakes import png
 from sdk.tools.base import Prepared, ToolContext, ToolResult
-from src.imagegen import UPSCALE_COMMAND, UPSCALE_EXTRA, MfluxGenerator, png_size
-from src.testing.image_fakes import fake_mflux
-from src.tools.image import UpscaleImageTool
 
 
 class Journal:

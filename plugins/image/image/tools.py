@@ -7,7 +7,6 @@ import contextlib
 import copy
 import dataclasses
 import errno
-import importlib.util
 import json
 import os
 import re
@@ -46,9 +45,7 @@ from sdk.tools.outputs import finish_placement as _finish_placement
 from sdk.tools.outputs import place_bytes as _place
 from sdk.tools.paths import InvalidPath, resolve_path
 
-from src.image_mask import DEFAULT_FEATHER, MAX_FEATHER, MAX_SHAPES, Shape, check_region, describe, parse_region
-from src.image_pull import REFUSED, ImagePuller
-from src.imagegen import (
+from image.gen import (
     DEFAULT_EDIT_STEPS,
     DEFAULT_SIDE,
     DEFAULT_STEPS,
@@ -64,12 +61,13 @@ from src.imagegen import (
     run_with_ticker,
     upscale_size,
 )
+from image.mask import DEFAULT_FEATHER, MAX_FEATHER, MAX_SHAPES, Shape, check_region, describe, parse_region
+from image.pull import REFUSED, ImagePuller
 
 SEED_LIMIT = 2**32
 MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 _IEND = b"IEND\xaeB`\x82"
-_SPEC = importlib.util.find_spec("src.composite_helper")  # found, never imported: it needs Pillow
-COMPOSITE_HELPER: Path | None = Path(_SPEC.origin) if _SPEC is not None and _SPEC.origin else None
+COMPOSITE_HELPER: Path | None = Path(__file__).with_name("composite_helper.py")  # run by path, never imported
 OUTPUT_COMPOSITE = "out.png"
 MASK_NAME = "mask.png"
 MAX_COMPOSITE_PIXELS = 50_000_000  # the helper decodes the source and the mask: its memory grows with the pixels

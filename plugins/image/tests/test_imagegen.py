@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.imagegen import COMMAND, find_mflux
+from image.gen import COMMAND, find_mflux
 
 
 def _python(folder: Path) -> Path:
