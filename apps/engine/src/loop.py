@@ -68,7 +68,6 @@ from src.events import (
     TurnEnded,
     UsageUpdate,
 )
-from src.format.runner import FormatHub
 from src.hooks.setup import DEFAULT_REASON, STOP_CONTINUATIONS, HookDecision, Hooks, hook_failed, notice_text
 from src.instructions import Instructions, load_instructions
 from src.ledger import Foreign, LedgerEntry, TurnLedger
@@ -99,7 +98,6 @@ from src.undo import (
     UndoResult,
     UndoTurn,
     checkpoint_notices,
-    read_nofollow,
     restore_turn,
     undo_notices,
 )
@@ -263,7 +261,6 @@ class Agent:
         watch: Watch | None = None,
         lsp: LspHub | None = None,
         lsp_nav: bool = False,
-        format: FormatHub | None = None,
         ledger: TurnLedger | None = None,
         owner: str = "",
         confine: Path | None = None,
@@ -282,7 +279,6 @@ class Agent:
         self.owner = owner
         self._ledger_entry: LedgerEntry | None = None
         self.lsp = lsp if role == "main" and not subagent else None  # diagnostics after write/edit: the main agent only
-        self.format = format if role == "main" and not subagent else None  # formatters after write/edit: the main agent only
         # The config watch: checked around every tool call and at the end of a turn; a child shares its parent's.
         self.watch: Watch = watch if watch is not None else NullWatch()
         # Plugin hooks (prompt sections, session reset): the main agent only, never a child or a custom agent.
@@ -1304,13 +1300,6 @@ class Agent:
             result = ToolResult(f"{call.name} failed: {exc}", True, "failed")
             applied = False
         edited = ran and target is not None and not result.is_error and call.name in ("write", "edit")
-        if self.format is not None and edited and target is not None:
-            try:
-                result = await self._format(target, result)
-            except asyncio.CancelledError as exc:  # Esc while a formatter runs: it was killed, the file is as written
-                cancel = cancel or exc
-            except Exception as exc:  # a broken formatter step never costs the result the tool produced
-                emit(Notice("warn", f"format failed: {escape(str(exc))[:200]}"))
         if self.plugins is not None and self.plugins.has_after_write and edited and target is not None and cancel is None:
             try:
                 result = await self._after_write(target, result, emit)
@@ -1352,31 +1341,6 @@ class Agent:
             emit(TodosChanged(self.todos))
         if cancel is not None:
             raise cancel
-
-    async def _format(self, target: Path, result: ToolResult) -> ToolResult:
-        """Run the matching formatters on the file a write/edit just changed. The undo log rehashes the file when one
-        changed it, so undo, the diff and the next call's checks see the formatted content. One note line per formatter
-        that changed the file or failed, appended to the result."""
-        assert self.format is not None
-        if self.watch.watches(target):  # the agent's own config: a formatter must not rewrite what the watch guards
-            return result
-        try:
-            written = await asyncio.to_thread(read_nofollow, target, SOURCE_LIMIT)
-        except OSError:
-            return result
-        outcomes = await self.format.format(target, written)
-        if not outcomes:
-            return result
-        if any(o.changed_lines for o in outcomes):
-            self._undo.after(target)
-        notes = [
-            f"[format {o.name} failed: {o.error}]" if o.error else f"[formatted by {o.name}: {o.changed_lines} lines changed]"
-            for o in outcomes
-            if o.error or o.changed_lines
-        ]
-        if not notes:
-            return result
-        return dataclasses.replace(result, output="\n".join([result.output, *notes]), display=None)
 
     async def _after_write(self, target: Path, result: ToolResult, emit: EventSink) -> ToolResult:
         """Let the plugins that offer `after_write` act on the file a write/edit just changed (never a file the config

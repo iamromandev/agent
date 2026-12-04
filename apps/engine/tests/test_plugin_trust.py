@@ -147,7 +147,7 @@ def test_trust_withdraw_from_another_thread_reaches_the_plugin() -> None:
     thread.start()
     thread.join()
 
-    assert out == [(["stopped", "stopped"], [])] and seen and seen[0] != threading.get_ident()
+    assert out == [(["stopped"], [])] and seen and seen[0] != threading.get_ident()
 
 
 def test_loaded_plugins_hold_their_items_plurals_and_withdraw_texts(tmp_path: Path) -> None:

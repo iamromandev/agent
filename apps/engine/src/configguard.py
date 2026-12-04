@@ -199,13 +199,11 @@ class ConfigGuard:
         *,
         home: Path | None = None,
         lsp: LspControl | None = None,
-        format: LspControl | None = None,
         plugins: Plugins | None = None,
     ) -> None:
         self._workspace = workspace
         self.plugins = plugins  # asked about changes in the folders plugins watch (no trust, no marker, no MCP stop)
         self.lsp = lsp
-        self.format = format  # the formatter hub: the same two calls as the LSP hub
         self._rules = rules
         self.mcp = mcp  # may be set later: the hub is built after the guard in some setups
         self._stores = tuple(stores)
@@ -384,7 +382,6 @@ class ConfigGuard:
             except Exception as exc:
                 problems.append(f"could not stop the MCP servers ({_problem(exc)})")
         stopped_lsp = self._withdraw_lsp(change, project, changed_global, problems)
-        stopped_format = self._withdraw_format(change, project, changed_global, problems)
         reactions: list[str] = []
         if project:
             failed = self._forget(problems, nested)
@@ -415,8 +412,6 @@ class ConfigGuard:
         reaction = "; ".join(reactions)
         if stopped_lsp:
             reaction += "; LSP servers stopped"
-        if stopped_format:
-            reaction += "; formatters stopped"
         settings_changed = self._global_settings_changed(change, changed_global)
         if self.plugins is not None and (project or settings_changed):
             texts, plugin_problems = self.plugins.trust_withdraw(project, settings_changed)
@@ -435,10 +430,6 @@ class ConfigGuard:
         """Stop the language servers whose file changed: the project-sourced ones for a project change, the
         global-sourced ones when the global settings file itself changed. True when any was withdrawn."""
         return self._withdraw(self.lsp, "LSP servers", change, project, changed_global, problems)
-
-    def _withdraw_format(self, change: Change, project: bool, changed_global: bool, problems: list[str]) -> bool:
-        """The same for the formatters: they never run again in this run."""
-        return self._withdraw(self.format, "formatters", change, project, changed_global, problems)
 
     def _withdraw(
         self, control: LspControl | None, what: str, change: Change, project: bool, changed_global: bool, problems: list[str]

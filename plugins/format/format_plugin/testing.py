@@ -1,7 +1,7 @@
 """A fake formatter for the format tests: a stdlib-only script that works on the file named by its last argument.
 
 Modes: `upper` (rewrite the file in upper case), `same` (touch nothing), `fail` (garble the file, then exit 1 with
-a message on stderr), `sleep` (run for a minute), `empty` (truncate the file), `dump` (change nothing; append
+a message on stderr), `sleep` (run for a minute), `empty` (truncate the file), `longfail` (exit 1 with 300 characters on stderr), `dump` (change nothing; append
 `{argv, cwd, pgid, env}` to the file `FAKE_FORMAT_DUMP` names). Every mode but `dump` also appends the same line
 when `FAKE_FORMAT_DUMP` is set."""
 
@@ -29,6 +29,9 @@ elif mode == "fail":
     with open(path, "w") as handle:
         handle.write("garbled")
     sys.stderr.write("boom: cannot format\n")
+    sys.exit(1)
+elif mode == "longfail":
+    sys.stderr.write("e" * 300 + "\n")
     sys.exit(1)
 elif mode == "sleep":
     time.sleep(60)

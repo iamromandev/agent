@@ -25,7 +25,6 @@ from src.commands.builtins import BUILTINS
 from src.commands.loader import Commands
 from src.configguard import ConfigGuard, HeldGlobal
 from src.configwatch import Watch
-from src.format.runner import FormatHub
 from src.hooks.setup import Hooks
 from src.host.port import LocalPort
 from src.host.session import SessionHost
@@ -134,7 +133,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         watch: Watch | None = None,
         held: HeldGlobal | None = None,
         lsp: LspHub | None = None,
-        format: FormatHub | None = None,
         tasks: WorktreeStore | None = None,
         plugins: Plugins | None = None,
     ) -> AgentApp:
@@ -205,7 +203,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             config_guard=config_guard,
             held=held,
             lsp=lsp,
-            format=format,
             tasks=tasks,
             plugins=plugins,
         )
@@ -278,6 +275,32 @@ def memory_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[
         return load_plugins(
             found,
             PluginContext(None, Guardrails.off(root), root),
+            off=frozenset(),
+            reserved=set(),
+            reserved_commands=BUILTINS,
+        )
+
+    return build
+
+
+@pytest.fixture
+def format_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Plugins]:
+    """`Plugins` holding only the real format plugin (never the venv-discovered ones), for these `format` settings
+    (no real formatter on PATH takes part)."""
+    from format_plugin.plugin import FormatPlugin
+
+    empty = tmp_path.parent / f"{tmp_path.name}-emptybin"
+    empty.mkdir(exist_ok=True)
+    monkeypatch.setenv("PATH", str(empty))
+
+    def build(settings: dict | None = None, workspace: Path | None = None) -> Plugins:
+        root = (workspace or tmp_path).resolve()
+        plugin = FormatPlugin()
+        plugin.trust_needs(settings, None, root)  # as the host asks before it loads
+        found = discover([SimpleNamespace(name="format", load=lambda: plugin, dist=None)])
+        return load_plugins(
+            found,
+            PluginContext(None, Guardrails.off(root), root, global_active=lambda: True, project_trusted=lambda: True),
             off=frozenset(),
             reserved=set(),
             reserved_commands=BUILTINS,

@@ -7,6 +7,7 @@ dependencies = [
     "agent-engine",
     "agent-plugin-web",
     "agent-plugin-memory",
+    "agent-plugin-format",
     "typer==0.29.1",
     "httpx==0.28.1",
     "textual==8.2.8",
@@ -28,6 +29,7 @@ agent-engine = { path = "../engine", editable = true }
 agent-sdk = { path = "../sdk", editable = true }
 agent-plugin-web = { path = "../../plugins/web", editable = true }
 agent-plugin-memory = { path = "../../plugins/memory", editable = true }
+agent-plugin-format = { path = "../../plugins/format", editable = true }
 agent-plugin-image = { path = "../../plugins/image", editable = true }
 agent-plugin-media = { path = "../../plugins/media", editable = true }
 

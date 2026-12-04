@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
+from sdk.programs import read_nofollow
 from sdk.text import escape
 
 from src.events import Notice
@@ -62,28 +63,6 @@ class UndoTurn:
 
 def _digest(data: bytes) -> bytes:
     return hashlib.sha256(data).digest()
-
-
-def read_nofollow(path: Path, limit: int | None = None) -> bytes:
-    """The bytes of a regular file, never through a symlink. With `limit`, a file over it (by `fstat`, and by what is
-    read if it grows meanwhile) is an OSError and nothing more than `limit` bytes is held."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise OSError("not a regular file")
-        if limit is not None and info.st_size > limit:
-            raise OSError("too large")
-        chunks: list[bytes] = []
-        total = 0
-        while chunk := os.read(fd, 1 << 20):
-            total += len(chunk)
-            if limit is not None and total > limit:
-                raise OSError("too large")
-            chunks.append(chunk)
-        return b"".join(chunks)
-    finally:
-        os.close(fd)
 
 
 def _hash_nofollow(path: Path) -> bytes:

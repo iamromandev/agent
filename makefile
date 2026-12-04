@@ -16,14 +16,15 @@ MOON := moon
 	image-sync image-check image-check-ci image-test \
 	web-sync web-check web-check-ci web-test \
 	memory-sync memory-check memory-check-ci memory-test \
+	format-sync format-check format-check-ci format-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media:check image:check web:check memory:check cli:check
+	$(MOON) run api:check sdk:check engine:check media:check image:check web:check memory:check format:check cli:check
 
-test: # Run the API, SDK, engine, media plugin, image plugin, web plugin, memory plugin and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media:test image:test web:test memory:test cli:test
+test: # Run the API, SDK, engine, media plugin, image plugin, web plugin, memory plugin, format plugin and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media:test image:test web:test memory:test format:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -168,6 +169,19 @@ memory-check-ci: # Lint + typecheck the memory plugin without fixing anything (w
 
 memory-test: # Run the memory plugin test suite
 	$(MOON) run memory:test
+
+## format plugin — delegates to plugins/format/moon.yml
+format-sync: # Install the format plugin dependencies into plugins/format/.venv
+	$(MOON) run format:sync
+
+format-check: # Lint + typecheck the format plugin
+	$(MOON) run format:check
+
+format-check-ci: # Lint + typecheck the format plugin without fixing anything (what CI runs)
+	$(MOON) run format:check-ci
+
+format-test: # Run the format plugin test suite
+	$(MOON) run format:test
 
 ## cli — delegates to apps/cli/moon.yml
 cli-sync: # Install the CLI dependencies into apps/cli/.venv

@@ -88,24 +88,17 @@ def test_plugin_evidence_without_items_asks_nothing(tmp_path: Path, ws: Path) ->
     assert store.asked == []
 
 
-def test_the_hashed_bytes_are_raw_then_format_evidence_then_each_plugins_evidence(tmp_path: Path, ws: Path) -> None:
-    import hashlib
-
-    program = ws / "bin" / "fmt"
-    program.parent.mkdir()
-    program.write_text("#!/bin/sh\n")
-    program.chmod(0o755)
-    sha = hashlib.sha256(b"#!/bin/sh\n").hexdigest()
-    raw = _write(ws, {"format": {"servers": {"fmt": {"command": "bin/fmt", "extensions": [".txt"]}}}})
+def test_the_hashed_bytes_are_raw_then_each_plugins_record_in_name_order(tmp_path: Path, ws: Path) -> None:
+    raw = _write(ws, {"widgets": True})
     store = RecordingStore(tmp_path)
 
     def plugin_trust(g: Mapping | None, p: Mapping | None):
-        return [("a", needs(evidence=b"<A>")), ("b", needs(project=False, evidence=b"<B>"))]
+        return [("b", needs(project=False, evidence=b"<B>")), ("a", needs(evidence=b"<A>"))]
 
     setup = prepare(ws, tmp_path / "cfg" / "s.json", store, plugin_trust=plugin_trust)  # ty: ignore[invalid-argument-type]
     setup.rules.trust_project()
 
-    expected = raw + f"\n\0formatters\0\nfmt\0program {program} {sha}".encode() + _rec("a", ("widget a",), b"<A>") + _rec("b", (), b"<B>")
+    expected = raw + _rec("a", ("widget a",), b"<A>") + _rec("b", (), b"<B>")
     assert store.asked == [expected] and store.trusted == [expected]
 
 
@@ -197,15 +190,11 @@ def test_a_trusted_settings_file_asks_again_when_a_new_plugin_lists_items_from_i
     assert not after.rules.project_trusted and after.rules.pending_trust
 
 
-def test_real_engine_trust_lines_pass_the_plugin_line_check() -> None:
-    # Bug caught: rejecting the engine's own two-space join of a command and its `(env: ...)` note.
-    from src.format.config import FormatterSpec
+def test_a_command_line_with_the_two_space_env_note_passes_the_plugin_line_check() -> None:
+    # Bug caught: rejecting the two-space join of a command and its `(env: ...)` note (the format plugin's lines).
     from src.plugins import _checked_items
-    from src.trust import format_line
 
-    spec = FormatterSpec("p", ("prettier", "--x"), frozenset({".md"}), {"A": "1"}, "project")
-    line = format_line(spec)
-    assert "  (env: A)" in line
+    line = "format p: prettier --x  (env: A)"
     assert _checked_items(_items(line)) is not None
 
 
@@ -215,3 +204,24 @@ def test_three_spaces_ansi_and_bidi_lines_still_fail() -> None:
     for bad in ("a   b", "a\x1b[31m", "a\u202eb"):
         with pytest.raises(ValueError):
             _checked_items(_items(bad))
+
+
+def test_keys_are_hashed_instead_of_the_shown_lines_when_given(tmp_path: Path, ws: Path) -> None:
+    # Bug caught: hashing the prompt lines when the plugin gave environment-independent keys (trust then depends on PATH).
+    def one(lines: tuple[str, ...], keys: tuple[str, ...] | None) -> bytes:
+        items = TrustItems(lines, ("widget", "widgets"), "widgets", keys=keys)
+        return _asked(tmp_path, ws, [("a", TrustNeeds(items, None, b"ev"))])
+
+    assert one(("/x/bin/fmt a",), ("fmt a",)) == one(("/y/bin/fmt a",), ("fmt a",))  # the shown lines do not matter
+    assert one(("fmt a",), ("fmt a",)) != one(("fmt a",), ("fmt b",))  # the keys do
+    assert one(("fmt a",), ("fmt a",)).endswith(_rec("a", ("fmt a",), b"ev"))  # same frame as lines
+    assert one(("fmt a",), None).endswith(_rec("a", ("fmt a",), b"ev"))  # no keys: the lines, as before
+
+
+def test_a_keys_tuple_that_does_not_match_the_lines_fails_the_plugin() -> None:
+    from src.plugins import _checked_items
+
+    for bad in (("a",), ("a", "b", "c"), ["a", "b"], ("a", 2), ("a", "b\x1b[31m"), ("a", "b   c")):
+        with pytest.raises((TypeError, ValueError)):
+            _checked_items(TrustItems(("x", "y"), ("widget", "widgets"), "widgets", keys=bad))  # ty: ignore[invalid-argument-type]
+    assert _checked_items(TrustItems(("x", "y"), ("widget", "widgets"), "widgets", keys=("a", "b"))) is not None

@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from src.config.settings import Settings
     from src.configguard import ConfigGuard, HeldGlobal
     from src.configwatch import ConfigWatch
-    from src.format.runner import FormatHub
     from src.hooks.runner import ProcessRunner
     from src.hooks.setup import Hooks
     from src.lsp.hub import LspHub
@@ -125,7 +124,6 @@ class Runtime:
     warnings: tuple[str, ...]
     close: Callable[[], Awaitable[None]]
     paste: PasteFolder
-    format: FormatHub | None = None  # formatters after write/edit; None unless the settings turn them on
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
     plugins: Plugins = field(default_factory=Plugins.empty)  # installed plugins (the app only): rows, tools, warnings
     late_warnings: list[str] = field(default_factory=list)  # from plugin hooks at quit: printed on stderr after `kill_all`
@@ -137,8 +135,6 @@ class Runtime:
         self.hook_runner.kill_all()  # nor a hook (a no-op once `close` ran)
         if self.lsp is not None:
             self.lsp.kill_all()  # a language server's process group (a no-op once `close` ran)
-        if self.format is not None:
-            self.format.kill_all()  # a formatter still running
         self.paste.remove()  # pasted images (idempotent)
         if self.tasks is not None:
             self.tasks.close()  # idempotent
@@ -240,8 +236,6 @@ def build_runtime(
     from src.config.settings import get_settings
     from src.configguard import ConfigGuard, GlobalMarker, HeldGlobal, marker_path
     from src.configwatch import Cause, ConfigWatch, WatchedSet
-    from src.format.config import read_format
-    from src.format.runner import FormatHub
     from src.hooks.runner import ProcessRunner
     from src.hooks.setup import prepare as prepare_hooks
     from src.lsp.config import read_lsp
@@ -393,20 +387,6 @@ def build_runtime(
             if lsp_setup.enabled
             else None
         )
-        # Formatters: off unless the settings turn them on; project entries wait for project trust.
-        format_setup = read_format(permissions.global_data, permissions.project_data, root)
-        format_hub = (
-            FormatHub(
-                format_setup,
-                root,
-                guard,
-                timeout=settings.format_timeout,
-                project_active=lambda: permissions.rules.project_trusted,
-                global_active=lambda: permissions.rules.global_active,
-            )
-            if format_setup.enabled
-            else None
-        )
         # Plugins: every installed one loads unless either settings file switches it off; a failure is a warning only.
         plugins = Plugins.empty()
         if images:
@@ -474,7 +454,7 @@ def build_runtime(
             untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub, plugins=plugins)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, plugins=plugins)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         def recorder_factory() -> Recorder:
@@ -506,7 +486,6 @@ def build_runtime(
                 watch=config_watch,
                 lsp=lsp,
                 lsp_nav=images,
-                format=format_hub,
                 tasks=tasks_store,
                 tasks_max_parallel=settings.tasks_max_parallel,
                 plugins=plugins,
@@ -528,8 +507,6 @@ def build_runtime(
                 late_warnings.extend(await plugins.close())  # a plugin may own a background job: stop it before the rest
             paste.remove()
             hook_runner.kill_all()  # a hook still running is killed with its process group, and no more start
-            if format_hub is not None:
-                format_hub.kill_all()  # a formatter still running
             if lsp is not None:
                 with contextlib.suppress(Exception):
                     await lsp.close()  # language servers: shutdown, then their process groups are killed
@@ -564,7 +541,6 @@ def build_runtime(
             hook_runner=hook_runner,
             guard=guard,
             lsp=lsp,
-            format=format_hub,
             checkpoints=shadow,
             terminals=manager,
             commands=commands,
@@ -578,7 +554,7 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *format_setup.warnings, *plugins.warnings, *shadow_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *plugins.warnings, *shadow_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,

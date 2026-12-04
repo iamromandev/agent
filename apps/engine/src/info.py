@@ -15,7 +15,6 @@ from sdk.text import escape, escape_display
 
 from src.agents.loader import Agents
 from src.configguard import ConfigGuard
-from src.format.runner import FormatHub
 from src.hooks.setup import Hooks
 from src.lsp.hub import LspHub
 from src.mcp.config import header_note, shown_url
@@ -27,7 +26,6 @@ from src.skills.loader import Skills
 
 __all__ = [
     "agents_summary",
-    "format_summary",
     "guardrails_summary",
     "hooks_summary",
     "lsp_summary",
@@ -141,11 +139,3 @@ def plugins_summary(plugins: Plugins, *, offered: bool = True) -> str:
         lines.extend(f"  /{escape_display(command)}" for command in row.commands)
     lines.extend(escape_display(w) for w in plugins.warnings)
     return "\n".join(lines) if lines else "No plugins."
-
-
-def format_summary(fmt: FormatHub | None) -> str:
-    """`<name> (<source>) <found|not found|off[: reason]>  <extensions>` per formatter, then the setup warnings."""
-    if fmt is None:
-        return 'formatting is off (set "format": true in settings)'
-    lines = [*fmt.listing(), *fmt.warnings]
-    return "\n".join(lines) if lines else "No formatters found."
