@@ -3,61 +3,45 @@ else a default measured on an M1."""
 
 from __future__ import annotations
 
+import math
 import statistics
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from sdk.tools.base import Work
+
 from src.workflows.model import PlannedCall
 from src.workflows.timings import TimingStore
 
-DEFAULT_RATE = {
-    "generate_image": 4.24e-5,  # seconds per pixel x step: 225 s for 576x1024 at 9 steps
-    "edit_image": 7.0e-5,  # 294 s for 1024x1024 at 4 steps
-    "speak": 4.0,  # per call
-    "assemble_video": 6.5,  # per scene: about 19 s for 3 scenes
-    "upscale_image": 6.1e-5,  # seconds per output pixel: 257 s for 1024 -> 2048 (512 -> 1024 took 60 s)
-}
-OTHER_RATE = 30.0
+OTHER_RATE = 30.0  # seconds for a call whose tool gives no estimate
 GUESS = "a rough guess"
+WorkOf = Callable[[str, dict[str, Any], bool], Work | None]  # (tool, args, done): the tool's own estimate
 
 
-def _number(args: dict[str, Any], key: str, default: int) -> int:
-    value = args.get(key)
-    return value if type(value) is int and value > 0 else default
-
-
-Pixels = Callable[[dict[str, Any]], int | None]
-ASSUMED_SOURCE = 1024  # side of the source assumed for an `upscale_image` call whose source is not known
-
-
-def unit(tool: str, args: dict[str, Any], pixels: Pixels | None = None) -> tuple[str, float]:
-    """`(key, amount)`: a call takes about `rate(key) * amount` seconds. `pixels(args)` gives the output pixels of an
-    `upscale_image` call when they are known (else a 1024x1024 source is assumed)."""
-    if tool == "upscale_image":
-        known = pixels(args) if pixels is not None else None
-        if known is not None and known > 0:
-            return tool, float(known)
-        scale = args.get("scale")
-        factor = scale if type(scale) is int and scale in (2, 3, 4) else 2
-        return tool, float((ASSUMED_SOURCE * factor) ** 2)
-    if tool in ("generate_image", "edit_image"):
-        steps = _number(args, "steps", 9 if tool == "generate_image" else 4)
-        return tool, float(_number(args, "width", 1024) * _number(args, "height", 1024) * steps)
-    if tool == "assemble_video":
-        scenes = args.get("scenes")
-        return tool, float(len(scenes) if isinstance(scenes, list) and scenes else 1)
-    return tool, 1.0
+def unit(tool: str, args: dict[str, Any], work_of: WorkOf, done: bool = False) -> tuple[str, float, float]:
+    """`(key, amount, default rate)`: a call takes about `rate * amount` seconds, `rate` being the median of what this
+    machine recorded under `key` (the tool's name) else the default. A tool with no usable estimate (none, an error, or
+    a result of the wrong shape, or a number that is not finite and positive) counts as one call at `OTHER_RATE`."""
+    try:  # the tool's own code and whatever it returned: nothing in here may raise out of a plan
+        work = work_of(tool, args, done)
+        if work is not None:
+            amount, rate = float(work.amount), float(work.rate)
+            if math.isfinite(amount) and math.isfinite(rate) and amount > 0 and rate > 0:
+                return tool, amount, rate
+    except Exception:
+        pass
+    return tool, 1.0, OTHER_RATE
 
 
 def estimate_plan(
-    calls: Sequence[PlannedCall], timings: TimingStore, pixels: Pixels | None = None
+    calls: Sequence[PlannedCall], timings: TimingStore, work_of: WorkOf
 ) -> tuple[int, str]:
     """`(seconds, source)`: the source says whether the rates were learned, partly learned or a rough guess."""
     medians: dict[str, tuple[float, int] | None] = {}
     total = 0.0
     learned = 0
     for call in calls:
-        key, amount = unit(call.tool, call.args, pixels)
+        key, amount, rate = unit(call.tool, call.args, work_of)
         if key not in medians:
             values = timings.values(key)
             medians[key] = (statistics.median(values), len(values)) if values else None
@@ -66,7 +50,7 @@ def estimate_plan(
             learned += 1
             total += found[0] * amount
         else:
-            total += DEFAULT_RATE.get(key, OTHER_RATE) * amount
+            total += rate * amount
     seconds = round(total)
     used = sum(found[1] for found in medians.values() if found is not None)
     if calls and learned == len(calls):

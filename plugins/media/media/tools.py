@@ -23,7 +23,7 @@ from sdk.hfcache import model_cached
 from sdk.image_inputs import InputImage, resolve_input, stage_one
 from sdk.images import size_text
 from sdk.text import escape_display
-from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, Work, check_args
 from sdk.tools.outputs import TooBig, check_output_path, finish_placement, place_bytes, place_file, read_nofollow
 
 from media.core import (
@@ -158,6 +158,9 @@ class SpeakTool(Tool):
     needs_approval: ClassVar[bool] = True  # every call asks; target stays None so accept-edits never skips it
     uncancellable: ClassVar[bool | None] = False  # Esc kills the process group
     grant_arg: ClassVar[str | None] = "path"
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        return Work(1.0, 4.0)  # per call
 
     def __init__(self, model: str, timeout: float, guard: Any) -> None:
         self.model = model
@@ -390,6 +393,11 @@ class AssembleVideoTool(Tool):
     needs_approval: ClassVar[bool] = True  # every call asks; target stays None so accept-edits never skips it
     uncancellable: ClassVar[bool | None] = False  # Esc kills the process group
     grant_arg: ClassVar[str | None] = "path"
+    takes_pasted: ClassVar[bool] = True  # a scene's `image` may be clipboard:N
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        scenes = args.get("scenes")
+        return Work(float(len(scenes) if isinstance(scenes, list) and scenes else 1), 6.5)  # per scene
 
     def __init__(self, ffmpeg: Path, timeout: float, guard: Any) -> None:
         self.ffmpeg = ffmpeg

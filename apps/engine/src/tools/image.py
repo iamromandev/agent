@@ -31,6 +31,7 @@ from sdk.image_inputs import (
     SIDE_STEP,
     InputImage,
     default_size,
+    image_dimensions,
     oriented_size,
     resolve_input,
     stage,
@@ -38,11 +39,12 @@ from sdk.image_inputs import (
 )
 from sdk.images import size_text, sniff
 from sdk.text import escape_display
-from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
+from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, Work, check_args
 from sdk.tools.outputs import TooBig, read_nofollow
 from sdk.tools.outputs import check_output_path as _check_output_path
 from sdk.tools.outputs import finish_placement as _finish_placement
 from sdk.tools.outputs import place_bytes as _place
+from sdk.tools.paths import InvalidPath, resolve_path
 
 from src.image_mask import DEFAULT_FEATHER, MAX_FEATHER, MAX_SHAPES, Shape, check_region, describe, parse_region
 from src.image_pull import REFUSED, ImagePuller
@@ -73,6 +75,19 @@ MASK_NAME = "mask.png"
 MAX_COMPOSITE_PIXELS = 50_000_000  # the helper decodes the source and the mask: its memory grows with the pixels
 _SIZES = re.compile(rb"source is (\d+)x(\d+), expected (\d+)x(\d+)")
 _FORMAT_NAMES = {"jpeg": "a JPEG", "gif": "a GIF", "webp": "a WebP image"}
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+ASSUMED_SOURCE = 1024  # side of the source assumed for an `upscale_image` call whose source is not known
+
+
+def _number(args: dict[str, Any], key: str, default: int) -> int:
+    value = args.get(key)
+    return value if type(value) is int and value > 0 else default
+
+
+def _pixel_steps(args: dict[str, Any], steps: int) -> float:
+    return float(_number(args, "width", DEFAULT_SIDE) * _number(args, "height", DEFAULT_SIDE) * _number(args, "steps", steps))
 
 
 def _invalid(message: str) -> ToolResult:
@@ -107,6 +122,9 @@ class GenerateImageTool(Tool):
     needs_approval: ClassVar[bool] = True  # every call asks; target stays None so accept-edits never skips it
     uncancellable: ClassVar[bool | None] = False  # Esc kills the process group
     grant_arg: ClassVar[str | None] = "prompt"
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        return Work(_pixel_steps(args, DEFAULT_STEPS), 4.24e-5)  # 225 s for 576x1024 at 9 steps
 
     def __init__(self, generator: MfluxGenerator, pull: ImagePuller | None = None) -> None:
         self.generator = generator
@@ -235,6 +253,10 @@ class EditImageTool(Tool):
     needs_approval: ClassVar[bool] = True  # every call asks; target stays None so accept-edits never skips it
     uncancellable: ClassVar[bool | None] = False  # Esc kills the process group
     grant_arg: ClassVar[str | None] = "prompt"
+    takes_pasted: ClassVar[bool] = True  # `image`, `references` and `mask` may be clipboard:N
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        return Work(_pixel_steps(args, DEFAULT_EDIT_STEPS), 7.0e-5)  # 294 s for 1024x1024 at 4 steps
 
     def __init__(
         self, generator: MfluxGenerator, pull: ImagePuller | None = None, upscaler: MfluxGenerator | None = None
@@ -433,10 +455,63 @@ class UpscaleImageTool(Tool):
     needs_approval: ClassVar[bool] = True  # every call asks; target stays None so accept-edits never skips it
     uncancellable: ClassVar[bool | None] = False  # Esc kills the process group
     grant_arg: ClassVar[str | None] = "path"
+    takes_pasted: ClassVar[bool] = True  # `image` may be clipboard:N
 
     def __init__(self, generator: MfluxGenerator, pull: ImagePuller | None = None) -> None:
         self.generator = generator
         self.pull = pull
+
+    @staticmethod
+    def _scale(args: dict[str, Any]) -> int:
+        scale = args.get("scale")
+        return scale if type(scale) is int and scale in UPSCALE_SCALES else 2
+
+    def _source_pixels(self, args: dict[str, Any], ctx: ToolContext) -> int | None:
+        """Output pixels from the source file's size (None when it cannot be read or is a paste)."""
+        ref = args.get("image")
+        if not isinstance(ref, str) or ref.startswith("clipboard:"):
+            return None
+        try:
+            item = resolve_input(ref, ctx)
+        except Exception:
+            return None
+        if isinstance(item, ToolResult):
+            return None
+        width, height = oriented_size(item)
+        try:
+            out_w, out_h = upscale_size(width, height, self._scale(args))
+        except ArithmeticError:
+            return None
+        return out_w * out_h
+
+    @staticmethod
+    def _output_pixels(args: dict[str, Any], ctx: ToolContext) -> int | None:
+        """Pixels of the PNG a call wrote at its `path`, from the header (None when it is not a readable PNG)."""
+        raw = args.get("path")
+        if not isinstance(raw, str):
+            return None
+        try:
+            fd = os.open(resolve_path(ctx, raw), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except (OSError, InvalidPath):
+            return None
+        try:
+            head = os.read(fd, 32)
+        except OSError:
+            return None
+        finally:
+            os.close(fd)
+        size = image_dimensions("png", head) if head.startswith(PNG_SIGNATURE) else None
+        return size[0] * size[1] if size else None
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        """Per output pixel (257 s for 1024 -> 2048). Planned from the source's size, else a 1024 source is assumed;
+        measured from the written PNG's header once the call is done."""
+        pixels = self._output_pixels(args, ctx) if done else None
+        if pixels is None:
+            pixels = self._source_pixels(args, ctx)
+        if pixels is None or pixels <= 0:
+            pixels = (ASSUMED_SOURCE * self._scale(args)) ** 2
+        return Work(float(pixels), 6.1e-5)
 
     def label(self, args: dict[str, Any]) -> str:
         path = args.get("path")

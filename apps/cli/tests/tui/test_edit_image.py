@@ -47,7 +47,7 @@ async def _paste(pilot, app) -> None:
 
 
 REPLY = [TextDelta("ok"), Done(1, 1)]
-NOTE = PASTED_NOTE.format(labels="clipboard:1 (PNG, 40\u00d730)")
+NOTE = PASTED_NOTE.format(tools="edit_image", labels="clipboard:1 (PNG, 40\u00d730)")
 
 
 def _user_contents(app) -> list[str]:

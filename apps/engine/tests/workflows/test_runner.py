@@ -6,13 +6,13 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from sdk.tools.base import Tool, ToolContext
+from sdk.tools.base import Tool, ToolContext, Work
 from src.events import AgentEvent, WorkflowLine, WorkflowProgress
 from src.loop import Agent
 from src.permissions.setup import Rules
 from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.testing.workflow_data import answer, reel_data, scenes, workflow
-from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak
+from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak, WriteFileTool
 from src.workflows.loader import parse_workflow
 from src.workflows.manifest import load
 from src.workflows.model import PlanSummary, RunResult, Workflow
@@ -197,3 +197,31 @@ async def test_two_workflows_in_the_same_minute_keep_separate_resumable_runs(tmp
     resumed_a = await env.runner.resume(both.get, None, Sink(), env.approve)  # type: ignore[arg-type]
     assert resumed_b.ok and resumed_b.folder == b.folder
     assert resumed_a.ok and resumed_a.folder == a.folder
+
+
+# --- timings: a finished call is recorded by the amount its tool measured --------------------
+
+
+class MeasuredSpeak(WriteFileTool):
+    """A `speak` whose amount after the call (`done`) is far larger than its plan-time one."""
+
+    name = "speak"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[tuple[bool, ToolContext]] = []
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        self.asked.append((done, ctx))
+        return Work(1e9 if done else 1.0, 4.0)
+
+
+async def test_a_finished_call_is_timed_by_the_amount_its_tool_measured(tmp_path: Path) -> None:
+    speak, timings = MeasuredSpeak(), TimingStore(None)
+    env = build(tmp_path, [answer(scenes(1))], skip=(Speak,), extra=[speak], timings=timings)
+    assert (await run(env)).ok
+    done = [ctx for was_done, ctx in speak.asked if was_done]
+    assert len(done) == 1 and done[0].workspace == env.workspace  # asked once, with the run's own context
+    assert env.approved[0].estimate_s == round(1024 * 1024 * 9 * 4.24e-5 + 4.0 + 6.5)  # the plan used 1.0
+    (rate,) = timings.values("speak")
+    assert 0 < rate < 1e-6  # seconds / 1e9: the measured amount, not the plan's

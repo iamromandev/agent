@@ -113,3 +113,17 @@ async def test_a_cancel_kills_the_process_group(
     await assert_all_gone(*(int(v) for v in pids.read_text().split()))
     assert not (workspace / "out.mp4").exists()
     assert list((tmp_path / "bin" / "temp").iterdir()) == []
+
+
+async def test_a_pasted_scene_label_out_of_range_lists_the_pastes(tool: AssembleVideoTool, workspace: Path) -> None:
+    ctx = make_context(workspace, guard=Guardrails.off(workspace), pasted=(Image("png", png(8, 8), "clipboard"),))
+    result = await tool.prepare({"scenes": [{"image": "clipboard:2", "duration": 2}], "path": "v.mp4"}, ctx)
+    assert isinstance(result, ToolResult) and result.is_error and "clipboard:1" in result.output
+
+
+def test_takes_pasted_images_and_works_per_scene(tool: AssembleVideoTool, workspace: Path) -> None:
+    ctx = make_context(workspace)
+    assert tool.takes_pasted is True
+    assert tool.work({"scenes": [{}, {}, {}]}, ctx) == (3.0, 6.5)
+    assert tool.work({"scenes": []}, ctx) == (1.0, 6.5)
+    assert tool.work({"scenes": "x"}, ctx) == (1.0, 6.5)
