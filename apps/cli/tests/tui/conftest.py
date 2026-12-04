@@ -31,7 +31,6 @@ from src.host.port import LocalPort
 from src.host.session import SessionHost
 from src.lsp.hub import LspHub
 from src.mcp.hub import McpHub
-from src.memory.store import MemoryStore
 from src.mentions_index import FileIndex
 from src.permissions.setup import Rules
 from src.plugins import Plugins, discover, load_plugins
@@ -137,7 +136,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         lsp: LspHub | None = None,
         format: FormatHub | None = None,
         tasks: WorktreeStore | None = None,
-        memory: MemoryStore | None = None,
         plugins: Plugins | None = None,
     ) -> AgentApp:
         """Wired like `cli.tui.run`: sessions are saved under the test's own sessions folder."""
@@ -174,7 +172,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
                 hooks=hooks,
                 checkpoints=checkpoints,
                 watch=watch,
-                memory=memory,
+                plugins=plugins,
             )
 
         host = SessionHost(
@@ -257,6 +255,29 @@ def image_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImagePlugi
         return load_plugins(
             found,
             PluginContext(None, guard or Guardrails.off(root), root),
+            off=frozenset(),
+            reserved=set(),
+            reserved_commands=BUILTINS,
+        )
+
+    return build
+
+
+@pytest.fixture
+def memory_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Plugins]:
+    """`Plugins` holding only the real memory plugin (never the venv-discovered ones), over a data folder of this test."""
+    from memory.plugin import MemoryPlugin
+
+    def build(workspace: Path | None = None, share: str | None = None) -> Plugins:
+        root = (workspace or tmp_path).resolve()
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path.parent / f"{tmp_path.name}-memdata"))
+        monkeypatch.setenv("HOME", str(tmp_path.parent / f"{tmp_path.name}-home"))
+        if share is not None:
+            monkeypatch.setenv("AGENT_MEMORY_SHARE", share)
+        found = discover([SimpleNamespace(name="memory", load=lambda: MemoryPlugin(), dist=None)])
+        return load_plugins(
+            found,
+            PluginContext(None, Guardrails.off(root), root),
             off=frozenset(),
             reserved=set(),
             reserved_commands=BUILTINS,

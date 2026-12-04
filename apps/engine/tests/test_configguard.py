@@ -248,27 +248,6 @@ async def test_a_silent_plugin_says_nothing(env: Env) -> None:
     assert env.warnings == [] and guard.changes == []
 
 
-async def test_a_plugin_and_memory_change_keep_the_memory_text_and_add_the_clause(env: Env) -> None:
-    from sdk.plugins import WatchReply
-    from src.memory.store import MemoryStore
-
-    plugins, folder = _plugin(env, reply=WatchReply("alone", "p clause"))
-    store = MemoryStore(env.workspace, env.xdg, env.tmp / "home")
-    store.save("global", "keep", "Kept", "body")
-    guard = ConfigGuard(env.workspace, env.rules(), env.mcp, [env.perm_store, env.mcp_store], env.marker, home=env.tmp / "home", memory=store, plugins=plugins)
-    guard.listeners.append(env.warnings.append)
-    watch = ConfigWatch(WatchedSet.for_run(env.workspace, env.xdg, env.tmp / "home", memory=True), guard.react)
-    guard.bind(watch)
-    watch.add_roots("p", [folder])
-
-    (store.global_dir / "keep.md").write_text("---\nname: keep\ndescription: Kept\n---\nchanged")
-    (folder / "n.md").write_text("x")
-    watch.check(Cause.background())
-
-    [text] = env.warnings
-    assert text.startswith("memory changed by ") and "global keep" in text and text.endswith("; p clause")
-
-
 async def test_a_bad_plugin_reply_keeps_the_engine_reaction_text(env: Env) -> None:
     plugins, folder = _plugin(env, reply=3)
     rules = env.rules()

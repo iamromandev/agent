@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     from src.mcp.contract import McpConnector
     from src.mcp.hub import McpHub
     from src.mcp.setup import McpSetup
-    from src.memory.store import MemoryStore
     from src.permissions.setup import PermissionSetup
     from src.provider.vision import VisionCheck
     from src.session import Recorder, SessionStore
@@ -77,7 +76,7 @@ _BUILTIN_TOOLS = frozenset(
     {
         "read", "glob", "grep", "write", "edit", "bash", "todo", "term_start", "term_read", "term_stop",
         "skill",
-        "task", "tasks", "memory", "lsp",
+        "task", "tasks", "lsp",
     }
 )  # fmt: skip
 
@@ -128,7 +127,6 @@ class Runtime:
     paste: PasteFolder
     format: FormatHub | None = None  # formatters after write/edit; None unless the settings turn them on
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
-    memory: MemoryStore | None = None  # persistent memory: the app's main agent only, when the share is above 0 and the store is usable
     plugins: Plugins = field(default_factory=Plugins.empty)  # installed plugins (the app only): rows, tools, warnings
     late_warnings: list[str] = field(default_factory=list)  # from plugin hooks at quit: printed on stderr after `kill_all`
 
@@ -249,7 +247,6 @@ def build_runtime(
     from src.mcp.oauth import OAuthStore, oauth_store_path
     from src.mcp.setup import prepare
     from src.mcp.trust import TrustStore, trust_store_path
-    from src.memory.store import MemoryStore
     from src.permissions import setup as permission_setup
     from src.permissions.config import global_settings_path, project_settings_path
     from src.plugins import discover, load_plugins, read_switches
@@ -265,7 +262,7 @@ def build_runtime(
     # The config watch's baseline comes first, before any loader reads a config file: a change between this and the
     # end of the build is reported by the first check. Its reaction object is bound once the rules and the hub exist.
     settings = get_settings()
-    config_watch = ConfigWatch(WatchedSet.for_run(root, os.environ, Path.home(), memory=images and settings.memory_share > 0))
+    config_watch = ConfigWatch(WatchedSet.for_run(root, os.environ, Path.home()))
     client = OllamaClient(settings.ollama_url)
     sessions = sessions_root(settings.sessions_dir)
     store = SessionStore(sessions, root)
@@ -418,15 +415,6 @@ def build_runtime(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
         tasks_store = _tasks_store(root, guard, images)
-        memory_store: MemoryStore | None = None
-        memory_warnings: tuple[str, ...] = ()
-        if images and settings.memory_share > 0:
-            memory_store = MemoryStore(root)
-            if memory_store.problem is not None:
-                memory_warnings = (f"memory is off: {memory_store.problem}",)
-                memory_store = None
-            else:
-                memory_warnings = memory_store.load().warnings
         run_catalog = catalog if catalog is not None else OllamaCatalog(client)
         vision = VisionCheck(run_catalog)  # the uncached catalog: the check keeps its own answers
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)
@@ -452,7 +440,7 @@ def build_runtime(
             untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub, memory=memory_store, plugins=plugins)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub, plugins=plugins)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         def recorder_factory() -> Recorder:
@@ -487,8 +475,6 @@ def build_runtime(
                 format=format_hub,
                 tasks=tasks_store,
                 tasks_max_parallel=settings.tasks_max_parallel,
-                memory=memory_store,
-                memory_share=settings.memory_share,
                 plugins=plugins,
             )
 
@@ -558,11 +544,10 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *format_setup.warnings, *plugins.warnings, *shadow_warnings, *memory_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *format_setup.warnings, *plugins.warnings, *shadow_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,
-            memory=memory_store,
             plugins=plugins,
             late_warnings=late_warnings,
         )

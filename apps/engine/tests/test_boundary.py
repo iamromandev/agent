@@ -1,4 +1,4 @@
-"""The engine must never import from what depends on it: apps/cli (`cli`) or a plugin (`media`, `image`, `web`); the CLI package never imports a plugin either."""
+"""The engine must never import from what depends on it: apps/cli (`cli`) or a plugin (`media`, `image`, `web`, `memory`); the CLI package never imports a plugin either."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ PACKAGE = Path(__file__).resolve().parents[1] / "src"
 CLI_PACKAGE = Path(__file__).resolve().parents[2] / "cli" / "cli"
 
 
-FORBIDDEN = ("cli", "media", "image", "web")
-PLUGINS = ("media", "image", "web")
+FORBIDDEN = ("cli", "media", "image", "web", "memory")
+PLUGINS = ("media", "image", "web", "memory")
 
 
 def _is_forbidden(name: str) -> bool:

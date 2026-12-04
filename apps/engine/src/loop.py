@@ -73,8 +73,6 @@ from src.hooks.setup import DEFAULT_REASON, STOP_CONTINUATIONS, HookDecision, Ho
 from src.instructions import Instructions, load_instructions
 from src.ledger import Foreign, LedgerEntry, TurnLedger
 from src.lsp.hub import LspHub
-from src.memory.store import Memories, MemoryStore
-from src.memory.tool import MemoryTool
 from src.mode import Mode
 from src.permissions.config import agent_config_files
 from src.permissions.rules import RuleError, exact_rule_text, resolve_key
@@ -271,8 +269,6 @@ class Agent:
         subagent_label: str = "",
         tasks: WorktreeStore | None = None,
         tasks_max_parallel: int = 4,
-        memory: MemoryStore | None = None,
-        memory_share: float = 0.05,
         plugins: Plugins | None = None,
     ) -> None:
         self.provider = provider
@@ -309,14 +305,6 @@ class Agent:
             self.tools.append(TaskTool(self, list(task_tools), task_max_steps, agents))
         if tasks is not None and role == "main" and not subagent:
             self.tools.append(TasksTool(self, tasks, tasks_max_parallel, task_max_steps, agents))
-        # Persistent memory: the main agent only. The index is read at the start of a session and after each save or
-        # delete (`refresh_memory`); entries a command changed behind our back are held out (`memory.held`).
-        self.memory = memory if role == "main" and not subagent and memory is not None and memory_share > 0 else None
-        self.memory_share = memory_share
-        self.memories = Memories((), ())
-        if self.memory is not None:
-            self.tools.append(MemoryTool(self.memory, lambda: self.memories, self.refresh_memory, lambda: self.watch))
-            self.refresh_memory()
         if self.plugins is not None and self.plugins.has_session_hook:
             self.watch.check(Cause.background())  # before the plugins read their files: a changed one is held first
             self.plugins.session_reset()
@@ -415,10 +403,8 @@ class Agent:
         self._save_error = None
         self._save_failing = False
         self._summary_failed = self._warned_full = False
-        self.refresh_memory(check=True)
         if self.plugins is not None and self.plugins.has_session_hook:
-            if self.memory is None:  # `refresh_memory` checked the watch only when there is a store
-                self.watch.check(Cause.background())
+            self.watch.check(Cause.background())  # before the plugins read their files: a changed one is held first
             self.plugins.session_reset()
         self._hook_notes.clear()  # context for the old session: the new one's SessionStart hook adds its own
         self._undo.clear()
@@ -476,20 +462,6 @@ class Agent:
         note = self._todo_note()
         return total + message_tokens(note) if note is not None else total
 
-    def refresh_memory(self, *, check: bool = False) -> None:
-        """Read the memory folders again: the next request lists what is there now. `check` first looks for a change a
-        background process made, so that entry is held before it is indexed."""
-        if self.memory is not None:
-            if check:
-                self.watch.check(Cause.background())
-            self.memories = self.memory.load()
-
-    def _memory_section(self) -> str | None:
-        if self.memory is None:
-            return None
-        limit = int(self.memory_share * self.provider.context_window) * CHARS_PER_TOKEN
-        return self.memories.section(limit, self.memory.held_snapshot())
-
     def instructions(self) -> Instructions:
         """The AGENTS.md files as they are on disk now, fitted to this model's window; remembered for `estimate`."""
         budget = int(self.instructions_share * self.provider.context_window)
@@ -535,7 +507,6 @@ class Agent:
             instructions=loaded,
             todo=todo,
             skills=skills,
-            memory=self._memory_section(),
             sections=self.plugins.prompt_sections(self.provider.context_window, CHARS_PER_TOKEN) if self.plugins is not None else (),
             agents=task_tool.agents.section() if task_tool is not None else None,
             paths=guard_of(self.ctx).paths,

@@ -71,6 +71,9 @@ class CommandHost(Protocol):
 
     def workflow_active(self) -> bool: ...
 
+    # Optional (read with getattr, not part of the contract): `refusal(command) -> str | None`, the host's busy
+    # line while a turn, a session switch or a workflow blocks `command`, else None.
+
 
 @dataclass(frozen=True)
 class PluginCommand:

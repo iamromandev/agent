@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 from sdk.guardrails.redact import adds_placeholder
 from sdk.guardrails.setup import guard_of
@@ -15,10 +16,7 @@ from sdk.text import escape, escape_display
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
 from sdk.tools.text import TOOL_OUTPUT_LIMIT
 
-from src.memory.store import SCOPES, Memories, MemoryRefused, MemoryStore, Scope, validate
-
-if TYPE_CHECKING:
-    from src.configwatch import Watch
+from memory.store import SCOPES, Memories, MemoryRefused, MemoryStore, Scope, validate
 
 ACTIONS = ("save", "read", "delete", "list")
 _KIND = re.compile(r"\[redacted:([a-z-]+|env:[A-Za-z0-9_]+)\]")
@@ -59,11 +57,11 @@ class MemoryTool(Tool):
     uncancellable: ClassVar[bool | None] = True
     grant_arg: ClassVar[str | None] = "grant"  # rules and "Always": `memory(save:project:use-uv)`, one action, scope and name
 
-    def __init__(self, store: MemoryStore, index: Callable[[], Memories], refresh: Callable[[], None], watch: Callable[[], Watch]) -> None:
+    def __init__(self, store: MemoryStore, index: Callable[[], Memories], refresh: Callable[[], None], own_write: Callable[[Iterable[Path]], AbstractContextManager[None]]) -> None:
         self.store = store
         self._index = index
         self._refresh = refresh
-        self._watch = watch
+        self._own_write = own_write
 
     def key_args(self, args: dict[str, Any]) -> dict[str, Any]:
         name = args.get("name")
@@ -191,7 +189,7 @@ class MemoryTool(Tool):
     async def _write(self, scope: Scope, name: str, action: Callable[[], Path], done: str, summary: str | None = None) -> ToolResult:
         path = self._path(scope, name)
         try:
-            with self._watch().own_write([path]):
+            with self._own_write([path]):
                 await asyncio.to_thread(action)
         except MemoryRefused as exc:
             return ToolResult(str(exc), True, "failed")
