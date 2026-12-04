@@ -133,6 +133,7 @@ cp apps/cli/.env.example apps/cli/.env
 | `AGENT_LSP_WAIT` | `3` | Seconds a `write`/`edit` waits for language-server diagnostics (needs `"lsp": true`) |
 | `AGENT_LSP_START_WAIT` | `10` | Seconds the first call waits for a language server to start |
 | `AGENT_LSP_MAX_DIAGNOSTICS` | `20` | Diagnostics shown per file and server |
+| `AGENT_FORMAT_TIMEOUT` | `10` | Seconds a formatter may run after a `write`/`edit` (needs `"format": true`; read by the `format` plugin) |
 | `AGENT_SEARCH_URL` | unset | SearXNG URL; turns on `web_search` (step 9; read by the `web` plugin, like `AGENT_FETCH_TIMEOUT` and `AGENT_FETCH_MAX_BYTES`) |
 | `AGENT_API_URL` | `http://localhost:8000` | API for `agent health check` |
 
@@ -210,6 +211,7 @@ Type a message and press Enter. The agent asks before it runs a command or chang
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
 | `/init` | Have the model write `AGENTS.md` for this folder |
 | `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`memory` plugin; `AGENT_MEMORY_SHARE=0` or `{"plugins": {"memory": false}}` turns memory off) |
+| `/format` | List the formatters run after `write`/`edit` (`format` plugin; formatting needs `"format": true` in settings, `{"plugins": {"format": false}}` turns the plugin off) |
 | `/permissions`, `/guardrails`, `/hooks`, `/mcp`, `/skills` | Show the loaded rules, sandbox, hooks, MCP servers and skills |
 | `/quit` | Exit |
 
