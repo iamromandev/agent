@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
+from sdk.plugins import WatchReply
 from sdk.text import escape
 
 from src.configwatch import Change, ConfigWatch, TrustRevoked
@@ -26,6 +27,7 @@ from src.fileio import parse_json, read_regular
 from src.mcp.trust import TrustStore, trust_store_path
 from src.memory.store import MemoryStore
 from src.permissions.setup import Rules
+from src.plugins import Plugins
 
 MARKER = "config-changed.json"  # in the agent's data folder: {"marker": 1, "at": <iso time>, "files": [...]}
 MAX_SHOWN = 10  # files named in one warning
@@ -200,8 +202,10 @@ class ConfigGuard:
         lsp: LspControl | None = None,
         format: LspControl | None = None,
         memory: MemoryStore | None = None,
+        plugins: Plugins | None = None,
     ) -> None:
         self._workspace = workspace
+        self.plugins = plugins  # asked about changes in the folders plugins watch (no trust, no marker, no MCP stop)
         self.memory = memory  # persistent memory: a changed entry is held out of the prompt (no trust, no marker)
         self.lsp = lsp
         self.format = format  # the formatter hub: the same two calls as the LSP hub
@@ -339,6 +343,17 @@ class ConfigGuard:
             self.changes.append(seen)
             self._tell(said)
 
+    def _plugin_replies(self, change: Change) -> list[WatchReply]:
+        """What the plugins say about the changed paths under their watched folders (never raises)."""
+        if self.plugins is None or self._watch is None:
+            return []
+        watched = self._watch.watched
+        paths = [p for p in change.paths if watched.area_of(p) == "plugin"]
+        try:
+            return self.plugins.react(paths, change.cause.text, watched.owners)
+        except Exception:
+            return []
+
     def _hold_memory(self, change: Change) -> str:
         """Hold the entries a command changed out of the prompt for the rest of the run; the names for the warning."""
         store = self.memory
@@ -365,15 +380,18 @@ class ConfigGuard:
 
     def _react(self, change: Change, *, nested: bool) -> str:
         areas = change.areas
-        memory = "memory" in areas and self.memory is not None
+        replies = self._plugin_replies(change) if "plugin" in areas else []
+        areas = areas - {"plugin"}
         if "memory" in areas and self.memory is None:
             areas = areas - {"memory"}
-            if not areas:
-                return ""
+        memory = "memory" in areas
+        if not areas:  # only plugin folders (or memory without a store): the plugins' own words
+            return "; ".join(r.alone for r in replies if r.alone)
         if memory:
             held = self._hold_memory(change)
             if areas == {"memory"}:
-                return f"memory changed by {change.cause.text}: {held}; changed memories are left out until the next launch"
+                text = f"memory changed by {change.cause.text}: {held}; changed memories are left out until the next launch"
+                return "; ".join([text, *(r.clause for r in replies if r.clause)])
         project = bool(areas & {"project", "trust"})
         changed_global = "global" in areas
         problems: list[str] = []
@@ -428,6 +446,7 @@ class ConfigGuard:
                 reactions.append("the global marker file was changed by a command")
         if memory:
             reactions.append("changed memories are left out until the next launch")
+        reactions.extend(r.clause for r in replies if r.clause)
         if oauth:
             reactions.append("the MCP logins were changed by a command; the servers that use OAuth are stopped")
         reaction = "; ".join(reactions)

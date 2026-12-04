@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import entry_points
+from pathlib import Path
 from typing import Any, NamedTuple
 
-from sdk.plugins import Plugin, PluginCommand, PluginContext
+from sdk.plugins import Plugin, PluginCommand, PluginContext, WatchReply
 from sdk.text import escape
 from sdk.tools.base import Tool
 
@@ -24,6 +26,8 @@ COMMAND_NAME = re.compile(r"[a-z0-9-]{1,32}")
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 WARNING_LIMIT = 200
 HOOK_TIMEOUT = 5.0  # seconds each plugin `close()` gets at quit
+ALONE_LIMIT = 2000  # a plugin's whole warning (it may list paths); the clause gets WARNING_LIMIT
+MAX_FILES = 5  # changed paths named in a failure reply
 
 
 @dataclass(frozen=True)
@@ -68,10 +72,92 @@ class Plugins:
     warnings: tuple[str, ...] = ()
     commands: tuple[LoadedCommand, ...] = ()
     active: tuple[tuple[str, Any], ...] = ()  # the loaded plugin objects by name, in load order
+    watch_roots: tuple[tuple[str, Path], ...] = ()  # (plugin name, folder) the config watch fingerprints
+    # Hook failures at run time, each reported once per (plugin, hook); read from any thread, so under `lock`.
+    _pending: list[str] = field(default_factory=list, compare=False, repr=False)
+    _reported: set[tuple[str, str]] = field(default_factory=set, compare=False, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, compare=False, repr=False)
 
     @classmethod
     def empty(cls) -> Plugins:
         return cls()
+
+    def _record(self, name: str, hook: str, exc: Exception) -> None:
+        with self._lock:
+            if (name, hook) not in self._reported:
+                self._reported.add((name, hook))
+                self._pending.append(_failed(name, exc))
+
+    def take_warnings(self) -> list[str]:
+        """The hook failures recorded since the last call (each (plugin, hook) only once per run)."""
+        with self._lock:
+            taken, self._pending[:] = list(self._pending), []
+        return taken
+
+    def prompt_sections(self, window: int, chars_per_token: int) -> list[str]:
+        """The non-empty prompt sections of the active plugins in load order; a raising hook gives none."""
+        sections: list[str] = []
+        for name, plugin in self.active:
+            hook = getattr(plugin, "prompt_section", None)
+            if hook is None:
+                continue
+            try:
+                text = hook(window, chars_per_token)
+            except Exception as exc:
+                self._record(name, "prompt_section", exc)
+                continue
+            if isinstance(text, str) and text:
+                sections.append(text)
+        return sections
+
+    @property
+    def has_session_hook(self) -> bool:
+        return any(getattr(plugin, "session_reset", None) is not None for _, plugin in self.active)
+
+    def session_reset(self) -> None:
+        """Tell every active plugin a session starts; a raising hook never stops the others."""
+        for name, plugin in self.active:
+            hook = getattr(plugin, "session_reset", None)
+            if hook is None:
+                continue
+            try:
+                hook()
+            except Exception as exc:
+                self._record(name, "session_reset", exc)
+
+    def react(self, paths: Sequence[Path], cause: str, owner_of: Mapping[Path, str]) -> list[WatchReply]:
+        """Give each plugin the changed paths under its own watched folders. Any thread; never raises."""
+        grouped: dict[str, list[Path]] = {}
+        for path in paths:
+            for root, owner in owner_of.items():
+                if path == root or root in path.parents:
+                    grouped.setdefault(owner, []).append(path)
+                    break
+        replies: list[WatchReply] = []
+        for name, plugin in self.active:
+            mine = grouped.get(name)
+            hook = getattr(plugin, "watch_changed", None)
+            if not mine or hook is None:
+                continue
+            try:
+                reply = hook(list(mine), cause)
+            except Exception as exc:
+                replies.append(self._failure(name, mine, cause, type(exc).__name__))
+                continue
+            if reply is None:
+                continue
+            if isinstance(reply, WatchReply) and isinstance(reply.alone, str) and isinstance(reply.clause, str):
+                replies.append(WatchReply(escape(reply.alone[:ALONE_LIMIT]), _cut(reply.clause)))
+            else:  # the host escapes and cuts what a plugin says; a malformed answer is a plugin failure
+                replies.append(self._failure(name, mine, cause, "invalid reply"))
+        return replies
+
+    @staticmethod
+    def _failure(name: str, mine: Sequence[Path], cause: str, what: str) -> WatchReply:
+        files = ", ".join(escape(str(p)) for p in mine[:MAX_FILES])
+        more = f" and {len(mine) - MAX_FILES} more" if len(mine) > MAX_FILES else ""
+        clause = _cut(f"plugin {name} failed: {what}")
+        return WatchReply(f"{files}{more} changed by {cause}; {clause}", clause)
 
     def busy(self) -> str | None:
         """The first non-empty reason of an active plugin; a raising `busy()` counts as not busy."""
@@ -174,6 +260,7 @@ def load_plugins(
     commands: list[LoadedCommand] = []
     active: list[tuple[str, Any]] = []
     warnings: list[str] = []
+    watch_roots: list[tuple[str, Path]] = []
     taken = set(reserved)
     taken_commands = set(reserved_commands)
     seen: set[str] = set()
@@ -236,7 +323,19 @@ def load_plugins(
                     taken_commands.add(item.name)
                     commands.append(LoadedCommand(name, item))
                     kept_commands.append(item.name)
+        offered_folders = getattr(plugin, "watch_folders", None)
+        if offered_folders is not None:
+            try:
+                folders = list(offered_folders())
+            except Exception as exc:
+                warnings.append(_failed(name, exc))
+                folders = []
+            for folder in folders:
+                if isinstance(folder, Path):
+                    watch_roots.append((name, folder))
+                else:
+                    warnings.append(_cut(f"plugin {name}: watch folder {type(folder).__name__} is not a path; skipped"))
         active.append((name, plugin))
         rows.append(PluginRow(name, source, "loaded", tuple(kept), tuple(kept_commands)))
     warnings.extend(_cut(f"settings: plugins: unknown plugin {name}") for name in sorted(off - known))
-    return Plugins(tuple(rows), tuple(tools), tuple(warnings), tuple(commands), tuple(active))
+    return Plugins(tuple(rows), tuple(tools), tuple(warnings), tuple(commands), tuple(active), tuple(watch_roots))

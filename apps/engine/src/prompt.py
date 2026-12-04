@@ -49,6 +49,7 @@ def build_system_prompt(
     agents: str | None = None,
     paths: ProtectedPaths | None = None,
     memory: str | None = None,
+    sections: Sequence[str] = (),
 ) -> str:
     parts = [
         _ROLE,
@@ -63,6 +64,7 @@ def build_system_prompt(
         parts.append(skills)
     if memory:
         parts.append(memory)
+    parts.extend(sections)  # plugin sections: after the skills and memory, before the agents
     if agents:
         parts.append(agents)
     if instructions is None:

@@ -15,6 +15,7 @@ The reaction to a change lives in `configguard.py`."""
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import errno
 import hashlib
 import itertools
@@ -23,12 +24,14 @@ import os
 import stat
 import threading
 import time
+import unicodedata
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Literal, Protocol
 
+from sdk.guardrails.paths import strip_firmlink
 from sdk.text import escape
 
 from src.fileio import parse_json, read_regular
@@ -42,7 +45,7 @@ _COUNT_DEPTH = 32  # how deep the overflow scan looks
 KEY_CHARS = 80  # a tool's key argument in a cause
 OVERFLOW = "(more entries)"
 
-Area = Literal["project", "global", "trust", "marker", "oauth", "memory"]
+Area = Literal["project", "global", "trust", "marker", "oauth", "memory", "plugin"]
 Kind = Literal["file", "dir", "link", "missing", "error", "overflow", "store"]
 FOLLOWED: frozenset[Area] = frozenset({"global", "trust"})  # areas whose links are followed
 
@@ -113,6 +116,8 @@ class WatchedSet:
     # The MCP OAuth store counts only by the entries of this workspace's remote servers (normalised URLs). The servers
     # are known only after the loaders ran, so the runtime fills this list in (and accepts the store's state) then.
     oauth_urls: list[str] = field(default_factory=list, compare=False)
+    # The folders plugins asked to have watched (area "plugin"): root -> plugin name. Added after launch by `add_roots`.
+    owners: dict[Path, str] = field(default_factory=dict, compare=False)
 
     @classmethod
     def for_run(cls, workspace: Path, env: Mapping[str, str], home: Path, memory: bool = False) -> WatchedSet:
@@ -432,6 +437,20 @@ def _alias(root: Path) -> Path:
         return root
 
 
+def _spellings(path: Path) -> set[str]:
+    """The path as given and resolved, without a macOS firmlink prefix, NFC and lower-cased (APFS ignores case)."""
+    return {unicodedata.normalize("NFC", strip_firmlink(str(p))).lower() for p in (path, _alias(path))}
+
+
+def _overlaps(a: Path, b: Path) -> bool:
+    """Is one of the two folders the other or inside it, in any spelling?"""
+    for x in map(PurePath, _spellings(a)):
+        for y in map(PurePath, _spellings(b)):
+            if x == y or x in y.parents or y in x.parents:
+                return True
+    return False
+
+
 class ConfigWatch:
     """The baseline and the comparisons. Check points call `check`; the agent's own writes call `accept(paths)` or run
     inside `own_write(paths)`. Synchronous and cheap (stat only) so it can run between any two steps; safe to call
@@ -449,6 +468,36 @@ class ConfigWatch:
     @property
     def watched(self) -> WatchedSet:
         return self._watched
+
+    def add_roots(self, owner: str, folders: Sequence[Path]) -> list[str]:
+        """Watch `owner`'s folders (area `plugin`, links not followed). The state now is their baseline: nothing is
+        reported for it. A folder that equals, contains or lies inside an existing root is refused with a warning."""
+        warnings: list[str] = []
+        with self._lock:
+            roots = list(self._watched.roots)
+            owners = dict(self._watched.owners)
+            added: list[Path] = []
+            for folder in folders:
+                shown = f"plugin {escape(owner)}: watched folder {escape(str(folder))}"
+                if not folder.is_absolute():
+                    warnings.append(f"{shown} is not absolute; not watched")
+                    continue
+                clash = next((root for root, _, _ in roots if _overlaps(folder, root)), None)
+                if clash is not None:
+                    other = owners.get(clash)
+                    what = f"plugin {escape(other)}'s" if other is not None else "the agent's config"
+                    warnings.append(f"{shown} overlaps {what}; not watched")
+                    continue
+                roots.append((folder, "plugin", True))
+                owners[folder] = owner
+                added.append(folder)
+            if not added:
+                return warnings
+            self._watched = dataclasses.replace(self._watched, roots=tuple(roots), owners=owners)  # same `oauth_urls` list
+            self._aliases = tuple((root, _alias(root)) for root, _, _ in roots)
+            fresh = fingerprint(WatchedSet(tuple((f, "plugin", True) for f in added), self._watched.workspace), {})
+            self._baseline = {**self._baseline, **fresh}
+        return warnings
 
     def listen(self, on_change: Callable[[Change], None]) -> None:
         """Hear every change from now on, and those seen before there was a listener."""

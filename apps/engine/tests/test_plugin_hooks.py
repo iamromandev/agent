@@ -1,0 +1,294 @@
+"""The optional plugin hooks: prompt section, session reset, watched folders and their reaction."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from sdk.plugins import WatchReply
+from sdk.provider import Done, TextDelta
+from sdk.tools.base import ToolContext
+from src.configwatch import Cause, NullWatch
+from src.events import Notice
+from src.instructions import Instructions
+from src.loop import Agent
+from src.mode import Mode
+from src.plugins import Plugins
+from src.prompt import build_system_prompt
+from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
+
+from tests.test_plugins import Fake, ep, load
+
+
+class Hooked(Fake):
+    """A plugin with the new optional members; `fail` maps a hook name to the exception it raises."""
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        section: str | None = None,
+        folders: Any = (),
+        reply: WatchReply | None = None,
+        fail: dict[str, Exception] | None = None,
+        log: list[Any] | None = None,
+    ) -> None:
+        super().__init__(name)
+        self.section = section
+        self.folders = folders
+        self.reply = reply
+        self.fail = fail or {}
+        self.log = log if log is not None else []
+
+    def prompt_section(self, window: int, chars_per_token: int) -> str | None:
+        self.log.append(("section", self.name, window, chars_per_token))
+        if "prompt_section" in self.fail:
+            raise self.fail["prompt_section"]
+        return self.section
+
+    def session_reset(self) -> None:
+        self.log.append(("reset", self.name))
+        if "session_reset" in self.fail:
+            raise self.fail["session_reset"]
+
+    def watch_folders(self) -> Any:
+        if "watch_folders" in self.fail:
+            raise self.fail["watch_folders"]
+        return self.folders
+
+    def watch_changed(self, paths: Any, cause: str) -> WatchReply | None:
+        self.log.append(("changed", self.name, list(paths), cause))
+        if "watch_changed" in self.fail:
+            raise self.fail["watch_changed"]
+        return self.reply
+
+
+def _load(tmp_path: Path, *plugins: Fake, off: frozenset[str] = frozenset()) -> Plugins:
+    return load(tmp_path, [ep(p.name, p) for p in plugins], off=off)
+
+
+def test_watch_folders_are_read_after_tools_and_bad_items_warn(tmp_path: Path) -> None:
+    # Bug caught: a non-Path item or a raising hook breaking the load, or an off plugin being asked.
+    good = tmp_path / "a"
+    result = _load(
+        tmp_path,
+        Hooked("a", folders=[good]),
+        Hooked("b", folders=["not-a-path", tmp_path / "b"]),
+        Hooked("c", fail={"watch_folders": OSError("nope")}),
+        Hooked("d", folders=[tmp_path / "d"]),
+        off=frozenset({"d"}),
+    )
+    assert result.watch_roots == (("a", good), ("b", tmp_path / "b"))
+    assert any(w.startswith("plugin b") and "watch folder" in w for w in result.warnings)
+    assert "plugin c failed: OSError: nope" in result.warnings
+
+
+def test_prompt_sections_in_load_order_skip_empty_and_pass_the_budget(tmp_path: Path) -> None:
+    log: list[Any] = []
+    plugins = _load(tmp_path, Hooked("a", section="A", log=log), Hooked("b", section=None), Hooked("c", section="", log=log), Hooked("d", section="D"))
+    assert plugins.prompt_sections(1000, 4) == ["A", "D"]
+    assert ("section", "a", 1000, 4) in log
+
+
+def test_a_raising_prompt_section_is_no_section_and_one_warning_only(tmp_path: Path) -> None:
+    # Bug caught: the failure repeating on every request, or the whole prompt failing.
+    plugins = _load(tmp_path, Hooked("a", fail={"prompt_section": ValueError("\x1bbad")}), Hooked("b", section="B"))
+    assert plugins.prompt_sections(10, 4) == ["B"]
+    assert plugins.prompt_sections(10, 4) == ["B"]
+    assert plugins.take_warnings() == ["plugin a failed: ValueError: \\x1bbad"]
+    assert plugins.take_warnings() == []
+
+
+def test_session_reset_calls_every_plugin_and_a_failure_is_one_warning(tmp_path: Path) -> None:
+    log: list[Any] = []
+    plugins = _load(tmp_path, Hooked("a", fail={"session_reset": RuntimeError("x")}, log=log), Hooked("b", log=log))
+    plugins.session_reset()
+    plugins.session_reset()
+    assert [e for e in log if e[0] == "reset"] == [("reset", "a"), ("reset", "b")] * 2
+    assert plugins.take_warnings() == ["plugin a failed: RuntimeError: x"]
+
+
+def test_react_gives_each_plugin_only_its_own_paths_and_the_cause(tmp_path: Path) -> None:
+    log: list[Any] = []
+    a, b = tmp_path / "a", tmp_path / "b"
+    plugins = _load(
+        tmp_path,
+        Hooked("a", folders=[a], reply=WatchReply("alone a", "clause a"), log=log),
+        Hooked("b", folders=[b], reply=None, log=log),
+    )
+    owners = {a: "a", b: "b"}
+    replies = plugins.react([a / "x.md", b / "y.md", a], "bash (ls)", owners)
+    assert replies == [WatchReply("alone a", "clause a")]
+    changed = {e[1]: e[2:] for e in log if e[0] == "changed"}
+    assert changed == {"a": ([a / "x.md", a], "bash (ls)"), "b": ([b / "y.md"], "bash (ls)")}
+
+
+def test_react_turns_a_raising_hook_into_a_failure_reply(tmp_path: Path) -> None:
+    # Bug caught: a plugin bug silencing the change or crashing the guard.
+    a = tmp_path / "a"
+    plugins = _load(tmp_path, Hooked("a", folders=[a], fail={"watch_changed": KeyError("k")}))
+    [reply] = plugins.react([a / "x.md"], "bash (ls)", {a: "a"})
+    assert reply.clause == "plugin a failed: KeyError"
+    assert reply.alone.endswith("changed by bash (ls); plugin a failed: KeyError")
+    assert "x.md" in reply.alone
+
+
+def test_a_plugin_without_the_hooks_is_unchanged(tmp_path: Path) -> None:
+    plugins = _load(tmp_path, Fake("a"))
+    assert plugins.watch_roots == () and plugins.prompt_sections(10, 4) == []
+    plugins.session_reset()
+    assert plugins.react([tmp_path], "x", {}) == [] and plugins.take_warnings() == []
+
+
+
+# --- the agent -----------------------------------------------------------------------------------------------------
+
+
+class LogWatch(NullWatch):
+    def __init__(self, log: list[Any]) -> None:
+        self.log = log
+
+    def check(self, cause: Cause) -> None:
+        self.log.append("check")
+        return None
+
+
+def _agent(tmp_path: Path, plugins: Plugins | None, **options: Any) -> Agent:
+    return Agent(
+        ScriptedProvider([[TextDelta("ok"), Done(1, 1)]], context_window=1000),
+        [],
+        RecordingApprover([]),
+        ToolContext(tmp_path, 5.0),
+        10,
+        recorder=MemoryRecorder(),
+        plugins=plugins,
+        **options,
+    )
+
+
+def test_session_hook_runs_after_a_watch_check_at_init_and_on_reset(tmp_path: Path) -> None:
+    # Bug caught: the plugin re-reading its files before the watch could hold a changed one out.
+    log: list[Any] = []
+    plugins = _load(tmp_path, Hooked("p", log=log))
+    agent = _agent(tmp_path, plugins, watch=LogWatch(log))
+    assert log == ["check", ("reset", "p")]
+    log.clear()
+    agent.reset(recorder=MemoryRecorder())
+    assert log[-2:] == ["check", ("reset", "p")] and log.index(("reset", "p")) > log.index("check")
+
+
+def test_session_hook_follows_the_memory_check_on_reset(tmp_path: Path) -> None:
+    from src.memory.store import MemoryStore
+
+    log: list[Any] = []
+    plugins = _load(tmp_path, Hooked("p", log=log))
+    store = MemoryStore(tmp_path / "w", {"XDG_DATA_HOME": str(tmp_path / "d")}, tmp_path / "h")
+    agent = _agent(tmp_path, plugins, watch=LogWatch(log), memory=store)
+    log.clear()
+    agent.reset(recorder=MemoryRecorder())
+    assert log.index("check") < log.index(("reset", "p"))
+
+
+def test_section_goes_after_skills_and_memory_and_before_agents() -> None:
+    from datetime import date
+
+    prompt = build_system_prompt(
+        Path("/w"), Mode.BUILD, date(2026, 1, 2), "OS", Instructions("INSTR", (), None), skills="SKILLS", memory="MEMORY", agents="AGENTS", sections=["S1", "S2"]
+    )
+    order = [prompt.index(x) for x in ("SKILLS", "MEMORY", "S1", "S2", "AGENTS", "INSTR")]
+    assert order == sorted(order)
+
+
+def test_children_never_get_plugins_or_sections(tmp_path: Path) -> None:
+    # Bug caught: a plugin's section (or reset) reaching the task child, custom agents or workflow children.
+    plugins = _load(tmp_path, Hooked("p", section="SEC"))
+    main = _agent(tmp_path, plugins)
+    assert "SEC" in main._system(Mode.BUILD, Instructions("", (), None)).content
+    for options in ({"role": "task"}, {"subagent": "custom"}):
+        child = _agent(tmp_path, plugins, **options)
+        assert child.plugins is None
+        assert "SEC" not in child._system(Mode.BUILD, Instructions("", (), None)).content
+
+
+async def test_a_raising_prompt_section_is_one_warn_notice_and_no_section(tmp_path: Path) -> None:
+    plugins = _load(tmp_path, Hooked("p", fail={"prompt_section": ValueError("bad")}))
+    agent = _agent(tmp_path, plugins)
+    events: list[Any] = []
+    await agent.run_turn("go", events.append)
+    warns = [e.text for e in events if isinstance(e, Notice) and e.level == "warn"]
+    assert warns == ["plugin p failed: ValueError: bad"]
+    assert "bad" not in agent._system(Mode.BUILD, Instructions("", (), None)).content
+
+
+# --- reply validation, the cheap path, threads ---------------------------------------------------------------------
+
+
+def test_reply_text_is_escaped_and_bad_replies_become_the_failure_reply(tmp_path: Path) -> None:
+    # Bug caught: a plugin writing terminal escapes or newlines into the transcript warning, or a non-str reply
+    # crashing the guard.
+    a = tmp_path / "a"
+    plugins = _load(tmp_path, Hooked("a", folders=[a], reply=WatchReply("x\x1b[2J\nline", "c\x1b")))
+    [reply] = plugins.react([a / "f"], "bash", {a: "a"})
+    assert "\x1b" not in reply.alone + reply.clause and "\n" not in reply.alone
+    assert reply.alone.startswith("x\\x1b[2J") and reply.clause == "c\\x1b"
+
+    bad = _load(tmp_path, Hooked("a", folders=[a], reply=WatchReply(None, 3)))  # ty: ignore[invalid-argument-type]
+    [failure] = bad.react([a / "f"], "bash", {a: "a"})
+    assert failure.clause == "plugin a failed: invalid reply" and failure.alone.endswith("; plugin a failed: invalid reply")
+
+    odd = _load(tmp_path, Hooked("a", folders=[a], reply="text"))  # ty: ignore[invalid-argument-type]
+    assert odd.react([a / "f"], "bash", {a: "a"})[0].clause == "plugin a failed: invalid reply"
+
+
+def test_a_long_alone_text_keeps_its_paths_up_to_a_bigger_limit(tmp_path: Path) -> None:
+    a = tmp_path / "a"
+    text = "p" * 1500
+    plugins = _load(tmp_path, Hooked("a", folders=[a], reply=WatchReply(text, "c")))
+    assert plugins.react([a / "f"], "bash", {a: "a"})[0].alone == text
+
+
+class CountingWatch(NullWatch):
+    def __init__(self) -> None:
+        self.checks = 0
+
+    def check(self, cause: Cause) -> None:
+        self.checks += 1
+        return None
+
+
+def test_no_extra_watch_check_without_a_session_hook(tmp_path: Path) -> None:
+    # Bug caught: every main agent (daemon sessions, memory off) running a check that steals another session's change.
+    for plugins in (Plugins.empty(), _load(tmp_path, Fake("plain"))):
+        watch = CountingWatch()
+        agent = _agent(tmp_path, plugins, watch=watch)
+        agent.reset(recorder=MemoryRecorder())
+        assert watch.checks == 0 and not plugins.has_session_hook
+
+
+def test_check_runs_for_a_session_hook_plugin(tmp_path: Path) -> None:
+    watch = CountingWatch()
+    agent = _agent(tmp_path, _load(tmp_path, Hooked("p")), watch=watch)
+    agent.reset(recorder=MemoryRecorder())
+    assert watch.checks == 2
+
+
+def test_failures_recorded_from_many_threads_are_reported_once(tmp_path: Path) -> None:
+    import threading
+
+    plugins = _load(tmp_path, *(Hooked(f"p{i}", fail={"session_reset": RuntimeError("x")}) for i in range(4)))
+    taken: list[str] = []
+    go = threading.Barrier(8)
+
+    def work() -> None:
+        go.wait()
+        for _ in range(50):
+            plugins.session_reset()
+            taken.extend(plugins.take_warnings())
+
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    taken.extend(plugins.take_warnings())
+    assert sorted(taken) == [f"plugin p{i} failed: RuntimeError: x" for i in range(4)]

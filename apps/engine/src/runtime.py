@@ -393,7 +393,13 @@ def build_runtime(
         if images:
             off, switch_warnings = read_switches(permissions.global_data, permissions.project_data)
             reserved = _BUILTIN_TOOLS
-            loaded = load_plugins(found_plugins, PluginContext(settings, guard, root), off=off, reserved=reserved, reserved_commands=builtins)
+            loaded = load_plugins(
+                found_plugins,
+                PluginContext(settings, guard, root, own_write=config_watch.own_write),
+                off=off,
+                reserved=reserved,
+                reserved_commands=builtins,
+            )
             active = {n for n, _ in loaded.active}
             ignored = tuple(
                 sdk_escape(f"plugin {p.name}: tool {t.name} changes files and cannot be given to subagents; for_children ignored")
@@ -402,7 +408,12 @@ def build_runtime(
                 for t in _tool_types(p)
                 if t.for_children and not child_capable(t)
             )
-            plugins = loaded_plugins = dataclasses.replace(loaded, warnings=(*switch_warnings, *loaded.warnings, *ignored))
+            root_warnings: list[str] = []
+            for owner in dict.fromkeys(o for o, _ in loaded.watch_roots):  # the baseline is the state right now
+                root_warnings += config_watch.add_roots(owner, [f for o, f in loaded.watch_roots if o == owner])
+            plugins = loaded_plugins = dataclasses.replace(
+                loaded, warnings=(*switch_warnings, *loaded.warnings, *ignored, *root_warnings)
+            )
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
@@ -441,7 +452,7 @@ def build_runtime(
             untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub, memory=memory_store)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, format=format_hub, memory=memory_store, plugins=plugins)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         def recorder_factory() -> Recorder:
@@ -478,6 +489,7 @@ def build_runtime(
                 tasks_max_parallel=settings.tasks_max_parallel,
                 memory=memory_store,
                 memory_share=settings.memory_share,
+                plugins=plugins,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs
