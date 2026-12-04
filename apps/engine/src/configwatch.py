@@ -45,7 +45,7 @@ _COUNT_DEPTH = 32  # how deep the overflow scan looks
 KEY_CHARS = 80  # a tool's key argument in a cause
 OVERFLOW = "(more entries)"
 
-Area = Literal["project", "global", "trust", "marker", "oauth", "memory", "plugin"]
+Area = Literal["project", "global", "trust", "marker", "oauth", "plugin"]
 Kind = Literal["file", "dir", "link", "missing", "error", "overflow", "store"]
 FOLLOWED: frozenset[Area] = frozenset({"global", "trust"})  # areas whose links are followed
 
@@ -120,7 +120,7 @@ class WatchedSet:
     owners: dict[Path, str] = field(default_factory=dict, compare=False)
 
     @classmethod
-    def for_run(cls, workspace: Path, env: Mapping[str, str], home: Path, memory: bool = False) -> WatchedSet:
+    def for_run(cls, workspace: Path, env: Mapping[str, str], home: Path) -> WatchedSet:
         """The files and folders a run watches: the project's and the global config (settings, mcp.json, commands,
         skills, agents, workflows), both trust stores and the global marker. Missing ones count (appearing is a
         change). Not `.env`: it is not a trust input."""
@@ -135,12 +135,6 @@ class WatchedSet:
         roots.extend((data / name, "trust", False) for name in ("permission-trust.json", "mcp-trust.json"))
         roots.append((data / "config-changed.json", "marker", False))
         roots.append((data / "mcp-oauth.json", "oauth", False))
-        if memory:
-            from src.memory.store import (
-                memory_dirs,  # function level: the memory package imports the loop's helpers
-            )
-
-            roots.extend((folder, "memory", True) for folder in memory_dirs(workspace, env, home))
         return cls(tuple(roots), workspace)
 
     def area_of(self, path: Path) -> Area:

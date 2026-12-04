@@ -65,7 +65,7 @@ def test_project_settings_switch_a_plugin_off(tmp_path: Path) -> None:
 
 
 def test_plugin_cannot_take_any_builtin_tool_name(tmp_path: Path) -> None:
-    names = ["read", "skill", "task", "memory"]
+    names = ["read", "skill", "task", "lsp"]
     rt = _build(tmp_path, discover([ep("p", Fake("p", names))]), images=True)
     assert rt.plugins.tools == ()
     for name in names:
@@ -263,3 +263,28 @@ def test_plugin_folders_are_watched_quietly_and_own_write_is_the_watchs(tmp_path
         assert told == ["p changed"]
     finally:
         asyncio.run(rt.close())
+
+
+def test_a_plugin_tool_with_a_key_argument_is_known_to_the_rules_probe(tmp_path: Path) -> None:
+    # Bug caught: `memory(save:project:x)` (a plugin tool keyed on a derived argument) reported as a rule that never applies.
+    from typing import ClassVar
+
+    class Keyed(make_tool("memory")):  # ty: ignore[unsupported-base]
+        grant_arg: ClassVar[str | None] = "grant"
+
+    class Keyless(make_tool("plain")):  # ty: ignore[unsupported-base]
+        pass
+
+    class P(Fake):
+        def tool_types(self) -> list[type[Tool]]:
+            return [Keyed, Keyless]
+
+        def tools(self, ctx: PluginContext) -> list[Tool]:
+            return []
+
+    (tmp_path / ".agent").mkdir()
+    rules = {"permissions": {"allow": ["memory(save:project:x)", "plain(x)"]}}
+    (tmp_path / ".agent" / "settings.json").write_text(json.dumps(rules))
+    rt = _build(tmp_path, discover([ep("p", P("p"))]), images=True)
+    shown = [w for w in rt.warnings if "no argument to match" in w]
+    assert len(shown) == 1 and "plain(x)" in shown[0]

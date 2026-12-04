@@ -16,7 +16,6 @@ BUILTINS: dict[str, str] = {
     "plugins": "installed plugins and their tools",
     "format": "formatters that run after write and edit",
     "skills": "loaded skills",
-    "memory": "saved memories (/memory delete <name>)",
     "agents": "loaded subagents",
     "compact": "shrink the context",
     "model": "switch model (/model <name>)",

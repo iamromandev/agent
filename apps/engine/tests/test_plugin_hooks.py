@@ -177,25 +177,13 @@ def test_session_hook_runs_after_a_watch_check_at_init_and_on_reset(tmp_path: Pa
     assert log[-2:] == ["check", ("reset", "p")] and log.index(("reset", "p")) > log.index("check")
 
 
-def test_session_hook_follows_the_memory_check_on_reset(tmp_path: Path) -> None:
-    from src.memory.store import MemoryStore
-
-    log: list[Any] = []
-    plugins = _load(tmp_path, Hooked("p", log=log))
-    store = MemoryStore(tmp_path / "w", {"XDG_DATA_HOME": str(tmp_path / "d")}, tmp_path / "h")
-    agent = _agent(tmp_path, plugins, watch=LogWatch(log), memory=store)
-    log.clear()
-    agent.reset(recorder=MemoryRecorder())
-    assert log.index("check") < log.index(("reset", "p"))
-
-
-def test_section_goes_after_skills_and_memory_and_before_agents() -> None:
+def test_section_goes_after_skills_and_before_agents() -> None:
     from datetime import date
 
     prompt = build_system_prompt(
-        Path("/w"), Mode.BUILD, date(2026, 1, 2), "OS", Instructions("INSTR", (), None), skills="SKILLS", memory="MEMORY", agents="AGENTS", sections=["S1", "S2"]
+        Path("/w"), Mode.BUILD, date(2026, 1, 2), "OS", Instructions("INSTR", (), None), skills="SKILLS", agents="AGENTS", sections=["S1", "S2"]
     )
-    order = [prompt.index(x) for x in ("SKILLS", "MEMORY", "S1", "S2", "AGENTS", "INSTR")]
+    order = [prompt.index(x) for x in ("SKILLS", "S1", "S2", "AGENTS", "INSTR")]
     assert order == sorted(order)
 
 

@@ -15,14 +15,15 @@ MOON := moon
 	media-sync media-check media-check-ci media-test \
 	image-sync image-check image-check-ci image-test \
 	web-sync web-check web-check-ci web-test \
+	memory-sync memory-check memory-check-ci memory-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media:check image:check web:check cli:check
+	$(MOON) run api:check sdk:check engine:check media:check image:check web:check memory:check cli:check
 
-test: # Run the API, SDK, engine, media plugin, image plugin, web plugin and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media:test image:test web:test cli:test
+test: # Run the API, SDK, engine, media plugin, image plugin, web plugin, memory plugin and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media:test image:test web:test memory:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -154,6 +155,19 @@ web-check-ci: # Lint + typecheck the web plugin without fixing anything (what CI
 
 web-test: # Run the web plugin test suite
 	$(MOON) run web:test
+
+## memory plugin — delegates to plugins/memory/moon.yml
+memory-sync: # Install the memory plugin dependencies into plugins/memory/.venv
+	$(MOON) run memory:sync
+
+memory-check: # Lint + typecheck the memory plugin
+	$(MOON) run memory:check
+
+memory-check-ci: # Lint + typecheck the memory plugin without fixing anything (what CI runs)
+	$(MOON) run memory:check-ci
+
+memory-test: # Run the memory plugin test suite
+	$(MOON) run memory:test
 
 ## cli — delegates to apps/cli/moon.yml
 cli-sync: # Install the CLI dependencies into apps/cli/.venv

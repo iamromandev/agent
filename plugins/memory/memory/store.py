@@ -17,11 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from sdk.fileio import read_regular
+from sdk.frontmatter import front_matter
 from sdk.text import escape, escape_display
-
-from src.commands.loader import front_matter
-from src.fileio import read_regular
-from src.permissions.setup import MAX_WARNINGS
 
 Scope = Literal["project", "global"]
 SCOPES: tuple[Scope, ...] = ("project", "global")
@@ -29,6 +27,7 @@ NAME = re.compile(r"[a-z0-9-]{1,64}")
 MAX_DESCRIPTION = 200
 MAX_BODY = 4096
 MAX_FILE_BYTES = 8 * 1024
+MAX_WARNINGS = 20  # more launch warnings than this are a count
 MAX_ENTRIES = 200  # per scope: more are left out (one launch warning)
 _LINE_BREAKS = "\x7f\x85\u2028\u2029"  # DEL and the line separators `str.splitlines` knows
 HEADER = (

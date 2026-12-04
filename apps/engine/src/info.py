@@ -21,7 +21,6 @@ from src.lsp.hub import LspHub
 from src.mcp.config import header_note, shown_url
 from src.mcp.hub import McpHub
 from src.mcp.names import tool_name
-from src.memory.store import Memories, MemoryStore
 from src.permissions.setup import Rules
 from src.plugins import Plugins
 from src.skills.loader import Skills
@@ -150,19 +149,3 @@ def format_summary(fmt: FormatHub | None) -> str:
         return 'formatting is off (set "format": true in settings)'
     lines = [*fmt.listing(), *fmt.warnings]
     return "\n".join(lines) if lines else "No formatters found."
-
-
-def memory_summary(store: MemoryStore | None, memories: Memories | None) -> str:
-    """`/memory`: the saved memories, the launch warnings and the two folders; `No memories.` when there are none."""
-    if store is None or memories is None:
-        return "memory is off in this run"
-    held = store.held
-    lines = [
-        f"{m.scope} {escape_display(m.name)}: {escape_display(' '.join(m.description.split()))}"
-        + (" (changed by a command; left out of the prompt)" if (m.scope, m.name) in held else "")
-        for m in memories.entries
-    ] or ["No memories."]
-    lines += [f"warning: {w}" for w in memories.warnings]
-    lines.append(f"project folder: {escape(str(store.project_dir))}")
-    lines.append(f"global folder: {escape(str(store.global_dir))}")
-    return "\n".join(lines)

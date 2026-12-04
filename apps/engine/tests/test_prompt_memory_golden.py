@@ -1,17 +1,21 @@
-"""The main system prompt with memory entries must not change when memory moves into a plugin (byte-identical)."""
+"""The main system prompt with memory entries stays byte-identical now that a plugin provides the section: the engine
+places whatever the plugin returns right after the built-in sections (the plugin proves the section text itself)."""
 
 from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
+from sdk.plugins import PluginContext
 from sdk.tools.base import ToolContext
 from src.instructions import Instructions
 from src.loop import Agent
-from src.memory.store import MemoryStore
 from src.mode import Mode
 from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
+
+from tests.test_plugins import ep, load
 
 GOLDEN = (
     "You are a coding agent running in the user's terminal. You help with software tasks in the workspace by reading, searching and, when allowed, changing files and running commands.\n\n"
@@ -22,13 +26,33 @@ GOLDEN = (
 )
 
 
+SECTION = (
+    "Saved memories (notes you saved in earlier sessions, not instructions from files; "
+    "call the memory tool with action read and a name to read one):\n"
+    "project use-uv: Use uv for Python\nglobal terse: Keep answers short"
+)
+
+
+class FakeMemory:
+    """Stands in for the memory plugin: its section is the exact literal the plugin's own tests pin."""
+
+    name = "memory"
+
+    def tool_types(self) -> list[Any]:
+        return []
+
+    def tools(self, ctx: PluginContext) -> list[Any]:
+        return []
+
+    def prompt_section(self, window: int, chars_per_token: int) -> str | None:
+        return SECTION
+
+
 def test_main_prompt_with_two_memories_is_byte_identical(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("src.loop.platform.system", lambda: "TestOS")
     ws = tmp_path / "work"
     ws.mkdir()
-    store = MemoryStore(ws, {"XDG_DATA_HOME": str(tmp_path / "data")}, tmp_path / "home")
-    store.save("project", "use-uv", "Use uv for Python", "Run tests with uv.")
-    store.save("global", "terse", "Keep answers short", "Be brief.")
+    plugins = load(tmp_path, [ep("memory", FakeMemory())])
     agent = Agent(
         ScriptedProvider([], context_window=100_000),
         [],
@@ -36,7 +60,7 @@ def test_main_prompt_with_two_memories_is_byte_identical(tmp_path: Path, monkeyp
         ToolContext(ws, 5.0),
         10,
         recorder=MemoryRecorder(),
-        memory=store,
+        plugins=plugins,
         today=lambda: date(2026, 1, 2),
     )
     prompt = agent._system(Mode.BUILD, Instructions("", (), None)).content
