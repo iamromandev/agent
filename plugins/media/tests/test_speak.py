@@ -92,3 +92,8 @@ async def test_a_cancel_kills_the_process_group(
         await task
     await assert_all_gone(*started)
     assert list(workspace.iterdir()) == []
+
+
+def test_speak_work_is_one_call_at_four_seconds(tool: SpeakTool, workspace: Path) -> None:
+    assert tool.work({}, ToolContext(workspace, 5.0)) == (1.0, 4.0)
+    assert tool.takes_pasted is False

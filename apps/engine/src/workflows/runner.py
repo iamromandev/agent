@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import copy
 import json
-import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -17,10 +16,9 @@ from typing import Any
 
 from sdk.events import ToolProgress
 from sdk.guardrails.setup import guard_of
-from sdk.image_inputs import image_dimensions, oriented_size, resolve_input
 from sdk.provider import Message, ProviderError, ToolCall
 from sdk.text import escape_display
-from sdk.tools.base import Tool, ToolContext, ToolResult
+from sdk.tools.base import Tool, ToolContext, ToolResult, Work
 from sdk.tools.paths import InvalidPath, resolve_path
 
 from src.events import (
@@ -31,7 +29,6 @@ from src.events import (
     WorkflowLine,
     WorkflowProgress,
 )
-from src.imagegen import UPSCALE_SCALES, upscale_size
 from src.loop import Agent, Operation
 from src.permissions.setup import Rules
 from src.workflows.estimates import estimate_plan, unit
@@ -59,7 +56,6 @@ REPLY_SHOWN = 200
 ERROR_SHOWN = 200
 ERROR_SAVED = 300
 RUN_ATTEMPTS = 100
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SYSTEM = (
     "Answer with only one JSON value that matches this JSON Schema. No other text and no code fence.\n"
     "JSON Schema:\n{schema}"
@@ -268,46 +264,10 @@ class WorkflowRunner:
         except PlanError as exc:
             raise _Failed(f"workflow {wf.name} failed at plan: {self._text(str(exc))}") from exc
 
-    @staticmethod
-    def _scale(args: dict[str, Any]) -> int:
-        scale = args.get("scale")
-        return scale if type(scale) is int and scale in UPSCALE_SCALES else 2
-
-    def _source_pixels(self, args: dict[str, Any]) -> int | None:
-        """Output pixels of an `upscale_image` call, from its source file's size (None when it cannot be read)."""
-        ref = args.get("image")
-        if not isinstance(ref, str) or ref.startswith("clipboard:"):
-            return None
-        try:
-            item = resolve_input(ref, self._ctx)
-        except Exception:
-            return None
-        if isinstance(item, ToolResult):
-            return None
-        width, height = oriented_size(item)
-        try:
-            out_w, out_h = upscale_size(width, height, self._scale(args))
-        except ArithmeticError:
-            return None
-        return out_w * out_h
-
-    def _output_pixels(self, args: dict[str, Any]) -> int | None:
-        """Pixels of the PNG a call wrote at its `path`, from the header (None when it is not a readable PNG)."""
-        raw = args.get("path")
-        if not isinstance(raw, str):
-            return None
-        try:
-            fd = os.open(resolve_path(self._ctx, raw), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        except (OSError, InvalidPath):
-            return None
-        try:
-            head = os.read(fd, 32)
-        except OSError:
-            return None
-        finally:
-            os.close(fd)
-        size = image_dimensions("png", head) if head.startswith(PNG_SIGNATURE) else None
-        return size[0] * size[1] if size else None
+    def _work_of(self, tool: str, args: dict[str, Any], done: bool) -> Work | None:
+        """The offered tool's own time estimate (None for an unknown tool or one that gives none)."""
+        found = next((t for t in self._tools() if t.name == tool), None)
+        return found.work(args, self._ctx, done) if found is not None else None
 
     def _summary(
         self,
@@ -321,7 +281,7 @@ class WorkflowRunner:
         counts: dict[str, int] = {}
         for call in calls:
             counts[call.tool] = counts.get(call.tool, 0) + 1
-        seconds, source = estimate_plan(calls, self._timings, self._source_pixels)
+        seconds, source = estimate_plan(calls, self._timings, self._work_of)
         return PlanSummary(wf.name, rel, run, tuple(calls), counts, seconds, source, notes, reused)
 
     # -- running -------------------------------------------------------------------------------
@@ -660,7 +620,7 @@ class WorkflowRunner:
             self._save(folder, manifest, run, name, rel, "running")
             if not timing_failed:
                 try:  # a timing record must never stop a run after a call that worked
-                    key, amount = unit(call.tool, call.args, self._output_pixels)
+                    key, amount, _ = unit(call.tool, call.args, self._work_of, True)
                     self._timings.add(key, (time.monotonic() - started) / amount)
                 except Exception as exc:
                     timing_failed = True

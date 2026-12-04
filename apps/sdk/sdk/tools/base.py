@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Protocol
 
 from sdk.provider import Image, ToolSpec
 
@@ -35,7 +35,7 @@ class ToolContext:
     protected_ok: bool = False  # set per call by the loop: the user allowed this call to read the protected file it names
     has_vision: Callable[[], Awaitable[bool]] | None = None  # set per call by the loop; asked only once `read` found an image; None: no
     model: str = ""  # set per call by the loop with `has_vision`: the model that gets the result
-    pasted: tuple[Image, ...] = ()  # set per call by the loop for edit_image: the images the turn's message carried (clipboard:N)
+    pasted: tuple[Image, ...] = ()  # set per call by the loop for tools with `takes_pasted`: the turn's pasted images (clipboard:N)
     env_extra: Mapping[str, str] = field(default_factory=dict)  # added to what `bash` and git-using tools run with: a `tasks` child's git ceiling
 
 
@@ -64,6 +64,13 @@ class Prepared:
     target: Path | None = None
 
 
+class Work(NamedTuple):
+    """What a call costs in a workflow's time estimate."""
+
+    amount: float  # units of this call: pixels x steps, scenes, 1
+    rate: float  # default seconds per unit, until this machine has records
+
+
 class Tool(ABC):
     name: ClassVar[str]
     description: ClassVar[str]
@@ -73,6 +80,12 @@ class Tool(ABC):
     # A cancel waits for the call to finish (it changes files in a thread that cannot be stopped). None: as `mutating`.
     uncancellable: ClassVar[bool | None] = None
     grant_arg: ClassVar[str | None] = None  # "Always" covers only calls with the same value of this argument
+    takes_pasted: ClassVar[bool] = False  # the loop sets ctx.pasted for its calls and names it in the pasted note
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        """The call's cost for a workflow's time estimate. None: one call at 30 s. `done` is True when the call has
+        finished and the amount is the one measured from its result."""
+        return None
 
     def is_mutating(self, args: Mapping[str, Any]) -> bool:
         """Whether this call (not the tool) is refused in plan mode. A tool whose read actions are harmless overrides it;

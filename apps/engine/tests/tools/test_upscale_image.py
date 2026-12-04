@@ -98,3 +98,44 @@ async def test_a_source_too_small_for_the_scale_is_refused_before_any_process(
     assert result.summary == "invalid"
     assert "the output would be 0\u00d70" in result.output
     assert f"{scale}\u00d7" in result.output and "the shorter side must be at least" in result.output
+
+
+# --- takes_pasted and the workflow estimate ----------------------------------------------------------------------
+
+
+async def test_a_pasted_source_through_the_loop_flag_and_a_bad_label_lists_the_pastes(
+    tool: UpscaleImageTool, ctx: ToolContext
+) -> None:
+    assert tool.takes_pasted is True
+    pasted = dataclasses.replace(ctx, pasted=(Image("png", png(40, 40), "clipboard"),))
+    result = await _prepare(tool, pasted, image="clipboard:3")
+    assert isinstance(result, ToolResult) and result.is_error and "clipboard:1" in result.output
+
+
+def test_work_plan_time_is_the_output_pixels_of_the_source(tool: UpscaleImageTool, ctx: ToolContext) -> None:
+    assert tool.work({"image": "a.png", "scale": 2}, ctx) == (1024 * 1024, 6.1e-5)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"image": "clipboard:1", "scale": 3},
+        {"image": "missing.png", "scale": 3},
+        {"image": 5, "scale": 3},
+    ],
+)
+def test_work_assumes_a_1024_source_when_the_source_is_not_known(
+    tool: UpscaleImageTool, ctx: ToolContext, args: dict[str, Any]
+) -> None:
+    assert tool.work(args, ctx) == ((1024 * 3) ** 2, 6.1e-5)
+
+
+def test_work_scale_that_is_not_2_3_or_4_counts_as_2(tool: UpscaleImageTool, ctx: ToolContext) -> None:
+    assert tool.work({"image": "clipboard:1", "scale": 7}, ctx) == ((1024 * 2) ** 2, 6.1e-5)
+
+
+def test_work_done_is_the_pixels_of_the_png_that_was_written(tool: UpscaleImageTool, ctx: ToolContext) -> None:
+    (ctx.workspace / "out.png").write_bytes(png(300, 200))
+    args = {"image": "a.png", "path": "out.png", "scale": 2}
+    assert tool.work(args, ctx, True) == (300 * 200, 6.1e-5)
+    assert tool.work({**args, "path": "nope.png"}, ctx, True) == (1024 * 1024, 6.1e-5)

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from sdk.events import ToolProgress
-from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult, Work
 from sdk.tools.paths import resolve_path
 
 from src.testing.fakes import Gate
@@ -67,9 +67,15 @@ class WriteFileTool(Tool):
 class GenerateImage(WriteFileTool):
     name: ClassVar[str] = "generate_image"
 
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        return Work(float(args.get("width", 1024) * args.get("height", 1024) * args.get("steps", 9)), 4.24e-5)
+
 
 class Speak(WriteFileTool):
     name: ClassVar[str] = "speak"
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        return Work(1.0, 4.0)
 
 
 class AssembleVideo(WriteFileTool):
@@ -79,6 +85,10 @@ class AssembleVideo(WriteFileTool):
         "properties": {"path": {"type": "string"}, "scenes": {"type": "array"}},
         "required": ["path"],
     }
+
+    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
+        scenes = args.get("scenes")
+        return Work(float(len(scenes) if isinstance(scenes, list) and scenes else 1), 6.5)
 
 
 class SlowTool(WriteFileTool):
