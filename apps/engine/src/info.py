@@ -139,6 +139,7 @@ def plugins_summary(plugins: Plugins, *, offered: bool = True) -> str:
     for row in plugins.rows:
         lines.append(f"{escape_display(row.name)} ({row.source}) {escape_display(row.state)}")
         lines.extend(f"  {escape_display(tool)}" for tool in row.tools)
+        lines.extend(f"  /{escape_display(command)}" for command in row.commands)
     lines.extend(escape_display(w) for w in plugins.warnings)
     return "\n".join(lines) if lines else "No plugins."
 

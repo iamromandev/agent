@@ -57,3 +57,85 @@ def test_plugin_cannot_take_any_builtin_tool_name(tmp_path: Path) -> None:
     assert rt.plugins.tools == ()
     for name in names:
         assert f"plugin p: tool {name} already exists; skipped" in rt.plugins.warnings
+
+
+# --- commands and hooks ----------------------------------------------------------------------------------------
+
+
+def _open(ws: Path, found: list, builtins: set[str] | None = None) -> Runtime:
+    return build_runtime(
+        ws, builtins or set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), plugins_found=found, images=True
+    )
+
+
+def test_plugin_command_name_skips_a_custom_command_and_off_plugin_reserves_nothing(tmp_path: Path) -> None:
+    from tests.test_plugins import Rich, cmd
+
+    (tmp_path / ".agent" / "commands").mkdir(parents=True)
+    (tmp_path / ".agent" / "commands" / "hello.md").write_text("say hi")
+    (tmp_path / ".agent" / "commands" / "quiet.md").write_text("shh")
+    (tmp_path / ".agent" / "settings.json").write_text(json.dumps({"plugins": {"off": False}}))
+    on = Rich("on", [cmd("hello"), cmd("model")])
+    off = Rich("off", [cmd("quiet")])
+    rt = _open(tmp_path, discover([ep("on", on), ep("off", off)]), {"model"})
+    asyncio.run(rt.close())
+    assert [c.command.name for c in rt.plugins.commands] == ["hello"]
+    assert "hello" not in rt.commands.by_name and "quiet" in rt.commands.by_name
+    assert any("hello" in w and "skipped" in w for w in rt.commands.warnings)
+    assert "plugin on: command model already exists; skipped" in rt.warnings
+    assert off.order == []  # an off plugin's hooks are never called
+
+
+def test_close_runs_plugin_hook_first_then_kill_and_failures_are_late_warnings(tmp_path: Path) -> None:
+    from tests.test_plugins import Rich
+
+    a = Rich("a", hooks={"close": RuntimeError("x"), "kill": OSError("y")})
+    b = Rich("b")
+    rt = _open(tmp_path, discover([ep("a", a), ep("b", b)]))
+    asyncio.run(rt.close())
+    rt.kill_all()
+    assert a.order == ["close", "kill"] and b.order == ["close", "kill"]
+    assert rt.late_warnings == ["plugin a failed: RuntimeError: x", "plugin a failed: OSError: y"]
+
+
+def test_close_awaits_the_plugin_hook_before_the_other_cleanup(tmp_path: Path) -> None:
+    from tests.test_plugins import Rich
+
+    order: list[str] = []
+
+    class Slow(Rich):
+        async def close(self) -> None:
+            await asyncio.sleep(0.01)
+            order.append("plugin close done")
+
+    rt = _open(tmp_path, discover([ep("a", Slow("a"))]))
+    real = rt.hook_runner.kill_all
+    rt.hook_runner.kill_all = lambda: (order.append("hook kill_all"), real())[1]  # ty: ignore[invalid-assignment]
+    asyncio.run(rt.close())
+    assert order == ["plugin close done", "hook kill_all"]
+
+
+def test_abort_kills_plugins(tmp_path: Path) -> None:
+    from tests.test_plugins import Rich
+
+    a = Rich("a", hooks={"kill": OSError("y")})
+    rt = _open(tmp_path, discover([ep("a", a)]))
+    rt.abort()
+    assert a.order == ["kill"]
+    asyncio.run(rt.close())
+
+
+def test_a_failed_launch_kills_the_loaded_plugins_and_raises_the_original(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import src.runtime as runtime
+
+    from tests.test_plugins import Rich
+
+    a = Rich("a", hooks={"kill": OSError("y")})
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise ValueError("late step")
+
+    monkeypatch.setattr(runtime, "_last_check", boom)
+    with pytest.raises(ValueError, match="late step"):
+        _open(tmp_path, discover([ep("a", a)]))
+    assert a.order == ["kill"]

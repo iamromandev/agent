@@ -157,11 +157,14 @@ class Runtime:
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
     memory: MemoryStore | None = None  # persistent memory: the app's main agent only, when the share is above 0 and the store is usable
     plugins: Plugins = field(default_factory=Plugins.empty)  # installed plugins (the app only): rows, tools, warnings
+    late_warnings: list[str] = field(default_factory=list)  # from plugin hooks at quit: printed on stderr after `kill_all`
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
         if self.images is not None:
             self.images.kill_all()  # a warm-up's mflux (a no-op once `close` ran)
+        with contextlib.suppress(Exception):
+            self.late_warnings.extend(self.plugins.kill())  # a plugin's kill hook; a failure is a warning
         self.hook_runner.kill_all()  # nor a hook (a no-op once `close` ran)
         if self.lsp is not None:
             self.lsp.kill_all()  # a language server's process group (a no-op once `close` ran)
@@ -179,6 +182,8 @@ class Runtime:
 
     def abort(self) -> None:
         """Close the web and search clients of a launch that failed before it could be closed (no loop is running)."""
+        with contextlib.suppress(Exception):
+            self.plugins.kill()
         _abort(self.web, self.search)
 
 
@@ -308,6 +313,7 @@ def build_runtime(
     store = SessionStore(sessions, root)
     web = WebClient(settings.fetch_timeout, settings.fetch_max_bytes)
     search: SearxClient | None = None
+    loaded_plugins = Plugins.empty()  # for the failure path below
     try:
         search = SearxClient(settings.search_url, settings.fetch_timeout) if settings.search_url else None
         mcp_store = TrustStore(trust_store_path())
@@ -443,8 +449,8 @@ def build_runtime(
         if images:
             off, switch_warnings = read_switches(permissions.global_data, permissions.project_data)
             reserved = _BUILTIN_TOOLS
-            loaded = load_plugins(found_plugins, PluginContext(settings, guard, root), off=off, reserved=reserved)
-            plugins = dataclasses.replace(loaded, warnings=(*switch_warnings, *loaded.warnings))
+            loaded = load_plugins(found_plugins, PluginContext(settings, guard, root), off=off, reserved=reserved, reserved_commands=builtins)
+            plugins = loaded_plugins = dataclasses.replace(loaded, warnings=(*switch_warnings, *loaded.warnings))
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
@@ -463,7 +469,7 @@ def build_runtime(
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)
         # lives for the whole run; /new and session switches do not touch it
         manager = TerminalManager(root, guard=guard) if terminals else None
-        commands = load_commands(root, builtins, hold_global=global_held)  # read once, like the settings files
+        commands = load_commands(root, {*builtins, *(c.command.name for c in plugins.commands)}, hold_global=global_held)  # read once, like the settings files
         held = HeldGlobal(guard.held_keep_env, commands.held, skills.held, agents.held, workflows.held)
         oauth_store = OAuthStore(oauth_store_path(), root, own_write=config_watch.own_write)
         config_watch.watched.oauth_urls.extend(normalise_url(s.url) for s in setup.servers if s.url is not None)
@@ -542,10 +548,14 @@ def build_runtime(
         # (the first listener hears it).
         _last_check(config_watch)
 
+        late_warnings: list[str] = []
+
         async def close() -> None:
             with contextlib.suppress(Exception):  # a failing check must not keep the cleanup below from running
                 config_watch.check(Cause.background())  # first: a process that outlived the last turn, before anything is stopped
                 await config_guard.settle()  # the servers the reaction stops
+            with contextlib.suppress(Exception):
+                late_warnings.extend(await plugins.close())  # a plugin may own a background job: stop it before the rest
             if puller is not None:
                 await puller.cancel()  # first: it may be downloading, and its mflux must not outlive the run
             paste.remove()
@@ -616,7 +626,10 @@ def build_runtime(
             tasks=tasks_store,
             memory=memory_store,
             plugins=plugins,
+            late_warnings=late_warnings,
         )
     except BaseException:
+        with contextlib.suppress(Exception):
+            loaded_plugins.kill()  # a plugin may already own a background job
         _abort(web, search)  # setup failed before anyone could close them (no loop is running here)
         raise
