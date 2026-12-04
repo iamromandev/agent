@@ -79,6 +79,7 @@ from src.mode import Mode
 from src.permissions.config import agent_config_files
 from src.permissions.rules import RuleError, exact_rule_text, resolve_key
 from src.permissions.setup import Rules, RuleSavedNotTrusted
+from src.plugins import Plugins
 from src.prompt import build_system_prompt, build_task_prompt
 from src.provider.vision import VisionCheck
 from src.session import NullRecorder, Recorder, ToolMeta
@@ -272,6 +273,7 @@ class Agent:
         tasks_max_parallel: int = 4,
         memory: MemoryStore | None = None,
         memory_share: float = 0.05,
+        plugins: Plugins | None = None,
     ) -> None:
         self.provider = provider
         # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
@@ -286,6 +288,8 @@ class Agent:
         self.format = format if role == "main" and not subagent else None  # formatters after write/edit: the main agent only
         # The config watch: checked around every tool call and at the end of a turn; a child shares its parent's.
         self.watch: Watch = watch if watch is not None else NullWatch()
+        # Plugin hooks (prompt sections, session reset): the main agent only, never a child or a custom agent.
+        self.plugins = plugins if role == "main" and not subagent else None
         # A child that runs the calls of an approved workflow plan: the approval dialog is skipped for a call this
         # says yes to (never for a protected-path ask or a guarded settings write).
         self.preapproved = preapproved
@@ -313,6 +317,9 @@ class Agent:
         if self.memory is not None:
             self.tools.append(MemoryTool(self.memory, lambda: self.memories, self.refresh_memory, lambda: self.watch))
             self.refresh_memory()
+        if self.plugins is not None and self.plugins.has_session_hook:
+            self.watch.check(Cause.background())  # before the plugins read their files: a changed one is held first
+            self.plugins.session_reset()
         if self.lsp is not None and lsp_nav:  # navigation (`lsp`): the app's main agent, where there is a hub
             self.tools.append(LspTool(self.lsp))
         self._extra_tools = extra_tools  # asked at every use: tools that come and go while the agent runs (MCP)
@@ -409,6 +416,10 @@ class Agent:
         self._save_failing = False
         self._summary_failed = self._warned_full = False
         self.refresh_memory(check=True)
+        if self.plugins is not None and self.plugins.has_session_hook:
+            if self.memory is None:  # `refresh_memory` checked the watch only when there is a store
+                self.watch.check(Cause.background())
+            self.plugins.session_reset()
         self._hook_notes.clear()  # context for the old session: the new one's SessionStart hook adds its own
         self._undo.clear()
         self._forget_ledger()
@@ -525,6 +536,7 @@ class Agent:
             todo=todo,
             skills=skills,
             memory=self._memory_section(),
+            sections=self.plugins.prompt_sections(self.provider.context_window, CHARS_PER_TOKEN) if self.plugins is not None else (),
             agents=task_tool.agents.section() if task_tool is not None else None,
             paths=guard_of(self.ctx).paths,
         )
@@ -1204,6 +1216,9 @@ class Agent:
         dropped must not make the next message look already counted.
         """
         system = self._system(mode)
+        if self.plugins is not None:
+            for text in self.plugins.take_warnings():  # a plugin hook failed since the last request
+                emit(Notice("warn", text))
         specs = [t.spec() for t in self.tools_for(mode)]
         messages = [system, *self.history]
         notes = [n.content for n in (self._hook_note(), self._todo_note()) if n is not None]

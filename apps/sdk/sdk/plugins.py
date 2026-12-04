@@ -12,6 +12,24 @@ Optional members, read with `getattr` (they are not in the protocol, so a tools-
 - `async close() -> None`: shutdown hook, called first when the app quits; it gets 5 seconds.
 - `kill() -> None`: synchronous kill hook, called in the final cleanup. It may run after `close()` already ran and
   when the launch failed, so it must be safe to call more than once.
+- `prompt_section(window: int, chars_per_token: int) -> str | None`: a section of the main agent's system prompt,
+  placed after the skills section and before the agents section; asked each time the prompt is built (`window` is the
+  model's context window in tokens). None or empty adds nothing. It may be called more than once per request and
+  from a worker thread (the context estimate builds the prompt too), so keep it cheap and thread-safe. A failure
+  gives no section and one warning that shows at the next request. Never asked for `task` children, custom agents
+  or workflow children.
+- `session_reset() -> None`: called when the main agent starts and on every reset (`/new`, `/clear`, session switch,
+  resume), always after a config-watch check.
+- `watch_folders() -> Sequence[Path]`: folders the config watch fingerprints for this plugin (read once, right after
+  `tools(ctx)`; links are not followed; the state at launch is the baseline).
+- `watch_changed(paths: Sequence[Path], cause: str) -> WatchReply | None`: called when something changed in those
+  folders that the plugin did not write itself (`PluginContext.own_write`). `paths` are only this plugin's, `cause` is
+  already escaped. It may run on any thread. None says nothing. Both texts of a `WatchReply` must be `str`: the
+  host escapes them (control characters written out) and cuts `alone` to 2,000 and `clause` to 200 characters; any
+  other answer is reported as a plugin failure. Folders must be absolute and must not overlap the agent's config or
+  another plugin's. A plugin's folders never revoke trust.
+
+A hook that raises is one launch or run warning `plugin <name> failed: <Class>: <text>` and never breaks the host.
 
 `PluginContext.warn` is collected only during `tools(ctx)`; a later call is ignored. Text a plugin hands to the host
 (notices, status, the busy reason, help) is escaped and cut by the host.
@@ -19,7 +37,9 @@ Optional members, read with `getattr` (they are not in the protocol, so a tools-
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+import contextlib
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, Protocol, runtime_checkable
@@ -59,11 +79,25 @@ class PluginCommand:
     run: Callable[[str, CommandHost], Awaitable[None]]  # (text after the name, stripped; host)
 
 
+@dataclass(frozen=True)
+class WatchReply:
+    """A plugin's answer to a change in its watched folders (the host escapes and cuts both texts)."""
+
+    alone: str  # the whole warning when only this plugin's folders changed
+    clause: str  # appended to the engine's warning when engine areas changed too
+
+
+def _no_own_write(paths: Iterable[Path]) -> AbstractContextManager[None]:
+    return contextlib.nullcontext()
+
+
 class PluginContext(NamedTuple):
     settings: Any  # the engine's `Settings` (typed loosely: the SDK never imports the engine)
     guard: Guardrails
     root: Path
     warn: Callable[[str], None] = _ignore  # a launch warning; the loader shows it as "plugin <name>: <text>"
+    # Wrap a write of watched files: `with ctx.own_write([paths]): ...` so the config watch accepts them silently.
+    own_write: Callable[[Iterable[Path]], AbstractContextManager[None]] = _no_own_write
 
 
 @runtime_checkable

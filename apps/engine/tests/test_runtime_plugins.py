@@ -13,6 +13,7 @@ from sdk.plugins import PluginContext
 from sdk.tools.base import Tool
 from src.commands.builtins import BUILTINS
 from src.config.settings import get_settings
+from src.configwatch import Cause
 from src.plugins import discover
 from src.runtime import Runtime, build_runtime
 from src.testing.fakes import FakeCatalog, ScriptedProvider
@@ -220,3 +221,45 @@ def test_mutating_for_children_tool_never_reaches_a_child(tmp_path: Path) -> Non
     assert any(w == "plugin p: tool mut_tool changes files and cannot be given to subagents; for_children ignored" for w in rt.warnings)
     # a plugin tool named like a built-in is skipped; the child's `read` is the built-in
     assert all(type(t) is ReadTool for t in task._tools if t.name == "read")
+
+
+# --- watched folders and own writes ----------------------------------------------------------------------------
+
+
+def test_plugin_folders_are_watched_quietly_and_own_write_is_the_watchs(tmp_path: Path) -> None:
+    # Bug caught: roots never registered, a baseline that reports the existing files, or an own_write that is not
+    # the watch's (the plugin's own saves would then warn).
+    from sdk.plugins import WatchReply
+
+    from tests.test_plugin_hooks import Hooked
+
+    folder = tmp_path / "plugdata"
+    folder.mkdir()
+    (folder / "a.md").write_text("one")
+    seen: list[PluginContext] = []
+
+    class Spy(Hooked):
+        def tools(self, ctx: PluginContext) -> list[Tool]:
+            seen.append(ctx)
+            return []
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    overlapping = ws / ".agent" / "skills" / "x"
+    plugin = Spy("p", folders=[folder, overlapping], reply=WatchReply("p changed", "c"))
+    rt = _open(ws, discover([ep("p", plugin)]))
+    try:
+        assert seen[0].own_write == rt.config_watch.own_write
+        assert rt.config_watch.watched.owners == {folder: "p"}
+        assert any("overlaps the agent's config" in w for w in rt.plugins.warnings)
+        assert rt.config_watch.check(Cause.background()) is None
+        told: list[str] = []
+        rt.config_guard.listeners.append(told.append)
+        with rt.config_watch.own_write([folder / "a.md"]):
+            (folder / "a.md").write_text("two")
+        assert told == []
+        (folder / "a.md").write_text("three")
+        rt.config_watch.check(Cause.background())
+        assert told == ["p changed"]
+    finally:
+        asyncio.run(rt.close())

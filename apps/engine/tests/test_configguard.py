@@ -19,6 +19,7 @@ from src.lsp.hub import LspHub
 from src.mcp.trust import TrustStore
 from src.permissions.config import project_settings_path
 from src.permissions.setup import Rules, prepare
+from src.plugins import Plugins
 from src.testing.lsp_fakes import fake_lsp
 
 
@@ -73,7 +74,9 @@ class Env:
         rules.trust_project()
         return rules
 
-    def guard(self, rules: Rules, lsp: LspHub | None = None, format: FormatHub | None = None) -> ConfigGuard:
+    def guard(
+        self, rules: Rules, lsp: LspHub | None = None, format: FormatHub | None = None, plugins: Plugins | None = None
+    ) -> ConfigGuard:
         guard = ConfigGuard(
             self.workspace,
             rules,
@@ -83,6 +86,7 @@ class Env:
             home=self.tmp / "home",
             lsp=lsp,
             format=format,
+            plugins=plugins,
         )
         guard.listeners.append(self.warnings.append)
         return guard
@@ -165,3 +169,116 @@ async def test_ac10_a_global_settings_change_stops_the_global_lsp_servers_only(
     assert env.warnings[0].endswith("; LSP servers stopped")
     await hub.close()
     await assert_all_gone(proj_pid)
+
+
+# --- plugin folders ----------------------------------------------------------------------------------------------
+
+
+def _plugin(env: Env, **kwargs: object) -> tuple[Plugins, Path]:
+    from tests.test_plugin_hooks import Hooked
+    from tests.test_plugins import ep, load
+
+    folder = env.tmp / "plug"
+    folder.mkdir()
+    plugin = Hooked("p", folders=[folder], **kwargs)  # ty: ignore[invalid-argument-type]
+    return load(env.tmp, [ep("p", plugin)]), folder
+
+
+async def test_a_change_in_only_a_plugin_folder_warns_with_the_plugins_text_and_touches_nothing_else(env: Env) -> None:
+    from sdk.plugins import WatchReply
+
+    plugins, folder = _plugin(env, reply=WatchReply("p says: changed", "p clause"))
+    rules = env.rules()
+    env.marker.write(["old"])
+    guard = env.guard(rules, plugins=plugins)
+    watch = env.watch(guard)
+    watch.add_roots("p", [folder])
+    before = (env.data / "config-changed.json").read_text()
+
+    (folder / "n.md").write_text("x")
+    watch.check(Cause.background())
+    await guard.settle()
+
+    assert env.warnings == ["p says: changed"]
+    assert _allowed(rules) and not rules.revoked  # no trust revoked
+    assert (env.data / "config-changed.json").read_text() == before  # no marker write
+    assert env.stopped == [] and env.mcp.withdrawn == []
+
+
+async def test_plugin_clause_joins_the_engine_warning_when_the_project_changed_too(env: Env) -> None:
+    from sdk.plugins import WatchReply
+
+    plugins, folder = _plugin(env, reply=WatchReply("alone", "p clause"))
+    rules = env.rules()
+    guard = env.guard(rules, plugins=plugins)
+    watch = env.watch(guard)
+    watch.add_roots("p", [folder])
+
+    (folder / "n.md").write_text("x")
+    project_settings_path(env.workspace).write_text("{}")
+    watch.check(Cause.background())
+    await guard.settle()
+
+    assert len(env.warnings) == 1
+    assert env.warnings[0].startswith("config changed by ") and "p clause" in env.warnings[0] and "alone" not in env.warnings[0]
+    assert not _allowed(rules)  # the project change still revoked trust
+
+
+async def test_a_raising_watch_changed_gives_a_failure_warning(env: Env) -> None:
+    plugins, folder = _plugin(env, fail={"watch_changed": RuntimeError("x")})
+    guard = env.guard(env.rules(), plugins=plugins)
+    watch = env.watch(guard)
+    watch.add_roots("p", [folder])
+
+    (folder / "n.md").write_text("x")
+    watch.check(Cause.background())
+
+    assert len(env.warnings) == 1 and "plugin p failed: RuntimeError" in env.warnings[0]
+
+
+async def test_a_silent_plugin_says_nothing(env: Env) -> None:
+    plugins, folder = _plugin(env, reply=None)
+    guard = env.guard(env.rules(), plugins=plugins)
+    watch = env.watch(guard)
+    watch.add_roots("p", [folder])
+
+    (folder / "n.md").write_text("x")
+    watch.check(Cause.background())
+
+    assert env.warnings == [] and guard.changes == []
+
+
+async def test_a_plugin_and_memory_change_keep_the_memory_text_and_add_the_clause(env: Env) -> None:
+    from sdk.plugins import WatchReply
+    from src.memory.store import MemoryStore
+
+    plugins, folder = _plugin(env, reply=WatchReply("alone", "p clause"))
+    store = MemoryStore(env.workspace, env.xdg, env.tmp / "home")
+    store.save("global", "keep", "Kept", "body")
+    guard = ConfigGuard(env.workspace, env.rules(), env.mcp, [env.perm_store, env.mcp_store], env.marker, home=env.tmp / "home", memory=store, plugins=plugins)
+    guard.listeners.append(env.warnings.append)
+    watch = ConfigWatch(WatchedSet.for_run(env.workspace, env.xdg, env.tmp / "home", memory=True), guard.react)
+    guard.bind(watch)
+    watch.add_roots("p", [folder])
+
+    (store.global_dir / "keep.md").write_text("---\nname: keep\ndescription: Kept\n---\nchanged")
+    (folder / "n.md").write_text("x")
+    watch.check(Cause.background())
+
+    [text] = env.warnings
+    assert text.startswith("memory changed by ") and "global keep" in text and text.endswith("; p clause")
+
+
+async def test_a_bad_plugin_reply_keeps_the_engine_reaction_text(env: Env) -> None:
+    plugins, folder = _plugin(env, reply=3)
+    rules = env.rules()
+    guard = env.guard(rules, plugins=plugins)
+    watch = env.watch(guard)
+    watch.add_roots("p", [folder])
+
+    (folder / "n.md").write_text("x")
+    project_settings_path(env.workspace).write_text("{}")
+    watch.check(Cause.background())
+
+    [text] = env.warnings
+    assert text.startswith("config changed by ") and "project trust revoked" in text and "plugin p failed: invalid reply" in text
