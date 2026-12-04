@@ -13,14 +13,15 @@ MOON := moon
 	sdk-sync sdk-check sdk-check-ci sdk-test \
 	engine-sync engine-check engine-check-ci engine-test \
 	media-sync media-check media-check-ci media-test \
+	image-sync image-check image-check-ci image-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media:check cli:check
+	$(MOON) run api:check sdk:check engine:check media:check image:check cli:check
 
-test: # Run the API, SDK, engine, media plugin and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media:test cli:test
+test: # Run the API, SDK, engine, media plugin, image plugin and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media:test image:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -126,6 +127,19 @@ media-check-ci: # Lint + typecheck the media plugin without fixing anything (wha
 
 media-test: # Run the media plugin test suite
 	$(MOON) run media:test
+
+## image plugin — delegates to plugins/image/moon.yml
+image-sync: # Install the image plugin dependencies into plugins/image/.venv
+	$(MOON) run image:sync
+
+image-check: # Lint + typecheck the image plugin
+	$(MOON) run image:check
+
+image-check-ci: # Lint + typecheck the image plugin without fixing anything (what CI runs)
+	$(MOON) run image:check-ci
+
+image-test: # Run the image plugin test suite
+	$(MOON) run image:test
 
 ## cli — delegates to apps/cli/moon.yml
 cli-sync: # Install the CLI dependencies into apps/cli/.venv

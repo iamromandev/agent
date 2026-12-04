@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.image_pull import (
+from image.pull import (
     ModelStatus,
     model_status,
     repo_folder,

@@ -104,17 +104,28 @@ def options_from_env(env: Mapping[str, str]) -> Options | str:
     return Options(cases, env.get("IMAGE_EVAL_DOWNLOAD") == "1", env.get("IMAGE_EVAL_KEEP") == "1", timeout)
 
 
+NO_PLUGIN = "the image plugin is not installed"
+
+
+def _plugin(name: str) -> Any:
+    """A module of the image plugin (`image.<name>`), loaded by name: this package never imports it statically."""
+    return importlib.import_module(f"image.{name}")
+
+
 def discover(settings: Any) -> Tools | str:
     """The commands and models of this machine, or the reason the eval cannot run here."""
-    from src.image_pull import HF_COMMAND
-    from src.imagegen import EDIT_COMMAND, find_mflux
-    from src.tools import image as image_tools
+    try:
+        HF_COMMAND = _plugin("pull").HF_COMMAND
+        EDIT_COMMAND, find_mflux = _plugin("gen").EDIT_COMMAND, _plugin("gen").find_mflux
+        image_tools = _plugin("tools")
+    except ImportError:
+        return NO_PLUGIN
 
     if sys.platform != "darwin" or platform.machine() != "arm64":
         return "needs an Apple Silicon Mac"
     generate, edit = find_mflux(), find_mflux(command=EDIT_COMMAND)
     if generate is None and edit is None:
-        return "mflux commands not found (uv sync --directory cli --extra image)"
+        return "mflux commands not found (uv sync --directory apps/cli --extra image)"
     helper = image_tools.COMPOSITE_HELPER
     if helper is None or not helper.is_file():
         return "the compositing helper is missing"
@@ -125,9 +136,9 @@ def discover(settings: Any) -> Tools | str:
         hf=None if hf is None else str(hf),
         helper=str(helper),
         compare=str(Path(__file__).resolve().parent / "pixel_compare.py"),
-        generate_model=settings.image_model,
-        edit_model=settings.image_edit_model,
-        timeout=settings.image_timeout,
+        generate_model=settings.model,
+        edit_model=settings.edit_model,
+        timeout=settings.timeout,
     )
 
 
@@ -226,10 +237,11 @@ async def run_case(name: str, workspace: Path, tools: Tools) -> CaseResult:
 async def _run_case(name: str, workspace: Path, tools: Tools) -> str | None:
     from sdk.guardrails.setup import prepare
     from sdk.tools.base import Prepared, ToolContext, ToolResult
-    from src.image_pull import ImagePuller, grey_png
-    from src.imagegen import EDIT_EXTRA, MfluxGenerator, png_size
-    from src.tools import image as image_tools
-    from src.tools.image import EditImageTool, GenerateImageTool
+
+    pull, gen, image_tools = _plugin("pull"), _plugin("gen"), _plugin("tools")
+    ImagePuller, grey_png = pull.ImagePuller, pull.grey_png
+    EDIT_EXTRA, MfluxGenerator, png_size = gen.EDIT_EXTRA, gen.MfluxGenerator, gen.png_size
+    EditImageTool, GenerateImageTool = image_tools.EditImageTool, image_tools.GenerateImageTool
 
     guard = prepare(workspace, None, None, os.environ)
     ctx = ToolContext(workspace=workspace, bash_timeout=120.0, guard=guard)
@@ -466,9 +478,13 @@ def main(
     signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         if settings_factory is None:
-            from src.config.settings import Settings
-
-            settings_factory = Settings
+            try:
+                config = _plugin("config")
+            except ImportError:
+                print(f"image-eval skipped: {NO_PLUGIN}")
+                return 0
+            root = Path.cwd()
+            settings_factory = lambda: config.load(root, lambda warning: print(f"warning: {warning}", file=sys.stderr))  # noqa: E731
         found = discover(settings_factory())
         if isinstance(found, str):
             print(f"image-eval skipped: {found}")

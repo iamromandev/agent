@@ -6,10 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from image.gen import MfluxGenerator
+from image.tools import EditImageTool, GenerateImageTool
 from sdk.guardrails.setup import Guardrails
 from sdk.tools.base import ToolContext
-from src.imagegen import MfluxGenerator
-from src.tools.image import EditImageTool, GenerateImageTool
 
 
 @pytest.fixture

@@ -9,10 +9,10 @@ import time
 from pathlib import Path
 
 import pytest
+from image.gen import ImageRequest, MfluxGenerator
+from image.testing import fake_mflux
 from sdk.guardrails.setup import Guardrails
 from sdk.helper import ImageGenError
-from src.imagegen import ImageRequest, MfluxGenerator
-from src.testing.image_fakes import fake_mflux
 
 REQUEST = ImageRequest("a red --flag; $(touch x) 'q'", 512, 256, 7, 1234)
 

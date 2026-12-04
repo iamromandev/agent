@@ -108,6 +108,13 @@ async def test_unknown_without_the_plugin(make_app: AppFactory) -> None:
         await until(pilot, lambda: _has(app, "Unknown command: /hello (try /help)"))
 
 
+async def test_images_is_unknown_without_the_image_plugin(make_app: AppFactory) -> None:
+    app = make_app()
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/images")
+        await until(pilot, lambda: _has(app, "Unknown command: /images (try /help)"))
+
+
 async def test_job_sets_the_status_line_and_one_job_at_a_time(make_app: AppFactory) -> None:
     demo = Demo()
     app = make_app(plugins=demo.plugins())

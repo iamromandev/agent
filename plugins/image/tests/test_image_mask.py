@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from src.image_mask import parse_region
+from image.mask import parse_region
 
 
 def rect(x: int = 0, y: int = 0, w: int = 10, h: int = 10) -> dict[str, object]:

@@ -204,7 +204,7 @@ def _window(result: ToolResult) -> tuple[ToolResult, int]:
 
 
 def _paste_label(number: int, image: Image) -> str:
-    """`clipboard:1 (PNG, 800\u00d7600)`: the label edit_image takes, with what the model needs to tell the images apart."""
+    """`clipboard:1 (PNG, 800\u00d7600)`: the label a pasted-image tool takes, with what the model needs to tell the images apart."""
     size = image_dimensions(image.format, image.data)
     shown = f"{image.format.upper()}, {size[0]}\u00d7{size[1]}" if size is not None else image.format.upper()
     return f"clipboard:{number} ({shown})"
@@ -353,7 +353,7 @@ class Agent:
         self._summary_failed = False  # a summary failed in this turn: automatic compaction does not retry it
         self._warned_full = False  # "still full" was shown in this turn
         self._hook_notes: list[str] = []  # redacted context from hooks, for the next request only
-        self._pasted: tuple[Image, ...] = ()  # the images the turn's message carried: edit_image's `clipboard:N`
+        self._pasted: tuple[Image, ...] = ()  # the images the turn's message carried: the `clipboard:N` labels of tools that take pasted images
 
     @property
     def mode(self) -> Mode:

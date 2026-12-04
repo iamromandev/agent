@@ -1,0 +1,48 @@
+[project]
+name = "agent-plugin-image"
+version = "0.0.1"
+description = "Agent image plugin: generate_image, edit_image, upscale_image and /images"
+requires-python = "==3.15.2"
+# Apple Silicon Macs only. mflux runs as a subprocess and is never imported; pillow and numpy serve the masked-edit
+# compositing helper (a separate process too).
+dependencies = [
+    "agent-sdk",
+    "mflux==0.24.0; sys_platform == 'darwin' and platform_machine == 'arm64' and platform_python_implementation == 'CPython'",
+    "pillow==13.0.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "numpy==2.5.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[project.entry-points."agent.plugins"]
+image = "image.plugin:plugin"
+
+[tool.uv]
+# The agent is Unix-only (ptys). Without this, uv's universal lock fails: mflux's other-platform dependencies
+# (mlx[cuda13]==0.32.2) have no cp315 wheels, even though the dependency is limited to Apple Silicon. CPython only.
+environments = [
+    "sys_platform == 'darwin' and platform_python_implementation == 'CPython'",
+    "sys_platform == 'linux' and platform_python_implementation == 'CPython'",
+]
+
+[tool.uv.sources]
+agent-sdk = { path = "../../apps/sdk", editable = true }
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.0",
+    "ty==0.0.86",
+    "pytest==9.1.1",
+    "pytest-asyncio==1.4.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["image"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

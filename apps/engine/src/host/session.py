@@ -389,7 +389,7 @@ class SessionHost:
             self._publish(UserEntry(text, label, self._origin))
             for note in notes:
                 self._publish(Notice("info" if note.attached else "warn", note_text(note)))
-            for number, image in enumerate(pasted, 1):  # the numbers edit_image's `clipboard:N` uses
+            for number, image in enumerate(pasted, 1):  # the numbers a tool's `clipboard:N` uses
                 if any(image is i for i in images):
                     self._publish(Notice("info", f"image clipboard:{number} ({describe(image)})"))
             for warning in image_warnings:

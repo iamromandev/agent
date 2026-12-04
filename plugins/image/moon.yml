@@ -1,0 +1,30 @@
+id: "image"
+language: "python"
+layer: "library"
+
+dependsOn: ["sdk"]
+
+fileGroups:
+  sources: ["image/**/*", "/apps/sdk/sdk/**/*"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/sdk/pyproject.toml"]
+
+tasks:
+  sync:
+    # The dependencies into plugins/image/.venv (and the agent-sdk editable dependency)
+    script: "uv sync"
+    options:
+      cache: false
+  check:
+    # Fixes what ruff can, so it edits sources and is never cached.
+    script: "uvx ruff check --fix && uv run ty check"
+    deps: ["sync"]
+    options:
+      cache: false
+  check-ci:
+    # Same checks without fixing anything. For CI.
+    script: "uvx ruff check && uv run ty check"
+    deps: ["sync"]
+    inputs: ["@group(sources)", "@group(configs)", "tests/**/*"]
+  test:
+    command: "uv run pytest"
+    inputs: ["@group(sources)", "@group(configs)", "tests/**/*"]

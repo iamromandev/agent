@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from src.commands.builtins import BUILTINS
 from src.config.settings import get_settings
 from src.plugins import discover
 from src.runtime import Runtime, build_runtime
@@ -40,6 +41,14 @@ def test_plugin_tools_only_with_images(tmp_path: Path) -> None:
     found = discover([ep("p", Fake("p", ["plug_tool"]))])
     assert "plug_tool" in _names(_build(tmp_path, found, images=True))
     assert "plug_tool" not in _names(_build(tmp_path, found, images=False))
+
+
+def test_without_a_plugin_no_image_tool_is_offered_and_images_is_not_a_command(tmp_path: Path) -> None:
+    rt = _build(tmp_path, [], images=True)
+    assert not {"generate_image", "edit_image", "upscale_image"} & _names(rt)
+    assert not any("image" in w for w in rt.plugins.warnings)
+    assert "images" not in BUILTINS
+    assert "images" not in {c.command.name for c in rt.plugins.commands}
 
 
 def test_project_settings_switch_a_plugin_off(tmp_path: Path) -> None:

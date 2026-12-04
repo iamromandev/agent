@@ -15,15 +15,21 @@ from sdk.testing.image_fakes import png
 from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
 from src.checkpoints.store import CheckpointStore
-from src.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
 from src.loop import Agent
 from src.mcp.trust import TrustStore
 from src.mode import Mode
 from src.permissions.setup import Rules, prepare
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.testing.image_fakes import fake_mflux
 from src.tools import default_tools
-from src.tools.image import EditImageTool
+
+# Imported through importorskip, not `from image ...`: the image extra exists only on Apple Silicon, so ty on
+# Linux CI could not resolve a static import (the test is skipped there anyway).
+image_gen = pytest.importorskip("image.gen")
+image_tools = pytest.importorskip("image.tools")
+image_testing = pytest.importorskip("image.testing")
+EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator = image_gen.EDIT_COMMAND, image_gen.EDIT_EXTRA, image_gen.MfluxGenerator
+EditImageTool = image_tools.EditImageTool
+fake_mflux = image_testing.fake_mflux
 
 ONCE = Decision(Choice.ONCE)
 PASTE = Image("png", png(40, 30) + b"pasted", "clipboard")

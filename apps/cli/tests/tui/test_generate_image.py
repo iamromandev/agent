@@ -9,13 +9,12 @@ import pytest
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import Transcript
 from sdk.events import ToolProgress
-from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from src.events import TaskProgress
-from src.imagegen import MfluxGenerator
-from src.testing.image_fakes import fake_mflux
 
-from tests.tui.conftest import AppFactory, choose, dialog, type_and_send, until
+from tests.tui.conftest import AppFactory, ImagePluginFactory, choose, dialog, type_and_send, until
+
+pytest.importorskip("image.plugin")  # the image extra (Apple Silicon only); the fixture loads the plugin by name
 
 
 def _gone(pid: int) -> bool:
@@ -27,19 +26,16 @@ def _gone(pid: int) -> bool:
 
 
 async def test_the_status_bar_shows_progress_while_running_and_clears_after(
-    make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    make_app: AppFactory, image_plugins: ImagePluginFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("src.imagegen.PROGRESS_TICK", 0.05)
+    monkeypatch.setattr("image.gen.PROGRESS_TICK", 0.05)
     monkeypatch.setenv("FAKE_MFLUX_MODE", "progress")
     monkeypatch.setenv("FAKE_MFLUX_DELAY", "0.15")
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
-    folder = tmp_path / "bin"
-    folder.mkdir()
     workspace = tmp_path / "ws"
     workspace.mkdir()
-    generator = MfluxGenerator(fake_mflux(folder), "x/y", 60, Guardrails.off(workspace))
     call = ToolCallEvent(ToolCall("c1", "generate_image", {"prompt": "p", "path": "a.png", "width": 256, "height": 256, "steps": 6}))
-    app = make_app([[call, Done(1, 1)], [TextDelta("ok"), Done(1, 1)]], workspace=workspace, imager=generator, context_window=4000)
+    app = make_app([[call, Done(1, 1)], [TextDelta("ok"), Done(1, 1)]], workspace=workspace, plugins=image_plugins(edit=False, upscale=False, workspace=workspace), context_window=4000)
     async with app.run_test() as pilot:
         await type_and_send(pilot, "go")
         await dialog(pilot)

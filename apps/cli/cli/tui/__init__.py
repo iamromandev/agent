@@ -78,7 +78,6 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             agents=rt.agents,
             workflows=rt.workflows,
             paste=rt.paste,
-            images=rt.images,
             tasks=rt.tasks,
             config_guard=rt.config_guard,
             held=rt.held,

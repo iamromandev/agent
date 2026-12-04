@@ -7,13 +7,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from image.gen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
+from image.testing import fake_mflux
+from image.tools import EditImageTool
 from sdk.events import ToolProgress
 from sdk.guardrails.setup import Guardrails
 from sdk.testing.image_fakes import png
 from sdk.tools.base import Prepared, ToolContext, ToolResult
-from src.imagegen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
-from src.testing.image_fakes import fake_mflux
-from src.tools.image import EditImageTool
 
 
 class Journal:
@@ -94,7 +94,7 @@ async def test_bad_arguments_are_invalid_errors_naming_the_argument(tool: EditIm
 
 
 async def test_progress_lines_follow_the_phases(tool: EditImageTool, ctx: ToolContext, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("src.imagegen.PROGRESS_TICK", 0.02)
+    monkeypatch.setattr("image.gen.PROGRESS_TICK", 0.02)
     monkeypatch.setenv("FAKE_MFLUX_MODE", "progress")
     monkeypatch.setenv("FAKE_MFLUX_DELAY", "0.1")
     events: list[Any] = []
