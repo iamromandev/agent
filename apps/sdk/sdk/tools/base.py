@@ -80,6 +80,9 @@ class Tool(ABC):
     # A cancel waits for the call to finish (it changes files in a thread that cannot be stopped). None: as `mutating`.
     uncancellable: ClassVar[bool | None] = None
     grant_arg: ClassVar[str | None] = None  # "Always" covers only calls with the same value of this argument
+    # Read-only tools only: True lets the tool reach read-only children (the `task` child, custom agents' `tools:`).
+    # Ignored, with a launch warning, for a tool that is `mutating` or overrides `is_mutating`.
+    for_children: ClassVar[bool] = False
     takes_pasted: ClassVar[bool] = False  # the loop sets ctx.pasted for its calls and names it in the pasted note
 
     def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:

@@ -21,8 +21,18 @@ if TYPE_CHECKING:
     from src.web import Fetcher
 
 
+def child_capable(tool: Tool | type[Tool]) -> bool:
+    """Whether a plugin tool opted in to read-only children: `for_children`, and it never changes files (`mutating`
+    False and no `is_mutating` override, which may say yes for some calls)."""
+    cls = tool if isinstance(tool, type) else type(tool)
+    return cls.for_children and not cls.mutating and cls.is_mutating is Tool.is_mutating
+
+
 def read_only_tools(
-    fetcher: Fetcher | None = None, searcher: Searcher | None = None, skills: Skills | None = None
+    fetcher: Fetcher | None = None,
+    searcher: Searcher | None = None,
+    skills: Skills | None = None,
+    extra: Sequence[Tool] = (),
 ) -> list[Tool]:
     """What a `task` child may use: reading and searching, and web_fetch and web_search when there is a fetcher or searcher."""
     tools: list[Tool] = [ReadTool(), GlobTool(), GrepTool()]
@@ -30,6 +40,7 @@ def read_only_tools(
         tools.append(WebFetch(fetcher))
     if searcher is not None:
         tools.append(WebSearch(searcher))
+    tools += extra
     if skills is not None and skills.by_name:
         tools.append(SkillTool(skills))
     return tools
