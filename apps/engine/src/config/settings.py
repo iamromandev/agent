@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from functools import lru_cache
 from typing import Annotated
-from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -48,15 +47,6 @@ class Settings(BaseSettings):
         float,
         Field(default=0.05, ge=0, le=0.5, description="Fraction of num_ctx that the memory index may use; 0 turns memory off"),
     ]
-    fetch_timeout: Annotated[
-        float, Field(default=15.0, gt=0, description="Seconds before a web_fetch request gives up")
-    ]
-    fetch_max_bytes: Annotated[
-        int, Field(default=2_000_000, gt=0, description="Most bytes web_fetch downloads before it stops")
-    ]
-    search_url: Annotated[
-        str | None, Field(default=None, description="SearXNG base URL for web_search; unset hides the tool")
-    ]
     speech_model: Annotated[
         str,
         Field(
@@ -94,21 +84,6 @@ class Settings(BaseSettings):
         float,
         Field(default=600.0, gt=0, description="Seconds the shared-session daemon stays up with no client and no turn"),
     ]
-
-    @field_validator("search_url")
-    @classmethod
-    def _blank_search_url_is_unset(cls, value: str | None) -> str | None:
-        value = value.strip() if value else ""
-        if not value:
-            return None
-        try:
-            url = urlsplit(value)
-            host = url.hostname
-        except ValueError as e:
-            raise ValueError("AGENT_SEARCH_URL must be a valid http(s) URL") from e
-        if url.scheme not in ("http", "https") or not host:
-            raise ValueError("AGENT_SEARCH_URL must be an http(s) URL with a host")
-        return value
 
 
 @lru_cache

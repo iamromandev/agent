@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+FORBIDDEN = {"src", "cli", "image", "web"}
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -12,13 +13,13 @@ def _src_imports(tree: ast.AST) -> list[str]:
     found: list[str] = []
     for node in ast.walk(tree):  # every level: module, function and TYPE_CHECKING blocks
         if isinstance(node, ast.Import):
-            found += [a.name for a in node.names if a.name == "src" or a.name.startswith("src.")]
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").split(".")[0] == "src":
+            found += [a.name for a in node.names if a.name.split(".")[0] in FORBIDDEN]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").split(".")[0] in FORBIDDEN:
             found.append(node.module or "")
     return found
 
 
-def test_no_media_file_imports_src() -> None:
+def test_no_media_file_imports_a_sibling() -> None:
     offenders = {}
     for folder in ("media", "tests"):
         for path in sorted((ROOT / folder).rglob("*.py")):

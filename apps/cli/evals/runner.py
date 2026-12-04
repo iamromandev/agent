@@ -106,7 +106,7 @@ def _prepare(task: Task, tmp: Path, record: RunRecord) -> tuple[Path, dict[str, 
 
 
 def _build_agent(task: Task, provider: Provider, settings: Settings, workspace: Path, env: Mapping[str, str], record: RunRecord) -> Agent:
-    tools = default_tools(terminals=None, fetcher=None)
+    tools = default_tools(terminals=None)
     permissions = permission_setup.prepare(
         workspace,
         global_settings_path(env),

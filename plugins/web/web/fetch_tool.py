@@ -9,9 +9,8 @@ from urllib.parse import urlsplit
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
 from sdk.tools.text import TOOL_OUTPUT_LIMIT
 
-from src.web import Fetcher, FetchError, FetchResponse
-
-from .html_text import html_to_text, meta_charset
+from web.contract import Fetcher, FetchError, FetchResponse
+from web.html_text import html_to_text, meta_charset
 
 DEFAULT_CHARS = 20_000
 # The loop cuts every tool output at TOOL_OUTPUT_LIMIT, so the spec's 100k hard limit is lowered to fit
@@ -82,6 +81,7 @@ class WebFetch(Tool):
         "required": ["url"],
     }
     needs_approval: ClassVar[bool] = True
+    for_children: ClassVar[bool] = True  # the task child and custom agents may use it
     mutating: ClassVar[bool] = False  # changes nothing in the workspace, so it also works in plan mode
     grant_arg: ClassVar[str | None] = "url"  # "Always" covers that URL only, so an injected URL still asks
 

@@ -19,7 +19,7 @@ MAX_BYTES = 64 * 1024
 DESCRIPTION_CHARS = 200
 SECTION_CHARS = 8_000
 RESERVED_NAMES = frozenset({"default"})
-READ_ONLY_TOOLS = ("read", "glob", "grep", "web_fetch", "web_search", "skill")  # today's `task` child, in order
+READ_ONLY_TOOLS = ("read", "glob", "grep", "skill")  # the built-in `task` child before plugin tools, in order
 AGENT_TOOLS = frozenset({*READ_ONLY_TOOLS, "write", "edit", "bash"})
 _HEADER = (
     "Available agents (pass one as the task tool's agent argument when its description matches the job; "
@@ -46,6 +46,7 @@ class Agents:
     warnings: tuple[str, ...]  # already escaped and capped
     loader_warnings: tuple[str, ...] = ()  # the loader's own, escaped and not capped: `with_models` caps once
     held: tuple[str, ...] = ()  # global agents not loaded: the config watch holds the global config until trusted
+    default_tools: tuple[str, ...] = READ_ONLY_TOOLS  # what an agent with no `tools:` key gets, plugin tools included
 
     def __post_init__(self) -> None:
         if not self.loader_warnings and self.warnings:  # built directly: what was given is all there is
@@ -101,7 +102,7 @@ class Agents:
                 extra.append(
                     escape(f"{agent.path}: model '{escape_display(agent.model)}' is not installed; using the session's model")
                 )
-        return Agents(found, _cap([*self.loader_warnings, *extra], escaped=True), self.loader_warnings, self.held)
+        return Agents(found, _cap([*self.loader_warnings, *extra], escaped=True), self.loader_warnings, self.held, self.default_tools)
 
 
 def _cap(warnings: list[str], escaped: bool = False) -> tuple[str, ...]:
@@ -200,6 +201,8 @@ def load_agents(
     config watch's marker): the global ones are read only to name them in `held`, and not loaded. `child_tools`:
     plugin tool names (`for_children`) that `tools:` may also list."""
     allowed = AGENT_TOOLS | frozenset(child_tools)
+    # the child's own order (`read_only_tools`): read, glob, grep, the plugin tools, then skill
+    default_tools = (*READ_ONLY_TOOLS[:-1], *sorted(child_tools), READ_ONLY_TOOLS[-1])
     found: dict[str, AgentDef] = {}
     warnings: list[str] = []
     held: dict[str, AgentDef] = {}
@@ -209,4 +212,4 @@ def load_agents(
         warnings.append(f"{project}: a symlink is not followed in the project folder")
     else:
         _load_dir(project, "project", found, warnings, allowed)
-    return Agents(found, _cap(warnings), tuple(escape(w) for w in warnings), tuple(sorted(held)))
+    return Agents(found, _cap(warnings), tuple(escape(w) for w in warnings), tuple(sorted(held)), default_tools)

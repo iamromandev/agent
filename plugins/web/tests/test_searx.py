@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import httpx
-from src.client import SearxClient
+from web.searx import SearxClient
 
 BASE = "http://searx.test:8888"
 

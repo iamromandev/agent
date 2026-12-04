@@ -48,7 +48,6 @@ from src.tasks.worktree import WorktreeStore
 from src.terminal.manager import TerminalManager
 from src.testing.fakes import FakeCatalog, Gate, ScriptedProvider
 from src.tools import default_tools, read_only_tools
-from src.web import Fetcher
 from src.workflows.loader import Workflows
 from src.workflows.runs import RunIndex
 from src.workflows.timings import TimingStore
@@ -119,7 +118,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         permissions: Rules | None = None,
         permission_warnings: Sequence[str] = (),
         task: bool = False,
-        task_fetcher: Fetcher | None = None,
         commands: Commands | None = None,
         skills: Skills | None = None,
         agents: Agents | None = None,
@@ -170,7 +168,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
                 extra_tools=(lambda: [*(mcp.tools() if mcp is not None else []), *(extra_tools or [])])
                 if mcp is not None or extra_tools
                 else None,
-                task_tools=read_only_tools(task_fetcher) if task else None,
+                task_tools=read_only_tools() if task else None,
                 agents=agents,
                 rules=permissions,
                 hooks=hooks,

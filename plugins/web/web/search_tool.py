@@ -8,7 +8,7 @@ from sdk.text import escape, escape_display
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
 from sdk.tools.text import TOOL_OUTPUT_LIMIT
 
-from src.search_web import Searcher, SearchError, SearchHit
+from web.search_contract import Searcher, SearchError, SearchHit
 
 MAX_QUERY = 500
 DEFAULT_LIMIT = 5
@@ -41,6 +41,7 @@ class WebSearch(Tool):
         "required": ["query"],
     }
     needs_approval: ClassVar[bool] = False
+    for_children: ClassVar[bool] = True  # the task child and custom agents may use it
     mutating: ClassVar[bool] = False  # also works in plan mode
     grant_arg: ClassVar[str | None] = "query"
 
