@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -124,15 +124,18 @@ class Plugins:
         """`plugin <name> failed: <Class>: <text>`, escaped and cut like every plugin failure."""
         return _failed(name, exc)
 
-    async def after_write(self, path: Path) -> AsyncIterator[tuple[str, AfterWrite | Exception | None]]:
-        """Run each active plugin's `after_write(path)` one after another in name order; yields `(name, AfterWrite |
-        None | the exception it raised)`. A wrong answer is a `TypeError`. A cancel propagates."""
+    async def after_write(
+        self, path: Path, room_of: Callable[[], int]
+    ) -> AsyncIterator[tuple[str, AfterWrite | Exception | None]]:
+        """Run each active plugin's `after_write(path, room_of())` one after another in name order (`room_of` is
+        asked just before each hook, so it sees the output as the earlier plugins left it); yields `(name,
+        AfterWrite | None | the exception it raised)`. A wrong answer is a `TypeError`. A cancel propagates."""
         for name, plugin in sorted(self.active, key=lambda item: item[0]):
             hook = getattr(plugin, "after_write", None)
             if hook is None:
                 continue
             try:
-                outcome = await hook(path)
+                outcome = await hook(path, max(0, room_of()))
                 if outcome is not None and not isinstance(outcome, AfterWrite):
                     raise TypeError("after_write must return AfterWrite or None")
             except Exception as exc:

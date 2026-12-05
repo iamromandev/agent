@@ -288,3 +288,27 @@ def test_a_plugin_tool_with_a_key_argument_is_known_to_the_rules_probe(tmp_path:
     rt = _build(tmp_path, discover([ep("p", P("p"))]), images=True)
     shown = [w for w in rt.warnings if "no argument to match" in w]
     assert len(shown) == 1 and "plain(x)" in shown[0]
+
+
+def test_a_plugin_gets_the_app_file_list_through_ctx_files(tmp_path: Path) -> None:
+    # Bug caught: ctx.files bound to a snapshot (never sees the later source) or raising into the plugin.
+    seen: list[PluginContext] = []
+
+    class Spy(Fake):
+        def tools(self, ctx: PluginContext) -> list[Tool]:
+            seen.append(ctx)
+            return []
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    rt = _open(ws, discover([ep("p", Spy("p"))]))
+    asyncio.run(rt.close())
+    assert seen[0].files() is None
+    rt.files.fn = lambda: ["a.py", "b/c.py"]
+    assert seen[0].files() == ["a.py", "b/c.py"]
+
+    def boom() -> list[str]:
+        raise RuntimeError("x")
+
+    rt.files.fn = boom
+    assert seen[0].files() is None

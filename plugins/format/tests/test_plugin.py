@@ -30,20 +30,20 @@ def test_the_plugin_satisfies_the_contract() -> None:
 async def test_a_formatter_that_changes_the_file_adds_a_note_and_says_changed(tmp_path: Path, workspace: Path) -> None:
     plugin = loaded(tmp_path, workspace)
     path = put(workspace, "one\ntwo\n")
-    assert await plugin.after_write(path) == AfterWrite(("[formatted by fmt: 4 lines changed]",), True)
+    assert await plugin.after_write(path, 1000) == AfterWrite(("[formatted by fmt: 4 lines changed]",), True)
     assert path.read_text() == "ONE\nTWO\n"
 
 
 async def test_a_formatter_that_changes_nothing_adds_no_note(tmp_path: Path, workspace: Path) -> None:
     plugin = loaded(tmp_path, workspace, "same")
-    result = await plugin.after_write(put(workspace))
+    result = await plugin.after_write(put(workspace), 1000)
     assert result is None or result == AfterWrite((), False)
 
 
 async def test_a_failing_formatter_is_a_note_and_the_file_stays_as_written(tmp_path: Path, workspace: Path) -> None:
     plugin = loaded(tmp_path, workspace, "fail")
     path = put(workspace)
-    result = await plugin.after_write(path)
+    result = await plugin.after_write(path, 1000)
     assert result == AfterWrite(("[format fmt failed: exit 1: boom: cannot format]",), False)
     assert path.read_text() == "hello\n"
 
@@ -51,7 +51,7 @@ async def test_a_failing_formatter_is_a_note_and_the_file_stays_as_written(tmp_p
 async def test_a_failure_note_fits_the_loops_limit_and_keeps_its_closing_bracket(tmp_path: Path, workspace: Path) -> None:
     # Bug caught: the loop cuts notes at 200 characters, so a long error lost the `]` that closes the note.
     plugin = loaded(tmp_path, workspace, "longfail")
-    result = await plugin.after_write(put(workspace))
+    result = await plugin.after_write(put(workspace), 1000)
     assert result is not None
     [note] = result.notes
     assert note.startswith("[format fmt failed: exit 1: ") and note.endswith("]") and len(note) <= 200
@@ -62,7 +62,7 @@ async def test_with_formatting_off_nothing_runs_and_format_says_so(workspace: Pa
     plugin.trust_needs(None, None, workspace)
     assert plugin.tools(make_ctx(workspace)) == []
     path = put(workspace)
-    assert await plugin.after_write(path) is None and path.read_text() == "hello\n"
+    assert await plugin.after_write(path, 1000) is None and path.read_text() == "hello\n"
     host = FakeHost()
     await plugin.commands()[0].run("", host)
     assert host.notices == [("info", 'formatting is off (set "format": true in settings)')]
@@ -98,14 +98,14 @@ async def test_tools_without_a_prior_trust_needs_leaves_formatting_off(workspace
     plugin = FormatPlugin()
     assert plugin.tools(make_ctx(workspace)) == []
     path = put(workspace)
-    assert await plugin.after_write(path) is None and path.read_text() == "hello\n"
+    assert await plugin.after_write(path, 1000) is None and path.read_text() == "hello\n"
     plugin.kill()
 
 
 async def test_the_timeout_comes_from_the_environment_and_a_bad_one_warns(tmp_path: Path, workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_FORMAT_TIMEOUT", "0.3")
     plugin = loaded(tmp_path, workspace, "sleep")
-    result = await plugin.after_write(put(workspace))
+    result = await plugin.after_write(put(workspace), 1000)
     assert result is not None and "[format fmt failed: " in result.notes[0] and "timed out" in result.notes[0]
     monkeypatch.setenv("AGENT_FORMAT_TIMEOUT", "nope")
     warnings: list[str] = []
@@ -119,7 +119,7 @@ async def test_kill_stops_a_running_formatter_and_is_safe_twice(tmp_path: Path, 
     dump = tmp_path / "dump.jsonl"
     monkeypatch.setenv("FAKE_FORMAT_DUMP", str(dump))
     plugin = loaded(tmp_path, workspace, "sleep")
-    task = asyncio.create_task(plugin.after_write(put(workspace)))
+    task = asyncio.create_task(plugin.after_write(put(workspace), 1000))
     await wait_until(lambda: dump.exists() and dump.read_text().strip() != "")
     pgid = json.loads(dump.read_text().splitlines()[0])["pgid"]
     plugin.kill()
@@ -134,7 +134,7 @@ async def test_close_stops_a_running_formatter(tmp_path: Path, workspace: Path, 
     dump = tmp_path / "dump.jsonl"
     monkeypatch.setenv("FAKE_FORMAT_DUMP", str(dump))
     plugin = loaded(tmp_path, workspace, "sleep")
-    task = asyncio.create_task(plugin.after_write(put(workspace)))
+    task = asyncio.create_task(plugin.after_write(put(workspace), 1000))
     await wait_until(lambda: dump.exists() and dump.read_text().strip() != "")
     pgid = json.loads(dump.read_text().splitlines()[0])["pgid"]
     await plugin.close()
@@ -147,7 +147,7 @@ async def test_esc_during_a_formatter_puts_the_written_bytes_back(tmp_path: Path
     monkeypatch.setenv("FAKE_FORMAT_DUMP", str(dump))
     plugin = loaded(tmp_path, workspace, "sleep")
     path = put(workspace)
-    task = asyncio.create_task(plugin.after_write(path))
+    task = asyncio.create_task(plugin.after_write(path, 1000))
     await wait_until(lambda: dump.exists() and dump.read_text().strip() != "")
     task.cancel()
     with pytest.raises(asyncio.CancelledError):

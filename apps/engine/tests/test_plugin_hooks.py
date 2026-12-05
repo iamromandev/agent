@@ -297,7 +297,7 @@ class Writer(Fake):
         self.change = change
         self.paths: list[Path] = []
 
-    async def after_write(self, path: Path) -> AfterWrite | None:
+    async def after_write(self, path: Path, room: int) -> AfterWrite | None:
         self.paths.append(path)
         if self.fail is not None:
             raise self.fail
@@ -373,7 +373,7 @@ async def test_a_raising_after_write_is_one_warn_notice_and_the_other_plugins_st
 async def test_after_write_that_rewrites_then_raises_still_updates_the_undo_log(tmp_path: Path) -> None:
     # Bug caught: a plugin that changed the file and then raised leaves the undo log with the pre-hook digest.
     class Rewrites(Writer):
-        async def after_write(self, path: Path) -> AfterWrite | None:
+        async def after_write(self, path: Path, room: int) -> AfterWrite | None:
             path.write_text("REWRITTEN\n")
             raise RuntimeError("late")
 
@@ -390,7 +390,7 @@ async def test_after_write_that_rewrites_then_raises_still_updates_the_undo_log(
 async def test_after_write_with_non_iterable_notes_is_one_warning_and_later_plugins_run(tmp_path: Path) -> None:
     # Bug caught: notes=None aborting the loop and losing the later plugins' notes.
     class Odd(Writer):
-        async def after_write(self, path: Path) -> AfterWrite | None:
+        async def after_write(self, path: Path, room: int) -> AfterWrite | None:
             return AfterWrite(None, False)  # ty: ignore[invalid-argument-type]
 
     agent = _writes(tmp_path, _load(tmp_path, Odd("a"), Writer("b", notes=("[b ran]",), change=False)))
@@ -406,7 +406,7 @@ async def test_after_write_with_non_iterable_notes_is_one_warning_and_later_plug
 async def test_a_bare_string_note_is_one_note_not_one_per_character(tmp_path: Path) -> None:
     # Bug caught: iterating a str gave one note line per character.
     class Bare(Writer):
-        async def after_write(self, path: Path) -> AfterWrite | None:
+        async def after_write(self, path: Path, room: int) -> AfterWrite | None:
             return AfterWrite("[bare]", False)  # ty: ignore[invalid-argument-type]
 
     agent = _writes(tmp_path, _load(tmp_path, Bare("a")))
@@ -425,13 +425,103 @@ async def test_a_long_note_is_cut_to_200_characters(tmp_path: Path) -> None:
     assert "x" * 200 in _result(agent) and "x" * 201 not in _result(agent)
 
 
+class Answers(Writer):
+    """A plugin that answers with a fixed `AfterWrite` and records the room it was given."""
+
+    def __init__(self, name: str, answer: Any) -> None:
+        super().__init__(name, change=False)
+        self.answer = answer
+        self.rooms: list[int] = []
+
+    async def after_write(self, path: Path, room: int) -> AfterWrite | None:
+        self.rooms.append(room)
+        return self.answer
+
+
+def _warns(events: list[Any]) -> list[str]:
+    return [e.text for e in events if isinstance(e, Notice) and e.level == "warn"]
+
+
+async def test_a_block_goes_after_a_blank_line_escaped_per_line_and_warnings_are_notices(tmp_path: Path) -> None:
+    # Bug caught: a block escaped as one string (newlines lost), unescaped, or warnings uncut / dropped.
+    answer = AfterWrite(("[n]",), False, "line1\nbad\x1bline", ("w\x1bx" + "y" * 300,))
+    agent = _writes(tmp_path, _load(tmp_path, Answers("a", answer)))
+    events: list[Any] = []
+
+    await agent.run_turn("go", events.append)
+
+    out = _result(agent)
+    assert out.endswith("\n[n]\n\nline1\nbad\\x1bline")
+    [warn] = _warns(events)
+    assert warn.startswith("w\\x1bx") and len(warn) == 200
+
+
+async def test_a_block_longer_than_the_room_is_cut_and_the_tool_text_stays_whole(tmp_path: Path) -> None:
+    # Bug caught: a plugin block pushing the result past the limit and the cut eating the tool's own text.
+    from src.loop import TOOL_OUTPUT_LIMIT
+
+    agent = _writes(tmp_path, _load(tmp_path, Answers("a", AfterWrite(block="z\n" * TOOL_OUTPUT_LIMIT))))
+
+    await agent.run_turn("go", [].append)
+
+    out = _result(agent)
+    assert len(out) <= TOOL_OUTPUT_LIMIT and "\n\nz\nz" in out
+
+
+async def test_the_room_is_the_limit_minus_the_output_minus_two_for_each_plugin(tmp_path: Path) -> None:
+    # Bug caught: room computed once from the tool text, so a later plugin overfills what an earlier one used.
+    from src.loop import TOOL_OUTPUT_LIMIT
+
+    first = Answers("a", AfterWrite(block="b" * 50))
+    second = Answers("b", None)
+    agent = _writes(tmp_path, _load(tmp_path, first, second))
+
+    await agent.run_turn("go", [].append)
+
+    out = _result(agent)
+    base = len(out) - len("\n\n" + "b" * 50)
+    assert first.rooms == [TOOL_OUTPUT_LIMIT - base - 2]
+    assert second.rooms == [TOOL_OUTPUT_LIMIT - len(out) - 2]
+
+
+async def test_a_malformed_block_or_warnings_is_one_failure_and_the_notes_are_kept(tmp_path: Path) -> None:
+    # Bug caught: one odd answer costing the plugin's notes, the other plugins' output or the tool result.
+    bad_block = Answers("a", AfterWrite(("[a]",), False, 5))  # ty: ignore[invalid-argument-type]
+    bad_warns = Answers("b", AfterWrite(("[b]",), False, "", "oops"))  # ty: ignore[invalid-argument-type]
+    good = Answers("c", AfterWrite(("[c]",), False, "blk"))
+    agent = _writes(tmp_path, _load(tmp_path, bad_block, bad_warns, good))
+    events: list[Any] = []
+
+    await agent.run_turn("go", events.append)
+
+    warns = _warns(events)
+    assert len(warns) == 2 and warns[0].startswith("plugin a failed") and warns[1].startswith("plugin b failed")
+    assert _result(agent).endswith("\n[a]\n[b]\n[c]\n\nblk")
+
+
+async def test_plugins_run_in_name_order_and_each_sees_the_file_as_the_earlier_one_left_it(tmp_path: Path) -> None:
+    # Bug caught: plugins run in load/other order, or all reading the file as the tool wrote it.
+    seen: list[str] = []
+
+    class Reads(Writer):
+        async def after_write(self, path: Path, room: int) -> AfterWrite | None:
+            seen.append(path.read_text())
+            return None
+
+    agent = _writes(tmp_path, _load(tmp_path, Reads("b"), Writer("a")))
+
+    await agent.run_turn("go", [].append)
+
+    assert seen == ["ONE\n"]
+
+
 async def test_a_cancel_during_one_plugins_after_write_never_calls_the_next_one(tmp_path: Path) -> None:
     # Bug caught: a later plugin's after_write (and the LSP block) running, and rewriting, after Esc (the formatters
     # are such a plugin now: Esc while one runs must not start the next).
     import asyncio
 
     class Cancelling(Writer):
-        async def after_write(self, path: Path) -> AfterWrite | None:
+        async def after_write(self, path: Path, room: int) -> AfterWrite | None:
             raise asyncio.CancelledError
 
     later = Writer("b")
@@ -509,3 +599,69 @@ async def test_without_an_after_write_plugin_the_hook_path_is_not_entered(tmp_pa
         await agent.run_turn("go", lambda e: None)
         assert plugins is None or not plugins.has_after_write
     assert entered == []
+
+
+async def test_a_malformed_notes_value_keeps_the_block_and_is_one_failure(tmp_path: Path) -> None:
+    # Bug caught: bad notes dropping the valid block or raising out of the hook step.
+    agent = _writes(tmp_path, _load(tmp_path, Answers("a", AfterWrite(5, False, "blk"))))  # ty: ignore[invalid-argument-type]
+    events: list[Any] = []
+
+    await agent.run_turn("go", events.append)
+
+    [warn] = _warns(events)
+    assert warn.startswith("plugin a failed") and _result(agent).endswith("\n\nblk")
+
+
+async def _free(tmp_path: Path) -> int:
+    from src.loop import TOOL_OUTPUT_LIMIT
+
+    probe = _writes(tmp_path, _load(tmp_path, Answers("a", None)))
+    await probe.run_turn("go", [].append)
+    return TOOL_OUTPUT_LIMIT - len(_result(probe)) - 2
+
+
+async def test_a_cut_never_lands_inside_an_escape_and_drops_whole_lines(tmp_path: Path) -> None:
+    # Bug caught: cutting the addition at a character, leaving half of `\x1b`.
+    free = await _free(tmp_path)
+    block = "a" * (free - 3) + "\n" + "\x1b" * 5
+    agent = _writes(tmp_path, _load(tmp_path, Answers("a", AfterWrite(block=block))))
+
+    await agent.run_turn("go", [].append)
+
+    out = _result(agent)
+    assert "\\x" not in out and out.endswith("a" * (free - 3))
+
+
+async def test_a_cut_drops_the_partial_secret_word(tmp_path: Path) -> None:
+    # Bug caught: a token cut to a short prefix that the redactor no longer recognises.
+    free = await _free(tmp_path)
+    block = "ok\n" + "w" * (free - 3 - 12) + " ghp_" + "A" * 40
+    agent = _writes(tmp_path, _load(tmp_path, Answers("a", AfterWrite(block=block))))
+
+    await agent.run_turn("go", [].append)
+
+    assert "ghp_" not in _result(agent)
+
+
+async def test_the_room_given_to_a_plugin_is_never_negative(tmp_path: Path) -> None:
+    # Bug caught: a plugin handed a negative room when the output already fills the limit.
+    plugin = Answers("a", None)
+    plugins = _load(tmp_path, plugin)
+
+    [_ async for _ in plugins.after_write(tmp_path / "a.txt", lambda: -5)]
+
+    assert plugin.rooms == [0]
+
+
+async def test_warnings_are_capped_and_secrets_in_them_are_redacted(tmp_path: Path) -> None:
+    # Bug caught: unbounded warning notices and unredacted secret text in them.
+    warns = tuple(f"w{i}" for i in range(30))
+    secret = "token ghp_" + "B" * 40
+    agent = _writes(tmp_path, _load(tmp_path, Answers("a", AfterWrite(warnings=(secret, *warns)))))
+    events: list[Any] = []
+
+    await agent.run_turn("go", events.append)
+
+    shown = _warns(events)
+    assert len(shown) == 21 and shown[-1].endswith("more warnings")
+    assert "ghp_" not in shown[0] and "redacted" in shown[0]

@@ -7,6 +7,7 @@ import hashlib
 import os
 import shutil
 import stat
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,3 +98,29 @@ def inside(path: Path, workspace: Path) -> bool:
         return path.resolve().is_relative_to(workspace.resolve())
     except (OSError, RuntimeError):
         return True  # cannot tell: treat it as the repository's
+
+
+def find_git(env: Mapping[str, str], workspace: Path) -> str | None:
+    """The absolute path of the `git` on `env`'s PATH, looking only at absolute entries (an empty or relative entry
+    means the current folder, where a workspace could plant a `git`). None when there is none, or when it lies inside
+    `workspace` (resolved)."""
+    entries = [e for e in env.get("PATH", "").split(os.pathsep) if e and os.path.isabs(e)]
+    found = shutil.which("git", path=os.pathsep.join(entries)) if entries else None
+    if found is None:
+        return None
+    absolute = Path(found)
+    try:
+        real = absolute.resolve()
+        root = workspace.resolve()
+    except (OSError, RuntimeError):
+        return None
+    if real == root or root in real.parents or absolute == root or root in absolute.parents:
+        return None
+    return str(absolute)
+
+
+def isolated_git_env() -> dict[str, str]:
+    """The process environment without `GIT_*` variables and with no user or system git config, for read-only git."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
+    return env

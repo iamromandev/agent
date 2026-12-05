@@ -43,14 +43,22 @@ Optional members, read with `getattr` (they are not in the protocol, so a tools-
   A malformed answer (wrong types) or a raise makes the plugin count as failed for the run (one warning, not
   loaded, contributes nothing). Project items with no settings file and no evidence still wait for trust. Gate your
   own work on `PluginContext.project_trusted()` / `global_active()`.
-- `async after_write(path: Path) -> AfterWrite | None`: called after a successful `write` or `edit` by the main
+- `async after_write(path: Path, room: int) -> AfterWrite | None`: called after a successful `write` or `edit` by the main
   agent (never for `task` children, custom agents or workflows, and not for files the config watch guards), before
   the language-server diagnostics. `path` is any path a main-agent write/edit changed except config-watched files, so
   the plugin must itself refuse protected paths, paths outside the workspace, symlinks, files with more than one hard
-  link and non-regular files (as the format plugin does). `AfterWrite.notes` (a tuple of str) are appended
+  link and non-regular files (as the format plugin does). `room` is the number of characters left in the result for
+  this plugin's notes and block (the tool output limit minus the output so far, minus 2 for the separators: a newline
+  before notes, a blank line before a block; never negative, 0 means no room is left; plugins run in name order and
+  each sees the file and the output as the earlier ones left them). The engine adds only whole lines and drops what
+  overflows at a line boundary. `AfterWrite.notes` (a tuple of str) are appended
   to the tool result, one per line; `changed` is informational (the engine always rehashes); a bare str for `notes` is one note, each note is escaped and cut to 200 characters. The engine rehashes the file in
   the undo log after the plugins ran whatever they answered (even on a raise), so `/undo` restores the pre-call
-  content; a raise or a malformed answer is one warning and the next plugin still runs.
+  content; a raise or a malformed answer is one warning and the next plugin still runs. `AfterWrite.block` (a str,
+  possibly multi-line) is placed after a blank line, each line escaped, and the whole addition (notes and block) is cut
+  to fit the output limit: the tool's own text is never cut. `AfterWrite.warnings` (a tuple of str) become warn notices,
+  each escaped and cut to 200 characters. A `block` that is not a str, or `warnings` that is not a tuple or list of
+  str, is that plugin's failure (one warning); its valid notes are kept.
 - `trust_withdraw(source: "project" | "global") -> str | None`: called when the config watch saw the project's
   trust-relevant files (or the global settings file) change; stop what that source's trust covered for the rest of
   the run and return a short clause for the warning (None: nothing to say).
@@ -124,6 +132,10 @@ def _no() -> bool:
     return False
 
 
+def _unknown() -> Sequence[str] | None:
+    return None
+
+
 class PluginContext(NamedTuple):
     settings: Any  # the engine's `Settings` (typed loosely: the SDK never imports the engine)
     guard: Guardrails
@@ -135,6 +147,9 @@ class PluginContext(NamedTuple):
     # change seen)? Both fail closed on a bare context; gate whatever `trust_needs` described on them.
     project_trusted: Callable[[], bool] = _no
     global_active: Callable[[], bool] = _no
+    # The app's workspace file list (workspace-relative paths), or None while it is not known (still being built) and
+    # always outside the app. Cheap to call; a raising source gives None.
+    files: Callable[[], Sequence[str] | None] = _unknown
 
 
 @dataclass(frozen=True)
@@ -168,6 +183,8 @@ class AfterWrite:
 
     notes: tuple[str, ...] = ()  # appended to the tool result, one per line
     changed: bool = False  # informational only: the engine rehashes the file in the undo log after any after_write plugin ran
+    block: str = ""  # multi-line text placed after a blank line, escaped per line, cut to fit the output limit
+    warnings: tuple[str, ...] = ()  # warn notices, escaped, 200 characters each
 
 
 @runtime_checkable

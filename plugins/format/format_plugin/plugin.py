@@ -78,7 +78,7 @@ class FormatPlugin:
         )
         return []
 
-    async def after_write(self, path: Path) -> AfterWrite | None:
+    async def after_write(self, path: Path, room: int) -> AfterWrite | None:
         hub = self._hub
         if hub is None:
             return None
