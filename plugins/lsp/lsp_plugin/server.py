@@ -18,8 +18,8 @@ from urllib.parse import unquote, urlparse
 from sdk.programs import changed_since_launch
 from sdk.text import escape
 
-from src.lsp.config import ServerSpec
-from src.lsp.protocol import encode, read_message
+from lsp_plugin.config import ServerSpec
+from lsp_plugin.protocol import encode, read_message
 
 State = Literal["idle", "starting", "running", "exited", "timed out", "off", "untrusted"]
 QUIET = 0.5  # push servers: seconds without a new publication before the list counts as final

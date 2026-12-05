@@ -9,8 +9,8 @@ PACKAGE = Path(__file__).resolve().parents[1] / "src"
 CLI_PACKAGE = Path(__file__).resolve().parents[2] / "cli" / "cli"
 
 
-FORBIDDEN = ("cli", "media", "image", "web", "memory", "format_plugin")
-PLUGINS = ("media", "image", "web", "memory", "format_plugin")
+FORBIDDEN = ("cli", "media", "image", "web", "memory", "format_plugin", "lsp_plugin")
+PLUGINS = ("media", "image", "web", "memory", "format_plugin", "lsp_plugin")
 
 
 def _is_forbidden(name: str) -> bool:

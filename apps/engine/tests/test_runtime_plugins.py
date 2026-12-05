@@ -65,7 +65,7 @@ def test_project_settings_switch_a_plugin_off(tmp_path: Path) -> None:
 
 
 def test_plugin_cannot_take_any_builtin_tool_name(tmp_path: Path) -> None:
-    names = ["read", "skill", "task", "lsp"]
+    names = ["read", "skill", "task", "tasks"]
     rt = _build(tmp_path, discover([ep("p", Fake("p", names))]), images=True)
     assert rt.plugins.tools == ()
     for name in names:

@@ -6,9 +6,9 @@ import time
 from pathlib import Path
 
 import pytest
+from lsp_plugin.navigate import Loc, locate_symbol, parse_locations, render
 from sdk.guardrails.setup import Guardrails
 from sdk.guardrails.setup import prepare as prepare_guard
-from src.lsp.navigate import Loc, locate_symbol, parse_locations, render
 
 
 @pytest.fixture

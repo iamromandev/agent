@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from sdk.text import escape_display
 
-from src.lsp.server import Diagnostic, cut_words
+from lsp_plugin.server import Diagnostic, cut_words
 
 SEVERITY = {1: "error", 2: "warning"}
 CODE_CUT = 100

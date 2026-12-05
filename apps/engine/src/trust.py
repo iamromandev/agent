@@ -14,7 +14,6 @@ from sdk.text import escape, visible
 from src.configguard import MAX_SHOWN, NEXT_LAUNCH, HeldGlobal, MarkerInfo
 from src.configwatch import TrustRevoked
 from src.hooks.config import HookEntry
-from src.lsp.config import ServerSpec
 from src.mcp.config import ServerConfig, header_note, shown_url
 from src.permissions.rules import Rule
 
@@ -59,7 +58,7 @@ def command_line(server: ServerConfig) -> str:
     return shlex.join([escape(server.command or ""), *(escape(arg) for arg in server.args)])
 
 
-def env_note(server: ServerConfig | ServerSpec) -> str:
+def env_note(server: ServerConfig) -> str:
     if isinstance(server, ServerConfig) and server.url is not None:  # templates (`${env:NAME}`), never values
         return f"(headers: {header_note(server.headers)})" if server.headers else ""
     return f"(env: {', '.join(escape(key) for key in server.env)})" if server.env else ""
@@ -72,13 +71,6 @@ def sort_rules(rules: Sequence[Rule]) -> list[Rule]:
 
 def hook_line(hook: HookEntry) -> str:
     return f"hook {escape(hook.label)} (timeout {hook.timeout:g}s) {visible(hook.command)}"
-
-
-def lsp_line(server: ServerSpec) -> str:
-    """`lsp <name>: <command line>  (env: KEYS)` as the shell would see it, odd characters escaped, space runs
-    written out; the env keys as the MCP prompt shows them (the server gets the env unfiltered: `PATH`, `LD_PRELOAD`)."""
-    env = f"  {env_note(server)}" if server.env else ""
-    return f"lsp {visible(server.name)}: {visible(shlex.join([server.command, *server.args]))}{env}"
 
 
 def marker_text(marker: MarkerInfo | None) -> str:
@@ -112,7 +104,6 @@ def trust_lines(
     marker: MarkerInfo | None = None,
     deny: Sequence[Rule] = (),
     held: HeldGlobal | None = None,
-    lsp: Sequence[ServerSpec] = (),
     extra: Sequence[TrustItems] = (),
 ) -> TrustAsk:
     """What the prompt of `kind` lists, in the order the screens show it, with its title, texts and choices."""
@@ -128,12 +119,11 @@ def trust_lines(
     lines = [f"allow {visible(rule.text)}" for rule in sort_rules(rules)]
     lines += [hook_line(hook) for hook in hooks]
     if kind == "permission_trust":
-        lines += [lsp_line(server) for server in lsp]
         for more in extra:
             lines += more.lines
         parts = [
             _count(len(items), what)
-            for items, what in ((rules, "allow rule"), (hooks, "hook"), (lsp, "language server"))
+            for items, what in ((rules, "allow rule"), (hooks, "hook"))
             if items
         ]
         parts += [_count_of(more) for more in extra if more.lines]
@@ -144,16 +134,13 @@ def trust_lines(
         if hooks:
             header.append(".agent/settings.json in this folder wants to run these commands at these events:")
             footer.append("Hooks run in this folder like bash, and can refuse your tool calls. Tab scrolls the list.")
-        if lsp:
-            header.append(".agent/settings.json in this folder wants to start these language servers on your machine:")
-            footer.append("Language servers run in this folder like bash; their messages are added to write and edit results.")
         for more in extra:
             if more.lines and more.header:
                 header.append(more.header)
             if more.lines and more.footer:
                 footer.append(more.footer)
         what = " and ".join(
-            [name for name, items in (("rules", rules), ("hooks", hooks), ("language servers", lsp)) if items]
+            [name for name, items in (("rules", rules), ("hooks", hooks)) if items]
             + [more.plural for more in extra if more.lines]
         )
         return TrustAsk(
@@ -172,7 +159,6 @@ def trust_lines(
             (rules, "allow rule"),
             (hooks, "hook"),
             (servers, "MCP server"),
-            (lsp, "language server"),
         )
         if items
     ]
@@ -193,7 +179,6 @@ def trust_lines(
     for server in servers:
         env = f" {env_note(server)}" if env_note(server) else ""
         lines.append(f"mcp {visible(server.name)}  {visible(command_line(server))}{env}")
-    lines += [lsp_line(server) for server in lsp]
     for more in extra:
         lines += more.lines
     lines += [f"keepEnv {visible(name)}" for name in held.keep_env]
@@ -232,7 +217,6 @@ def apply_trust(
     held_any: bool = False,
     has_rules: bool = True,
     has_hooks: bool = False,
-    has_lsp: bool = False,
     extra_plurals: Sequence[str] = (),
 ) -> TrustOutcome:
     """What a yes or a no does. Blocking (writes the trust stores): call it off the event loop. The caller shows the
@@ -271,9 +255,8 @@ def apply_trust(
         out.start = list(servers)
     else:
         if not yes:
-            if has_lsp or extra_plurals:
+            if extra_plurals:
                 off = [name for name, on in (("allow rules", has_rules), ("hooks", has_hooks)) if on]
-                off += ["language servers"] if has_lsp else []
                 off += list(extra_plurals)
                 text = f"project settings not trusted: {', '.join(off)} are off for this run"
             elif has_rules and has_hooks:

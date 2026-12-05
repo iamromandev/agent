@@ -34,6 +34,9 @@ class ServerSpec:
     env: Mapping[str, str]
     source: Source
     fingerprint: Fingerprint | None = None  # a `.venv/bin` program: what it was at launch, checked again before it starts
+    # What the trust hash holds in place of `command`, which depends on PATH: the configured bare name for a program
+    # found on PATH, `.venv/bin/<name>` for the workspace's own, the configured path otherwise. "" means `command`.
+    ident: str = ""
 
 
 @dataclass(frozen=True)
@@ -169,7 +172,7 @@ def _entry(
         if found is None:
             return None, f"command {command} was not found on PATH"
         resolved = found
-    return ServerSpec(name, resolved, tuple(args_raw), frozenset(e.lower() for e in exts_raw), dict(env_raw), source), None
+    return ServerSpec(name, resolved, tuple(args_raw), frozenset(e.lower() for e in exts_raw), dict(env_raw), source, ident=command), None
 
 
 def read_lsp(
@@ -225,9 +228,9 @@ def read_lsp(
             on_path = which(base.executable)
             venv = None if on_path else venvs.executable(base.executable)
             if on_path:
-                spec: ServerSpec | None = ServerSpec(name, on_path, base.args, base.extensions, {}, source)
+                spec: ServerSpec | None = ServerSpec(name, on_path, base.args, base.extensions, {}, source, ident=base.executable)
             elif venv:
-                spec = ServerSpec(name, venv[0], base.args, base.extensions, {}, source, venv[1])
+                spec = ServerSpec(name, venv[0], base.args, base.extensions, {}, source, venv[1], ident=f".venv/bin/{base.executable}")
             else:
                 continue
         else:

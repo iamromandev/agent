@@ -28,7 +28,6 @@ from src.configwatch import Watch
 from src.hooks.setup import Hooks
 from src.host.port import LocalPort
 from src.host.session import SessionHost
-from src.lsp.hub import LspHub
 from src.mcp.hub import McpHub
 from src.mentions_index import FileIndex
 from src.permissions.setup import Rules
@@ -132,7 +131,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         config_guard: ConfigGuard | None = None,
         watch: Watch | None = None,
         held: HeldGlobal | None = None,
-        lsp: LspHub | None = None,
         tasks: WorktreeStore | None = None,
         plugins: Plugins | None = None,
     ) -> AgentApp:
@@ -202,7 +200,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             timings=timings if timings is not None else TimingStore(None),  # never the real data folder
             config_guard=config_guard,
             held=held,
-            lsp=lsp,
             tasks=tasks,
             plugins=plugins,
         )

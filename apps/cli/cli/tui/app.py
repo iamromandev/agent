@@ -76,7 +76,6 @@ from src.host.events import (
 )
 from src.host.port import LocalPort
 from src.host.session import TASKS_APPLY_RUNNING, WORKFLOW_RUNNING, SendResult, SessionHost, uninterrupted
-from src.lsp.hub import LspHub
 from src.mcp.hub import HubEvent, McpHub
 from src.mentions_index import FileIndex
 from src.mode import Mode
@@ -144,7 +143,7 @@ HELP = (
     "ctrl+\\ back to chat · ctrl+pageup / ctrl+pagedown switch terminal tab (these four work inside a terminal too) · "
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
     "/sessions switch session · /mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers · /plugins installed plugins · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
@@ -164,7 +163,7 @@ def open_browser(url: str) -> bool:
     return True
 
 
-SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/lsp", "/plugins", "/skills", "/agents"})  # the daemon's
+SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/plugins", "/skills", "/agents"})  # the daemon's
 TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
@@ -269,7 +268,6 @@ class AgentApp(App[None]):
         timings: TimingStore | None = None,
         config_guard: ConfigGuard | None = None,
         held: HeldGlobal | None = None,
-        lsp: LspHub | None = None,
         plugins: Plugins | None = None,
         plugin_command_names: frozenset[str] = frozenset(),
         model: str | None = None,
@@ -285,7 +283,6 @@ class AgentApp(App[None]):
         self._plugin_commands = {c.command.name: c for c in self.plugins.commands}  # `/name` of an installed plugin
         self._plugin_command_names = plugin_command_names  # `--shared`: installed plugins' names, refused there
         self._plugin_jobs: set[str] = set()  # the plugins whose background job runs (one each)
-        self.lsp = lsp  # language servers: its project-sourced ones wait for the same trust as the rules and hooks
         # The config watch's reaction object: its warnings go to the transcript, `/guardrails` lists its changes, and
         # its marker (an earlier run's change to the global config) opens the global trust dialog at launch.
         self.config_guard = config_guard
@@ -628,7 +625,6 @@ class AgentApp(App[None]):
             or self.skills.warnings
             or self.permissions.untrusted_allow
             or self.hooks.untrusted()
-            or (self.lsp is not None and self.lsp.untrusted())
             or self._plugin_items("project")
             or (self.mcp is not None and self.mcp.untrusted("project"))
             or self._global_waiting()
@@ -672,7 +668,6 @@ class AgentApp(App[None]):
             marker,
             deny=self.permissions.global_deny,
             held=self._held,
-            lsp=self.lsp.untrusted("global") if self.lsp is not None else (),
             extra=self._plugin_items("global"),
         )
         trusted = await self.push_screen_wait(screen)
@@ -692,12 +687,11 @@ class AgentApp(App[None]):
         yes turns them on."""
         rules = self.permissions.untrusted_allow
         hooks = self.hooks.untrusted()
-        lsp = self.lsp.untrusted() if self.lsp is not None else []
         extra = self._plugin_items("project")
-        if not rules and not hooks and not lsp and not extra:
+        if not rules and not hooks and not extra:
             return
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
-        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, lsp=lsp, extra=extra))
+        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, extra=extra))
         outcome = await asyncio.to_thread(  # writes the trust store: not on the event loop
             apply_trust,
             "permission_trust",
@@ -705,7 +699,6 @@ class AgentApp(App[None]):
             permissions=self.permissions,
             has_rules=bool(rules),
             has_hooks=bool(hooks),
-            has_lsp=bool(lsp),
             extra_plurals=[items.plural for items in extra],
         )
         await self._show_trust(outcome)
@@ -1425,8 +1418,6 @@ class AgentApp(App[None]):
                 await transcript.add_notice("info", info.guardrails_summary(self.guard, self.config_guard))
             case "/hooks":
                 await transcript.add_notice("info", info.hooks_summary(self.hooks))
-            case "/lsp":
-                await transcript.add_notice("info", info.lsp_summary(self.lsp))
             case "/plugins":
                 await transcript.add_notice("info", info.plugins_summary(self.plugins))
             case "/skills":

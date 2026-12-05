@@ -37,7 +37,6 @@ if TYPE_CHECKING:
     from src.configwatch import ConfigWatch
     from src.hooks.runner import ProcessRunner
     from src.hooks.setup import Hooks
-    from src.lsp.hub import LspHub
     from src.mcp.contract import McpConnector
     from src.mcp.hub import McpHub
     from src.mcp.setup import McpSetup
@@ -75,7 +74,7 @@ _BUILTIN_TOOLS = frozenset(
     {
         "read", "glob", "grep", "write", "edit", "bash", "todo", "term_start", "term_read", "term_stop",
         "skill",
-        "task", "tasks", "lsp",
+        "task", "tasks",
     }
 )  # fmt: skip
 
@@ -124,7 +123,6 @@ class Runtime:
     hooks: Hooks
     hook_runner: ProcessRunner
     guard: Guardrails
-    lsp: LspHub | None
     checkpoints: CheckpointStore | None
     terminals: TerminalManager | None
     commands: Commands
@@ -151,8 +149,6 @@ class Runtime:
         with contextlib.suppress(Exception):
             self.late_warnings.extend(self.plugins.kill())  # a plugin's kill hook; a failure is a warning
         self.hook_runner.kill_all()  # nor a hook (a no-op once `close` ran)
-        if self.lsp is not None:
-            self.lsp.kill_all()  # a language server's process group (a no-op once `close` ran)
         self.paste.remove()  # pasted images (idempotent)
         if self.tasks is not None:
             self.tasks.close()  # idempotent
@@ -256,8 +252,6 @@ def build_runtime(
     from src.configwatch import Cause, ConfigWatch, WatchedSet
     from src.hooks.runner import ProcessRunner
     from src.hooks.setup import prepare as prepare_hooks
-    from src.lsp.config import read_lsp
-    from src.lsp.hub import LspHub
     from src.mcp.config import global_config_path, normalise_url
     from src.mcp.hub import McpHub
     from src.mcp.oauth import OAuthStore, oauth_store_path
@@ -389,22 +383,6 @@ def build_runtime(
         # Hooks too: both files already parsed; project hooks stay off until the same trust as the allow rules.
         hook_runner = ProcessRunner(root, guard, config_watch)
         hooks = prepare_hooks(permissions, root, hook_runner)
-        # Language servers: off unless the settings turn them on; the hub only records what may run, nothing starts yet.
-        lsp_setup = read_lsp(permissions.global_data, permissions.project_data, root)
-        lsp = (
-            LspHub(
-                lsp_setup,
-                root,
-                guard.env.filter(os.environ),
-                project_active=lambda: permissions.rules.project_trusted,
-                global_active=lambda: permissions.rules.global_active,
-                wait=settings.lsp_wait,
-                start_wait=settings.lsp_start_wait,
-                max_lines=settings.lsp_max_diagnostics,
-            )
-            if lsp_setup.enabled
-            else None
-        )
         # Plugins: every installed one loads unless either settings file switches it off; a failure is a warning only.
         plugins = Plugins.empty()
         file_source = FileSource()
@@ -474,7 +452,7 @@ def build_runtime(
             untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, lsp=lsp, plugins=plugins)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, plugins=plugins)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         def recorder_factory() -> Recorder:
@@ -504,8 +482,6 @@ def build_runtime(
                 checkpoints=shadow,
                 vision=vision,
                 watch=config_watch,
-                lsp=lsp,
-                lsp_nav=images,
                 tasks=tasks_store,
                 tasks_max_parallel=settings.tasks_max_parallel,
                 plugins=plugins,
@@ -527,9 +503,6 @@ def build_runtime(
                 late_warnings.extend(await plugins.close())  # a plugin may own a background job: stop it before the rest
             paste.remove()
             hook_runner.kill_all()  # a hook still running is killed with its process group, and no more start
-            if lsp is not None:
-                with contextlib.suppress(Exception):
-                    await lsp.close()  # language servers: shutdown, then their process groups are killed
             if shadow is not None:
                 shadow.close()  # the run's shadow repository is deleted
             if tasks_store is not None:
@@ -560,7 +533,6 @@ def build_runtime(
             hooks=hooks,
             hook_runner=hook_runner,
             guard=guard,
-            lsp=lsp,
             checkpoints=shadow,
             terminals=manager,
             commands=commands,
@@ -574,7 +546,7 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *lsp_setup.warnings_text, *plugins.warnings, *shadow_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *plugins.warnings, *shadow_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,

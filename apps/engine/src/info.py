@@ -16,7 +16,6 @@ from sdk.text import escape, escape_display
 from src.agents.loader import Agents
 from src.configguard import ConfigGuard
 from src.hooks.setup import Hooks
-from src.lsp.hub import LspHub
 from src.mcp.config import header_note, shown_url
 from src.mcp.hub import McpHub
 from src.mcp.names import tool_name
@@ -28,7 +27,6 @@ __all__ = [
     "agents_summary",
     "guardrails_summary",
     "hooks_summary",
-    "lsp_summary",
     "mcp_summary",
     "permissions_summary",
     "plugins_summary",
@@ -113,18 +111,6 @@ def mcp_summary(mcp: McpHub | None) -> str:
         if state.status == "ready":
             lines.extend(f"  {name}" for name in dict.fromkeys(tool_name(config.name, i.name) for i in state.tools))
     return "\n".join(lines)
-
-
-def lsp_summary(lsp: LspHub | None) -> str:
-    """`<name> (<source>) <state>[: reason]` per language server in table order, then the setup warnings."""
-    if lsp is None:
-        return 'LSP is off (set "lsp": true in settings)'
-    lines = []
-    for name, source, state, reason, caps in lsp.listing():
-        line = f"{escape_display(name)} ({source}) {state}" + (f" ({caps})" if caps else "")
-        lines.append(f"{line}: {escape_display(reason)}" if reason else line)
-    lines.extend(lsp.warnings)
-    return "\n".join(lines) if lines else "No language servers found."
 
 
 def plugins_summary(plugins: Plugins, *, offered: bool = True) -> str:

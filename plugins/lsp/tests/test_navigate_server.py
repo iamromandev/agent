@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.lsp.config import ServerSpec
-from src.lsp.server import LspServer, NavFail
-from src.testing.lsp_fakes import fake_lsp
+from lsp_plugin.config import ServerSpec
+from lsp_plugin.server import LspServer, NavFail
+from lsp_plugin.testing import fake_lsp
 
 
 @pytest.fixture

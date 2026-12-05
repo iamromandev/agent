@@ -10,7 +10,6 @@ from rich.text import Text
 from sdk.plugins import TrustItems
 from src.configguard import HeldGlobal, MarkerInfo
 from src.hooks.config import HookEntry
-from src.lsp.config import ServerSpec
 from src.mcp.config import ServerConfig
 from src.permissions.rules import Rule
 from src.trust import sort_rules, trust_lines
@@ -51,7 +50,6 @@ class GlobalTrustScreen(ModalScreen[bool]):
         *,
         deny: Sequence[Rule] = (),
         held: HeldGlobal | None = None,
-        lsp: Sequence[ServerSpec] = (),
         extra: Sequence[TrustItems] = (),
     ) -> None:
         super().__init__()
@@ -59,7 +57,6 @@ class GlobalTrustScreen(ModalScreen[bool]):
         self.rules = sort_rules(rules)
         self.hooks = list(hooks)
         self.servers = list(servers)
-        self.lsp = list(lsp)
         self.extra = list(extra)  # what plugins list for the global prompt
         self.marker = marker
         self.deny = list(deny)  # shown for the full picture: deny rules apply either way
@@ -74,7 +71,6 @@ class GlobalTrustScreen(ModalScreen[bool]):
             marker=self.marker,
             deny=self.deny,
             held=self.held,
-            lsp=self.lsp,
             extra=self.extra,
         )
         with Vertical():

@@ -183,14 +183,6 @@ async def test_declining_a_plugins_items_names_them_in_the_notice(launch: Launch
         assert not launch.setup.rules.project_trusted
 
 
-async def test_lsp_command_says_it_is_off_and_help_lists_it(launch: Launch) -> None:
-    app = launch.app()
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/lsp")
-        await until(pilot, lambda: any("LSP is off" in n for n in _notices(app)))
-    assert "/lsp" in HELP
-
-
 # UserPromptSubmit, Stop, SessionStart
 
 

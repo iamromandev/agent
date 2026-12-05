@@ -16,7 +16,6 @@ from sdk.tools.base import Tool
 
 from src.configwatch import TrustRevoked
 from src.hooks.config import read_hooks
-from src.lsp.config import project_needs_trust
 from src.mcp.trust import TrustStore
 from src.permissions.config import RuleFile, add_allow, project_settings_path, read_rules, set_top_key
 from src.permissions.rules import Rule, Source, parse_rule, resolve_key
@@ -58,15 +57,13 @@ class Rules:
         settings_path: Path | None = None,
         store_path: Path | None = None,
         own_write: OwnWrite | None = None,
-        project_lsp: bool = False,
         trust_without_file: bool = False,
         project_extra: bool = False,
     ) -> None:
         """`save(rule_text)` writes the rule to the project file and returns the new bytes when they may be trusted
         (None: written, but the file was changed since launch, so its content is not vouched for). `trust(bytes)`
         remembers bytes as trusted. `project_hooks`: the project file holds hooks, which wait for the same trust;
-        `project_lsp`: so does an `lsp` value that starts language servers, and `project_extra` the items plugins
-        list for the project prompt (the formatters among them).
+        `project_extra` is the items plugins list for the project prompt (the formatters and language servers among them).
         `save_key(key, value)` is `save` for a top-level string key (the model choice). `own_write(paths)` wraps
         each of those writes (the config watch's `own_write`: it accepts only the paths named); none: no watch."""
         self._global = global_file
@@ -76,7 +73,6 @@ class Rules:
         self._save_key = save_key
         self._trust = trust
         self._project_hooks = project_hooks
-        self._project_lsp = project_lsp
         self._project_extra = project_extra
         self._trust_without_file = trust_without_file  # trust is also recorded when there is no project file
         self._added: list[Rule] = []  # saved with "Always here" in this run: active at once
@@ -185,8 +181,8 @@ class Rules:
 
     @property
     def pending_trust(self) -> bool:
-        """Does the project file hold allow rules, hooks or language servers that wait for the user's trust?"""
-        return not self._trusted and (bool(self._project.allow) or self._project_hooks or self._project_lsp or self._project_extra)
+        """Does the project file hold allow rules, hooks or plugin items that wait for the user's trust?"""
+        return not self._trusted and (bool(self._project.allow) or self._project_hooks or self._project_extra)
 
     def deny(self, tool: str, args: Mapping[str, Any], key: str | None) -> Verdict | None:
         """A deny rule that matches, from either file. Project deny rules need no trust: they only refuse."""
@@ -386,14 +382,13 @@ def prepare(
     project_file = read_rules(project_path)
     raw = project_file.raw
     project_hooks = bool(read_hooks(project_file.data, "project")[0])  # valid hooks run commands: they wait for the same trust
-    project_lsp = project_needs_trust(global_file.data, project_file.data, workspace)  # language servers are programs the file starts
     # What plugins (the formatters, say) run from the workspace (a node_modules program, a config that loads code) is
     # trusted together with the file's bytes, so it waits for trust with no settings file too and a change asks again.
     contributions = tuple(plugin_trust(global_file.data, project_file.data)) if plugin_trust is not None else ()
     evidence = plugin_trust_bytes(contributions)
     project_extra = any(n.project is not None and n.project.lines for _, n in contributions)
     needs_trust = (
-        (bool(project_file.allow) or project_hooks or project_lsp or project_extra)
+        (bool(project_file.allow) or project_hooks or project_extra)
         and (raw is not None or bool(evidence))  # a plugin's items wait for trust with no file too
         and not store.is_trusted(workspace, (raw or b"") + evidence)
     )
@@ -438,7 +433,6 @@ def prepare(
         settings_path=project_path,
         store_path=store.path,
         own_write=own_write,
-        project_lsp=project_lsp,
         trust_without_file=bool(evidence),
         project_extra=project_extra,
     )
