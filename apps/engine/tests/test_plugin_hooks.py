@@ -532,37 +532,26 @@ async def test_a_cancel_during_one_plugins_after_write_never_calls_the_next_one(
     assert later.paths == [] and (tmp_path / "a.txt").read_text() == "one\n"
 
 
-async def test_the_language_server_gets_the_text_an_after_write_plugin_left(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Bug caught: the diagnostics reading the file before a rewriting plugin (a formatter) ran, so they described stale text.
-    import os
+async def test_a_cancel_in_a_later_plugin_keeps_the_earlier_plugins_notes_in_the_result(tmp_path: Path) -> None:
+    # Bug caught: Esc while the second plugin waits drops the first plugin's note although it rewrote the file.
+    import asyncio
 
-    from src.lsp import server as server_module
-    from src.lsp.config import LspSetup, ServerSpec
-    from src.lsp.hub import LspHub
-    from src.testing.lsp_fakes import fake_lsp
+    entered = asyncio.Event()
 
-    monkeypatch.setattr(server_module, "QUIET", 0.1)
-    monkeypatch.setenv("FAKE_LSP_DUMP", str(tmp_path / "lsp.jsonl"))
-    folder = tmp_path / "lspbin"
-    folder.mkdir()
-    spec = ServerSpec("ty", str(fake_lsp(folder, "ty")), (), frozenset({".txt"}), {}, "global")
-    lsp = LspHub(LspSetup(True, False, (spec,), ()), tmp_path, dict(os.environ), wait=3, start_wait=5, max_lines=20)
-    seen: list[str] = []
-    original = lsp.block
+    class Hangs(Writer):
+        async def after_write(self, path: Path, room: int) -> AfterWrite | None:
+            entered.set()
+            await asyncio.sleep(3600)
+            return None
 
-    async def spy(path: Path, text: str, emit: Any, budget: int) -> str:
-        seen.append(text)
-        return await original(path, text, emit, budget)
+    agent = _writes(tmp_path, _load(tmp_path, Writer("a", notes=("[a]",)), Hangs("b")))
+    task = asyncio.create_task(agent.run_turn("go", lambda e: None))
+    await asyncio.wait_for(entered.wait(), 5)
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
 
-    monkeypatch.setattr(lsp, "block", spy)
-    agent = _writes(tmp_path, _load(tmp_path, Writer("w")), lsp=lsp)
-
-    await agent.run_turn("go", lambda e: None)
-
-    assert seen == ["ONE\n"]
-    await lsp.close()
+    assert _result(agent).endswith("\n[a]")
 
 
 async def test_a_guarded_config_file_never_reaches_after_write(tmp_path: Path) -> None:

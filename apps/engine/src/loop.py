@@ -7,7 +7,6 @@ import contextlib
 import dataclasses
 import os
 import platform
-import stat
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
@@ -71,7 +70,6 @@ from src.events import (
 from src.hooks.setup import DEFAULT_REASON, STOP_CONTINUATIONS, HookDecision, Hooks, hook_failed, notice_text
 from src.instructions import Instructions, load_instructions
 from src.ledger import Foreign, LedgerEntry, TurnLedger
-from src.lsp.hub import LspHub
 from src.mode import Mode
 from src.permissions.config import agent_config_files
 from src.permissions.rules import RuleError, exact_rule_text, resolve_key
@@ -85,7 +83,6 @@ from src.task import TaskTool
 from src.tasks.runner import TasksTool
 from src.tasks.worktree import WorktreeStore
 from src.todo import INTERRUPTED, NOT_COMPLETED, SKIPPED, TodoItem, active, current_todos, render_note
-from src.tools.lsp import LspTool
 from src.tools.skill import SkillTool
 from src.turn_diff import DiffItem, FileDiff, TurnDiff, build_diff, load_file
 from src.undo import (
@@ -160,32 +157,6 @@ def close_recorder(recorder: Recorder) -> None:
     if callable(close):
         with contextlib.suppress(Exception):
             close()
-
-
-SOURCE_LIMIT = 2 * 1024 * 1024
-
-
-def _read_source(path: Path) -> str | None:
-    """The text of a regular UTF-8 file of at most 2 MiB, opened without following a final symlink; None otherwise."""
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
-        return None
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return None
-        with os.fdopen(fd, "rb", closefd=False) as handle:
-            data = handle.read(SOURCE_LIMIT + 1)
-    except OSError:
-        return None
-    finally:
-        os.close(fd)
-    if len(data) > SOURCE_LIMIT:
-        return None
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
 
 
 def _window(result: ToolResult) -> tuple[ToolResult, int]:
@@ -281,8 +252,6 @@ class Agent:
         vision: VisionCheck | None = None,
         preapproved: Callable[[ToolCall], bool] | None = None,
         watch: Watch | None = None,
-        lsp: LspHub | None = None,
-        lsp_nav: bool = False,
         ledger: TurnLedger | None = None,
         owner: str = "",
         confine: Path | None = None,
@@ -300,7 +269,6 @@ class Agent:
         self.ledger = ledger if role == "main" and not subagent and undo is None else None
         self.owner = owner
         self._ledger_entry: LedgerEntry | None = None
-        self.lsp = lsp if role == "main" and not subagent else None  # diagnostics after write/edit: the main agent only
         # The config watch: checked around every tool call and at the end of a turn; a child shares its parent's.
         self.watch: Watch = watch if watch is not None else NullWatch()
         # Plugin hooks (prompt sections, session reset): the main agent only, never a child or a custom agent.
@@ -327,8 +295,6 @@ class Agent:
         if self.plugins is not None and self.plugins.has_session_hook:
             self.watch.check(Cause.background())  # before the plugins read their files: a changed one is held first
             self.plugins.session_reset()
-        if self.lsp is not None and lsp_nav:  # navigation (`lsp`): the app's main agent, where there is a hub
-            self.tools.append(LspTool(self.lsp))
         self._extra_tools = extra_tools  # asked at every use: tools that come and go while the agent runs (MCP)
         self._granted_extra: dict[str, Tool] = {}  # "Always" given to an extra tool, to revoke it when that tool is gone
         self.approver = approver
@@ -363,6 +329,7 @@ class Agent:
         self._save_error: str | None = None  # a write failure not yet shown to the UI
         self._save_failing = False  # inside a failure streak: no new notice until a write succeeds
         self._busy = False
+        self._cut_result: ToolResult | None = None  # the result `_after_write` had built when Esc cut it short
         self._inflight: str | None = None  # id of the tool call being run, for the interrupt repair
         self._summary_failed = False  # a summary failed in this turn: automatic compaction does not retry it
         self._warned_full = False  # "still full" was shown in this turn
@@ -1302,7 +1269,11 @@ class Agent:
                 # `gate` is True when the user allowed this call to read a protected file: the tool's own check of
                 # the file it opens (a symlink may have changed since the path check) lets that one through.
                 call_ctx = dataclasses.replace(
-                    self.ctx, progress=lambda event: emit(TaskProgress(call.id, event)), notify=emit, protected_ok=gate
+                    self.ctx,
+                    progress=lambda event: emit(TaskProgress(call.id, event)),
+                    notify=emit,
+                    warn=lambda text: emit(Notice("warn", text)),
+                    protected_ok=gate,
                 )
                 if call.name == "read":  # asked only when `read` has found an image, about the model that gets it
                     model = self.provider.model
@@ -1323,19 +1294,14 @@ class Agent:
             applied = False
         edited = ran and target is not None and not result.is_error and call.name in ("write", "edit")
         if self.plugins is not None and self.plugins.has_after_write and edited and target is not None and cancel is None:
+            self._cut_result = None
             try:
                 result = await self._after_write(target, result, emit)
-            except asyncio.CancelledError as exc:  # Esc while a plugin works: the file is as it left it, keep the result
+            except asyncio.CancelledError as exc:  # Esc while a plugin works: keep the result with the notes so far
                 cancel = cancel or exc
+                result = self._cut_result or result
             except Exception as exc:  # a broken plugin step never costs the result the tool produced
                 emit(Notice("warn", f"plugin hook failed: {escape(str(exc))[:200]}"))
-        if self.lsp is not None and edited and target is not None and cancel is None:
-            try:
-                result = await self._diagnostics(target, result, emit)
-            except asyncio.CancelledError as exc:  # Esc while a server answers: the file was written, keep the result
-                cancel = cancel or exc
-            except Exception as exc:  # a broken server step never costs the result the tool produced
-                emit(Notice("warn", f"lsp failed: {escape(str(exc))[:200]}"))
         # Redaction first, the limit after it: a secret that straddles the cut must not leave its first characters.
         guard = guard_of(self.ctx)
         result, hidden = _window(result)
@@ -1420,24 +1386,15 @@ class Agent:
                     emit(notice(warning))
                 if len(warnings) > MAX_PLUGIN_WARNINGS:
                     emit(Notice("warn", f"plugin {name}: and {len(warnings) - MAX_PLUGIN_WARNINGS} more warnings"))
+        except asyncio.CancelledError:  # Esc: the earlier plugins' notes stay (they did rewrite the file); the caller reads them
+            if text != result.output:
+                self._cut_result = dataclasses.replace(result, output=text, display=None)
+            raise
         finally:  # whatever a plugin did, also on a cancel or a raise mid-rewrite: rehashing is cheap and keeps /undo correct
             self._undo.after(target)
         if text == result.output:
             return result
         return dataclasses.replace(result, output=text, display=None)
-
-    async def _diagnostics(self, target: Path, result: ToolResult, emit: EventSink) -> ToolResult:
-        """The language servers' errors for the file a write/edit just changed, appended to the result (which is then
-        redacted and cut like any output; the tool's own text is never cut for it)."""
-        assert self.lsp is not None
-        text = await asyncio.to_thread(_read_source, target)
-        if text is None:
-            return result
-        budget = TOOL_OUTPUT_LIMIT - len(result.output) - 2
-        block = await self.lsp.block(target, text, emit, budget)
-        if not block:
-            return result
-        return dataclasses.replace(result, output=f"{result.output}\n\n{block}", display=None)
 
     def _hook_payload(self, **fields: object) -> dict[str, object]:
         """What every hook gets besides the event's own fields: the session and the workspace."""

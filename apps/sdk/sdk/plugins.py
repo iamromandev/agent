@@ -38,7 +38,8 @@ Optional members, read with `getattr` (they are not in the protocol, so a tools-
   `project` lines (as the prompt shows them) and its evidence, so a changed item list, evidence or plugin asks again.
   Lines are checked: no escapes and no run of 3 or more spaces (two, as in `cmd  (env: A)`, are fine). Called once at launch with
   each file's parsed top-level object (None when it has none), for plugins that are not switched off. It must be
-  cheap, free of side effects and independent of the process environment beyond what it fingerprints: it also runs
+  cheap, free of side effects (but for a bounded, isolated subprocess such as a `git` call, as the lsp plugin's `.venv`
+  lookup makes) and independent of the process environment beyond what it fingerprints: it also runs
   in the `--shared` daemon (which loads no plugin otherwise), and the app and the daemon must hash the same bytes.
   A malformed answer (wrong types) or a raise makes the plugin count as failed for the run (one warning, not
   loaded, contributes nothing). Project items with no settings file and no evidence still wait for trust. Gate your

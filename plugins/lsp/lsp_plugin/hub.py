@@ -10,10 +10,9 @@ from typing import Literal
 
 from sdk.text import escape_display
 
-from src.events import EventSink, Notice
-from src.lsp.config import LspSetup, ServerSpec
-from src.lsp.render import Rendered, fit, render
-from src.lsp.server import LspServer, NavFail
+from lsp_plugin.config import LspSetup, ServerSpec
+from lsp_plugin.render import Rendered, fit, render
+from lsp_plugin.server import LspServer, NavFail
 
 
 class LspHub:
@@ -25,6 +24,7 @@ class LspHub:
         *,
         project_active: Callable[[], bool] = lambda: True,
         global_active: Callable[[], bool] = lambda: True,
+        files: Callable[[], Sequence[str] | None] | None = None,
         wait: float,
         start_wait: float,
         max_lines: int,
@@ -41,8 +41,8 @@ class LspHub:
         self._locks: dict[str, asyncio.Lock] = {}
         self._withdrawn: dict[str, str] = {}
         # The workspace's file names (None while not known): `symbols` starts an idle server only when one has a file
-        # of its extensions. Set by the app from its `FileIndex`; unset, an idle server is started anyway.
-        self.files: Callable[[], Sequence[str] | None] | None = None
+        # of its extensions. The app's `FileIndex` answers; unset, an idle server is started anyway.
+        self.files = files
         self._told: set[tuple[str, str]] = set()  # (server, reason): each warning once per run
 
     def _active(self, spec: ServerSpec) -> bool:
@@ -56,7 +56,7 @@ class LspHub:
         except ValueError:
             return str(path)
 
-    async def block(self, path: Path, text: str, emit: EventSink, budget: int) -> str:
+    async def block(self, path: Path, text: str, warn: Callable[[str], None], budget: int) -> str:
         """The diagnostics of `path` (its new `text`) as one block per matching server; "" when there are none, the
         budget is spent, or nothing matches. Never raises but for a cancel."""
         suffix = path.suffix.lower()
@@ -72,7 +72,7 @@ class LspHub:
                 if not self._active(spec):  # withdrawn (or no longer trusted) while it waited for the lock
                     continue
                 found = await server.diagnostics(path, text, wait=self._wait, start_wait=self._start_wait)
-            self._tell(spec.name, server, emit)
+            self._tell(spec.name, server, warn)
             if found:
                 block = render(spec.name, self._shown(path), found, warnings=self._setup.warnings, max_lines=self._max_lines)
                 if block is not None:
@@ -86,7 +86,7 @@ class LspHub:
         text: str | None,
         method: str,
         params: Mapping[str, object],
-        emit: EventSink,
+        warn: Callable[[str], None],
     ) -> tuple[str, object] | str:
         """The raw answer of the first server (table order) for `path`'s extension that has the `action` capability,
         as (server name, result), or the error text. Idle servers are started to learn their capabilities; an inactive
@@ -128,11 +128,11 @@ class LspHub:
                         found = await server.navigate(path, text, method, params, wait=self._wait, start_wait=self._start_wait)
                     fail = found if isinstance(found, NavFail) else None
                     if fail is None:
-                        self._tell(spec.name, server, emit)
+                        self._tell(spec.name, server, warn)
                         return name, found
                 elif fail is None:
                     lacking = True
-            self._tell(spec.name, server, emit)
+            self._tell(spec.name, server, warn)
             if fail is not None:
                 failures.append(f"{name} {fail.reason}")
                 if action in server.caps:
@@ -148,10 +148,10 @@ class LspHub:
             return True
         return any(Path(name).suffix.lower() in spec.extensions for name in names)
 
-    def _tell(self, name: str, server: LspServer, emit: EventSink) -> None:
+    def _tell(self, name: str, server: LspServer, warn: Callable[[str], None]) -> None:
         if server.state in ("exited", "timed out") and server.reason and (name, server.reason) not in self._told:
             self._told.add((name, server.reason))
-            emit(Notice("warn", f"lsp {escape_display(name)}: {server.reason}"))
+            warn(f"lsp {escape_display(name)}: {escape_display(server.reason)}")
 
     @property
     def warnings(self) -> tuple[str, ...]:

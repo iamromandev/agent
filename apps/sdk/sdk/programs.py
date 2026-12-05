@@ -1,5 +1,6 @@
 """Finding and fingerprinting the programs a plugin or the engine runs (language servers, formatters), and reading
-files without following symlinks. Stdlib only: the one copy that the engine's LSP setup and the plugins share."""
+files without following symlinks. Stdlib only: the one copy that the engine's checkpoints, undo log and file index
+and the format and lsp plugins share."""
 
 from __future__ import annotations
 

@@ -12,8 +12,8 @@ from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
 from sdk.tools.paths import InvalidPath, inside_workspace, invalid_path_result, resolve_path
 from sdk.tools.protected import NotRegular, ProtectedFile, as_text, open_checked, refuse_protected
 
-from src.lsp.hub import LspHub
-from src.lsp.navigate import locate_symbol, parse_locations, parse_symbols, render
+from lsp_plugin.hub import LspHub
+from lsp_plugin.navigate import locate_symbol, parse_locations, parse_symbols, render
 
 ACTIONS: dict[str, tuple[Literal["def", "refs", "symbols"], str]] = {
     "definition": ("def", "textDocument/definition"),
@@ -55,13 +55,13 @@ class LspTool(Tool):
         if action not in ACTIONS:
             return invalid
         short, method = ACTIONS[action]
-        notify = ctx.notify or (lambda event: None)
+        warn = ctx.warn or (lambda text: None)
         guard = guard_of(ctx)
         if action == "symbols":
             query = args.get("query")
             if not isinstance(query, str) or not 1 <= len(query := query.strip()) <= MAX_QUERY:
                 return invalid
-            answer = await self.hub.navigate(short, None, None, method, {"query": query}, notify)
+            answer = await self.hub.navigate(short, None, None, method, {"query": query}, warn)
             if isinstance(answer, str):
                 return ToolResult(answer, is_error=True, summary="no server")
             server, raw_result = answer
@@ -93,7 +93,7 @@ class LspTool(Tool):
         params: dict[str, object] = {"textDocument": {"uri": path.resolve().as_uri()}, "position": {"line": row, "character": char}}
         if action == "references":
             params["context"] = {"includeDeclaration": True}
-        answer = await self.hub.navigate(short, path.resolve(), text, method, params, notify)
+        answer = await self.hub.navigate(short, path.resolve(), text, method, params, warn)
         if isinstance(answer, str):
             return ToolResult(answer, is_error=True, summary="no server")
         server, raw_result = answer

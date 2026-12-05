@@ -108,14 +108,6 @@ class McpControl(Protocol):
     async def stop(self, names: Sequence[str], reason: str) -> None: ...
 
 
-class LspControl(Protocol):
-    """The language-server hub's side of a reaction (`LspHub`): withdraw is synchronous and kills the process groups."""
-
-    def sources(self) -> Mapping[str, str]: ...
-
-    def withdraw(self, names: Sequence[str], reason: str) -> None: ...
-
-
 class GlobalMarker:
     """A file that says the global config was changed by a child process: while it exists the next launch asks
     before using the global allow rules, hooks and MCP servers. `active`: set at launch or written in this run."""
@@ -198,12 +190,10 @@ class ConfigGuard:
         marker: GlobalMarker,
         *,
         home: Path | None = None,
-        lsp: LspControl | None = None,
         plugins: Plugins | None = None,
     ) -> None:
         self._workspace = workspace
         self.plugins = plugins  # asked about changes in the folders plugins watch (no trust, no marker, no MCP stop)
-        self.lsp = lsp
         self._rules = rules
         self.mcp = mcp  # may be set later: the hub is built after the guard in some setups
         self._stores = tuple(stores)
@@ -381,7 +371,6 @@ class ConfigGuard:
                 self._stop(names)
             except Exception as exc:
                 problems.append(f"could not stop the MCP servers ({_problem(exc)})")
-        stopped_lsp = self._withdraw_lsp(change, project, changed_global, problems)
         reactions: list[str] = []
         if project:
             failed = self._forget(problems, nested)
@@ -410,8 +399,6 @@ class ConfigGuard:
         if oauth:
             reactions.append("the MCP logins were changed by a command; the servers that use OAuth are stopped")
         reaction = "; ".join(reactions)
-        if stopped_lsp:
-            reaction += "; LSP servers stopped"
         settings_changed = self._global_settings_changed(change, changed_global)
         if self.plugins is not None and (project or settings_changed):
             texts, plugin_problems = self.plugins.trust_withdraw(project, settings_changed)
@@ -425,30 +412,6 @@ class ConfigGuard:
         """Did the global settings file itself change (what a withdrawal of global-sourced servers keys on)?"""
         global_settings = self._watch.watched.root("global", "settings.json") if self._watch is not None else None
         return changed_global and global_settings is not None and global_settings in change.paths
-
-    def _withdraw_lsp(self, change: Change, project: bool, changed_global: bool, problems: list[str]) -> bool:
-        """Stop the language servers whose file changed: the project-sourced ones for a project change, the
-        global-sourced ones when the global settings file itself changed. True when any was withdrawn."""
-        return self._withdraw(self.lsp, "LSP servers", change, project, changed_global, problems)
-
-    def _withdraw(
-        self, control: LspControl | None, what: str, change: Change, project: bool, changed_global: bool, problems: list[str]
-    ) -> bool:
-        if control is None:
-            return False
-        try:
-            sources = control.sources()
-            names: list[str] = []
-            if project:
-                names += [n for n, source in sources.items() if source == "project"]
-            if self._global_settings_changed(change, changed_global):
-                names += [n for n, source in sources.items() if source == "global"]
-            if names:
-                control.withdraw(names, STOP_REASON)
-            return bool(names)
-        except Exception as exc:
-            problems.append(f"could not stop the {what} ({_problem(exc)})")
-            return False
 
     @staticmethod
     def _safely(step: Callable[[], None], what: str, problems: list[str]) -> None:
