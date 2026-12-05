@@ -11,7 +11,7 @@ import dataclasses
 import os
 import sys
 import tempfile
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -88,6 +88,23 @@ def _tool_types(plugin: Any) -> list[Any]:
         return []
 
 
+class FileSource:
+    """The app's workspace file list for plugins (`PluginContext.files`): `fn` is set by the app once it has an index;
+    until then, and when `fn` raises, the answer is None."""
+
+    def __init__(self) -> None:
+        self.fn: Callable[[], Sequence[str] | None] | None = None
+
+    def __call__(self) -> Sequence[str] | None:
+        fn = self.fn
+        if fn is None:
+            return None
+        try:
+            return fn()
+        except Exception:
+            return None
+
+
 @dataclass
 class Runtime:
     """Everything a launch builds once. `close` (async, inside the loop that owns the connections) and `kill_all`
@@ -126,6 +143,7 @@ class Runtime:
     paste: PasteFolder
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
     plugins: Plugins = field(default_factory=Plugins.empty)  # installed plugins (the app only): rows, tools, warnings
+    files: FileSource = field(default_factory=FileSource)  # the app's file list for plugins (`ctx.files`)
     late_warnings: list[str] = field(default_factory=list)  # from plugin hooks at quit: printed on stderr after `kill_all`
 
     def kill_all(self) -> None:
@@ -389,6 +407,7 @@ def build_runtime(
         )
         # Plugins: every installed one loads unless either settings file switches it off; a failure is a warning only.
         plugins = Plugins.empty()
+        file_source = FileSource()
         if images:
             off, switch_warnings = read_switches(permissions.global_data, permissions.project_data)
             reserved = _BUILTIN_TOOLS
@@ -401,6 +420,7 @@ def build_runtime(
                     own_write=config_watch.own_write,
                     project_trusted=lambda: permissions.rules.project_trusted,
                     global_active=lambda: permissions.rules.global_active,
+                    files=file_source,
                 ),
                 off=off,
                 reserved=reserved,
@@ -558,6 +578,7 @@ def build_runtime(
             close=close,
             paste=paste,
             tasks=tasks_store,
+            files=file_source,
             plugins=plugins,
             late_warnings=late_warnings,
         )

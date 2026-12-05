@@ -110,6 +110,8 @@ from src.usage import UsageRecord, UsageTotals
 # the output is dropped before redaction, because redaction must not cost more than the model could ever see.
 REDACT_MARGIN = 4_000
 NOTE_LIMIT = 200  # characters of one plugin `after_write` note, after escaping
+MAX_PLUGIN_NOTES = 50  # notes read from one plugin answer
+MAX_PLUGIN_WARNINGS = 20  # warnings shown from one plugin answer, then one `and N more` line
 AGENT_FILE_SCAN_LIMIT = 1_000  # entries of `.agent/agents` compared by identity for a hard-linked target
 ACCEPTED_EDIT_TOOLS: frozenset[str] = frozenset({"write", "edit"})  # approved without a dialog in accept-edits mode
 # Workspace-relative names, case-folded: the config files no rule, grant or mode may approve, and the folders loaded
@@ -206,6 +208,26 @@ def _paste_label(number: int, image: Image) -> str:
     size = image_dimensions(image.format, image.data)
     shown = f"{image.format.upper()}, {size[0]}\u00d7{size[1]}" if size is not None else image.format.upper()
     return f"clipboard:{number} ({shown})"
+
+
+def _clip(text: str, limit: int) -> str:
+    """`escape_display(text)` cut to `limit` characters at a whole escape (each character is escaped on its own),
+    the partial last word dropped after a cut. Only the first `limit` characters are read."""
+    out: list[str] = []
+    size = 0
+    for char in text[:limit]:
+        piece = escape_display(char)
+        if size + len(piece) > limit:
+            break
+        out.append(piece)
+        size += len(piece)
+    else:
+        if len(text) <= limit:
+            return "".join(out)
+    cut = "".join(out)
+    if not any(space in cut for space in " \n\t\r"):
+        return cut  # one long word: a token in it is longer than any prefix the cut could leave
+    return drop_partial_tail(cut)[0]
 
 
 def _truncate(output: str, hidden: int) -> str:
@@ -1349,25 +1371,60 @@ class Agent:
         assert self.plugins is not None
         if self.watch.watches(target):
             return result
-        notes: list[str] = []
+        text = result.output
+
+        def room() -> int:
+            return max(0, TOOL_OUTPUT_LIMIT - len(text) - 2)
+
+        def notice(line: str) -> Notice:
+            return Notice("warn", self._plugin_text(line))
+
         try:
-            async for name, outcome in self.plugins.after_write(target):
+            async for name, outcome in self.plugins.after_write(target, room):
                 if isinstance(outcome, Exception):
-                    emit(Notice("warn", self.plugins.failure(name, outcome)))
+                    emit(notice(self.plugins.failure(name, outcome)))
                     continue
                 if outcome is None:
                     continue
+                notes: list[str] = []
+                lines: list[str] = []
+                bad: Exception | None = None
                 try:  # take the notes whole, so one odd answer costs only its own notes
                     said = (outcome.notes,) if isinstance(outcome.notes, str) else tuple(outcome.notes)  # a bare str is one note
+                    notes = [_clip(note, NOTE_LIMIT) for note in said[:MAX_PLUGIN_NOTES] if isinstance(note, str)]
                 except Exception as exc:
-                    emit(Notice("warn", self.plugins.failure(name, exc)))
-                    continue
-                notes.extend(escape_display(note)[:NOTE_LIMIT] for note in said if isinstance(note, str))
+                    bad = exc
+                free = max(0, TOOL_OUTPUT_LIMIT - len(text))
+                if not isinstance(outcome.block, str):
+                    bad = bad or TypeError("after_write block must be a str")
+                elif outcome.block:
+                    raw = outcome.block[: free + 1]  # escaping only grows text: more than `free` raw characters cannot fit
+                    parts = raw.split("\n")
+                    if len(raw) < len(outcome.block):
+                        parts = parts[:-1]  # the last line may be cut short
+                    lines = [escape_display(line) for line in parts]
+                warnings = outcome.warnings
+                if not isinstance(warnings, (tuple, list)) or not all(isinstance(w, str) for w in warnings):
+                    bad = bad or TypeError("after_write warnings must be a tuple of str")
+                    warnings = ()
+                if bad is not None:
+                    emit(notice(self.plugins.failure(name, bad)))
+                # whole lines only: a cut never lands inside an escape or leaves the first characters of a secret
+                pieces = ["\n" + note for note in notes]
+                pieces += [("\n\n" if i == 0 else "\n") + line for i, line in enumerate(lines)]
+                for piece in pieces:
+                    if len(text) + len(piece) > TOOL_OUTPUT_LIMIT:
+                        break
+                    text += piece
+                for warning in warnings[:MAX_PLUGIN_WARNINGS]:
+                    emit(notice(warning))
+                if len(warnings) > MAX_PLUGIN_WARNINGS:
+                    emit(Notice("warn", f"plugin {name}: and {len(warnings) - MAX_PLUGIN_WARNINGS} more warnings"))
         finally:  # whatever a plugin did, also on a cancel or a raise mid-rewrite: rehashing is cheap and keeps /undo correct
             self._undo.after(target)
-        if not notes:
+        if text == result.output:
             return result
-        return dataclasses.replace(result, output="\n".join([result.output, *notes]), display=None)
+        return dataclasses.replace(result, output=text, display=None)
 
     async def _diagnostics(self, target: Path, result: ToolResult, emit: EventSink) -> ToolResult:
         """The language servers' errors for the file a write/edit just changed, appended to the result (which is then
@@ -1387,6 +1444,18 @@ class Agent:
         session_id = getattr(self._recorder, "session_id", "")
         payload = {**fields, "session_id": session_id if isinstance(session_id, str) else "", "cwd": str(self.ctx.workspace)}
         return {**payload, "agent": self.subagent} if self.subagent else payload  # a custom child's tool events
+
+    def _plugin_text(self, text: str) -> str:
+        """Plugin notice text: redacted first (fail closed: a fixed line when redaction fails), then escaped and cut
+        to `NOTE_LIMIT` without splitting an escape or leaving a partial last word."""
+        if not text:
+            return text
+        text = text[: NOTE_LIMIT * 5]
+        try:
+            redacted = guard_of(self.ctx).redactor.redact(text)[0]
+        except Exception:
+            return "plugin text withheld (redaction failed)"
+        return _clip(redacted, NOTE_LIMIT)
 
     def _redact_hook_text(self, text: str) -> str:
         """Secrets out of text a hook produced, before it is shown. Fails closed: nothing of it when redaction fails.

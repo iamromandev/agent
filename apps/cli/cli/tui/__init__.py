@@ -61,6 +61,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             hooks=rt.hooks,
         )
         index = FileIndex(rt.root, rt.guard)
+        rt.files.fn = lambda: index.files() if index.ready else None  # `PluginContext.files` for plugins
         if rt.lsp is not None:  # `lsp symbols` starts an idle server only when the workspace has a file for it
             rt.lsp.files = lambda: index.files() if index.ready else None
         # Closed by the app on unmount, inside the loop that owns the connections and the terminals' readers.

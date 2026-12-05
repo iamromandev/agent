@@ -10,11 +10,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from sdk.programs import MAX_PROGRAM_BYTES, Fingerprint, find_on_path, inside, take_fingerprint
+from sdk.programs import (
+    MAX_PROGRAM_BYTES,
+    Fingerprint,
+    find_git,
+    find_on_path,
+    inside,
+    isolated_git_env,
+    take_fingerprint,
+)
 from sdk.text import escape
-
-from src.checkpoints.git import find_git
-from src.mentions_index import git_env
 
 Source = Literal["builtin", "global", "project"]
 GIT_LIMIT = 5.0
@@ -82,7 +87,7 @@ class _Venvs:
             return subprocess.run(
                 [git, "-c", "core.fsmonitor=false", *args],
                 cwd=self._workspace,
-                env=git_env(),
+                env=isolated_git_env(),
                 capture_output=True,
                 timeout=GIT_LIMIT,
                 check=False,

@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import os
 import re
-import shutil
 import signal
 import subprocess
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -14,6 +13,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from sdk.process import kill_group
+from sdk.programs import find_git as find_git  # re-exported: the checkpoint code and its tests import it from here
 
 T = TypeVar("T")
 
@@ -57,25 +57,6 @@ def git_env(base: Mapping[str, str], git_dir: Path, index: Path, home: Path) -> 
         **IDENTITY,
     )
     return env
-
-
-def find_git(env: Mapping[str, str], workspace: Path) -> str | None:
-    """The absolute path of the `git` on `env`'s PATH, looking only at absolute entries (an empty or relative entry
-    means the current folder, where a workspace could plant a `git`). None when there is none, or when it lies inside
-    `workspace` (resolved)."""
-    entries = [e for e in env.get("PATH", "").split(os.pathsep) if e and os.path.isabs(e)]
-    found = shutil.which("git", path=os.pathsep.join(entries)) if entries else None
-    if found is None:
-        return None
-    absolute = Path(found)
-    try:
-        real = absolute.resolve()
-        root = workspace.resolve()
-    except (OSError, RuntimeError):
-        return None
-    if real == root or root in real.parents or absolute == root or root in absolute.parents:
-        return None
-    return str(absolute)
 
 
 def git_version(git: str, env: Mapping[str, str]) -> tuple[int, int] | None:

@@ -51,3 +51,32 @@ def test_inside_resolves_symlinks_on_both_sides(tmp_path: Path) -> None:
     (tmp_path / "out").mkdir()
     (root / "to-out").symlink_to(tmp_path / "out")
     assert inside(root / "a", root) and not inside(root / "to-out" / "a", root)
+
+
+def test_find_git_skips_a_git_inside_the_workspace(tmp_path: Path) -> None:
+    from sdk.programs import find_git
+
+    ws = tmp_path / "ws"
+    (ws / "bin").mkdir(parents=True)
+    planted = ws / "bin" / "git"
+    planted.write_text("#!/bin/sh\n")
+    planted.chmod(0o755)
+    outside = tmp_path / "out"
+    outside.mkdir()
+    assert find_git({"PATH": str(ws / "bin")}, ws) is None
+    real = outside / "git"
+    real.write_text("#!/bin/sh\n")
+    real.chmod(0o755)
+    assert find_git({"PATH": str(outside)}, ws) == str(real)
+
+
+def test_isolated_git_env_drops_git_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+
+    from sdk.programs import isolated_git_env
+
+    monkeypatch.setenv("GIT_DIR", "/x")
+    env = isolated_git_env()
+    assert "GIT_DIR" not in env
+    assert env["GIT_CONFIG_GLOBAL"] == os.devnull
+    assert env["GIT_CONFIG_NOSYSTEM"] == "1"

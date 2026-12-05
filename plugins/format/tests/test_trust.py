@@ -91,14 +91,14 @@ async def test_an_untrusted_project_formatter_never_runs_until_trust_is_given_an
     plugin = loaded(tmp_path, workspace, where="project", project=trusted)
     path = workspace / "a.txt"
     path.write_text("hello\n")
-    assert await plugin.after_write(path) is None and path.read_text() == "hello\n"
+    assert await plugin.after_write(path, 1000) is None and path.read_text() == "hello\n"
     trusted.on = True
-    result = await plugin.after_write(path)
+    result = await plugin.after_write(path, 1000)
     assert result is not None and result.changed and path.read_text() == "HELLO\n"
     assert plugin.trust_withdraw("global") is None  # nothing global to stop
     assert plugin.trust_withdraw("project") == "formatters stopped"
     path.write_text("again\n")
-    assert await plugin.after_write(path) is None and path.read_text() == "again\n"
+    assert await plugin.after_write(path, 1000) is None and path.read_text() == "again\n"
     host = FakeHost()
     await plugin.commands()[0].run("", host)
     assert host.notices[0][1].splitlines()[0] == "fmt (project) off: config changed  .txt"
@@ -110,9 +110,9 @@ async def test_a_global_formatter_is_held_while_the_global_config_is_not_active(
     plugin = loaded(tmp_path, workspace, where="global", global_active=active)
     path = workspace / "a.txt"
     path.write_text("hello\n")
-    assert await plugin.after_write(path) is None and path.read_text() == "hello\n"
+    assert await plugin.after_write(path, 1000) is None and path.read_text() == "hello\n"
     active.on = True
-    assert await plugin.after_write(path) is not None and path.read_text() == "HELLO\n"
+    assert await plugin.after_write(path, 1000) is not None and path.read_text() == "HELLO\n"
     assert plugin.trust_withdraw("project") is None
     assert plugin.trust_withdraw("global") == "formatters stopped"
 
@@ -125,7 +125,7 @@ async def test_a_bare_context_fails_closed(tmp_path: Path, workspace: Path) -> N
     plugin.tools(PluginContext(None, make_guard(workspace), workspace))
     path = workspace / "a.txt"
     path.write_text("hello\n")
-    assert await plugin.after_write(path) is None and path.read_text() == "hello\n"
+    assert await plugin.after_write(path, 1000) is None and path.read_text() == "hello\n"
 
 
 def _path_with(tmp_path: Path, name: str, *programs: str) -> str:

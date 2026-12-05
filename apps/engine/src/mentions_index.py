@@ -14,8 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sdk.guardrails.setup import Guardrails
-
-from src.checkpoints.git import find_git
+from sdk.programs import find_git, isolated_git_env
 
 INDEX_LIMIT = 50_000
 GIT_TIMEOUT = 10.0
@@ -39,12 +38,6 @@ def current_token(before_cursor: str) -> str | None:
 class Suggestion:
     path: str  # workspace-relative, `/` separated; folders end with `/`
     folder: bool
-
-
-def git_env() -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
-    return env
 
 
 def _glob(pat: str) -> str:
@@ -221,7 +214,7 @@ class FileIndex:
         return (starts + contains)[:limit]
 
     def _git_files(self) -> list[str] | None:
-        env = git_env()
+        env = isolated_git_env()
         git = find_git(env, self.workspace)
         if git is None:
             return None
