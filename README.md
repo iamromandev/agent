@@ -117,7 +117,7 @@ make cli-sync
 cp apps/cli/.env.example apps/cli/.env
 ```
 
-`make cli-sync` runs `uv sync` in `apps/cli/` (with `--extra image --extra media` on Apple Silicon: the `image` plugin in `plugins/image` for `generate_image`, `edit_image`, `upscale_image` and `/images`, and the `media` plugin for `speak` and `assemble_video`; the `web` plugin in `plugins/web`, for `web_fetch` and `web_search`, the `memory` plugin in `plugins/memory`, for the `memory` tool and `/memory`, the `format` plugin in `plugins/format`, for the formatters and `/format`, and the `lsp` plugin in `plugins/lsp`, for language-server diagnostics, the `lsp` tool and `/lsp`, are installed on every platform). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
+`make cli-sync` runs `uv sync` in `apps/cli/` (with `--extra image --extra media` on Apple Silicon: the `image` plugin in `plugins/image` for `generate_image`, `edit_image`, `upscale_image` and `/images`, and the `media` plugin for `speak` and `assemble_video`; the `web` plugin in `plugins/web`, for `web_fetch` and `web_search`, the `memory` plugin in `plugins/memory`, for the `memory` tool and `/memory`, the `format` plugin in `plugins/format`, for the formatters and `/format`, the `lsp` plugin in `plugins/lsp`, for language-server diagnostics, the `lsp` tool and `/lsp`, and the `workflows` plugin in `plugins/workflows`, for `/workflow` and the built-in `reel`, are installed on every platform). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
@@ -177,7 +177,7 @@ make cli-install
 cd ~/projects/other-app && agent
 ```
 
-- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. On Apple Silicon it includes the `image` and `media` extras (the plugins in `plugins/image`, with mflux, and `plugins/media`); the `web`, `memory`, `format` and `lsp` plugins (`plugins/web`, `plugins/memory`, `plugins/format`, `plugins/lsp`) are always included. Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
+- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. On Apple Silicon it includes the `image` and `media` extras (the plugins in `plugins/image`, with mflux, and `plugins/media`); the `web`, `memory`, `format`, `lsp` and `workflows` plugins (`plugins/web`, `plugins/memory`, `plugins/format`, `plugins/lsp`, `plugins/workflows`) are always included. Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
 - `agent` not found: run `uv tool update-shell` and open a new shell. `command -v agent` shows which `agent` runs.
 - Uninstall: `make cli-uninstall`.
 
@@ -213,6 +213,7 @@ Type a message and press Enter. The agent asks before it runs a command or chang
 | `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`memory` plugin; `AGENT_MEMORY_SHARE=0` or `{"plugins": {"memory": false}}` turns memory off) |
 | `/format` | List the formatters run after `write`/`edit` (`format` plugin; formatting needs `"format": true` in settings, `{"plugins": {"format": false}}` turns the plugin off) |
 | `/lsp` | List the language servers (`lsp` plugin; diagnostics and the `lsp` tool need `"lsp": true` in settings, `{"plugins": {"lsp": false}}` turns the plugin off; not in `--shared`) |
+| `/workflow [list \| run <name> [input] \| resume [id] [--redo <step>] \| cancel]` | Run a recipe of model steps and tool calls after one approval, e.g. `/workflow run reel <topic>` (needs the image and media extras); output goes to a run folder in the workspace and one `/undo` reverts a run (`workflows` plugin; recipes in `~/.config/agent/workflows/` and `.agent/workflows/`, `{"plugins": {"workflows": false}}` turns it off; not in `--shared`) |
 | `/permissions`, `/guardrails`, `/hooks`, `/mcp`, `/skills` | Show the loaded rules, sandbox, hooks, MCP servers and skills |
 | `/quit` | Exit |
 
