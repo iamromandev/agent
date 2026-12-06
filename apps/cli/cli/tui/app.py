@@ -75,7 +75,7 @@ from src.host.events import (
     UserEntry,
 )
 from src.host.port import LocalPort
-from src.host.session import TASKS_APPLY_RUNNING, WORKFLOW_RUNNING, SendResult, SessionHost, uninterrupted
+from src.host.session import TASKS_APPLY_RUNNING, SendResult, SessionHost, uninterrupted
 from src.mcp.hub import HubEvent, McpHub
 from src.mentions_index import FileIndex
 from src.mode import Mode
@@ -97,11 +97,6 @@ from src.trust import TrustAsk, TrustOutcome, apply_trust
 from src.turn_diff import BANNER, NO_FILES, NOTHING
 from src.usage import summary
 from src.wire import models as wm
-from src.workflows.loader import Workflows
-from src.workflows.model import RunResult
-from src.workflows.runner import WorkflowRunner, report
-from src.workflows.runs import RunIndex
-from src.workflows.timings import TimingStore
 from textual import events
 from textual.app import App, ComposeResult, ScreenStackError
 from textual.binding import Binding, BindingType
@@ -145,7 +140,7 @@ HELP = (
     "ctrl+\\ back to chat · ctrl+pageup / ctrl+pagedown switch terminal tab (these four work inside a terminal too) · "
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
     "/sessions switch session · /mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /workflow run a workflow (list, run, resume, cancel) · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
@@ -169,7 +164,6 @@ SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/plug
 TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
-WORKFLOW_USAGE = "usage: /workflow [list | run <name> [input] | resume [id] [--redo <step>] | cancel]"
 FAILED_SHOWN = 200
 
 _COMMAND = re.compile(r"/(\S+)(\s.*)?\Z", re.DOTALL)
@@ -248,6 +242,9 @@ class _PluginHost:
         app._launch_operation(self._plugin, self._command, job, label, busy)
         return None
 
+    def operation_refusal(self, *, label: str, busy: str) -> str | None:
+        return self._app._operation_refusal(label, busy)
+
     def cancel_operation(self) -> bool:
         return self._app._cancel_operation(self._plugin)
 
@@ -289,9 +286,6 @@ class AgentApp(App[None]):
         launch_notices: Sequence[str] = (),
         paste: PasteFolder | None = None,
         tasks: WorktreeStore | None = None,
-        workflows: Workflows | None = None,
-        run_index: RunIndex | None = None,
-        timings: TimingStore | None = None,
         config_guard: ConfigGuard | None = None,
         held: HeldGlobal | None = None,
         plugins: Plugins | None = None,
@@ -300,10 +294,10 @@ class AgentApp(App[None]):
     ) -> None:
         super().__init__()
         # The live session: its turn pipeline, claims and queue are the host's; this app draws them and keeps the
-        # input box, the pasted images, the terminals, the workflows and the image pull.
+        # input box, the pasted images, the terminals and the image pull.
         self.port = port
         # What the marker holds until the next launch besides the allow rules, hooks and servers (shown and asked about
-        # with them): the global keepEnv and the global commands, skills, agents and workflows.
+        # with them): the global keepEnv and the global commands, skills and agents.
         self._held = held if held is not None else HeldGlobal()
         self.plugins = plugins if plugins is not None else Plugins.empty()  # `/plugins`
         self._plugin_commands = {c.command.name: c for c in self.plugins.commands}  # `/name` of an installed plugin
@@ -313,9 +307,6 @@ class AgentApp(App[None]):
         # its marker (an earlier run's change to the global config) opens the global trust dialog at launch.
         self.config_guard = config_guard
         self._loop_thread: int | None = None  # the thread the app's event loop runs on, once mounted
-        self.workflows = workflows if workflows is not None else Workflows()
-        self._run_index = run_index
-        self._timings = timings  # None: the machine's own file, made on the first workflow command
         self.tasks = tasks  # `/tasks`: the kept copies of the `tasks` tool (None: no such tool in this run)
         self._on_close = on_close
         self.terminals = terminals
@@ -688,6 +679,7 @@ class AgentApp(App[None]):
         for line in self._held.notices():  # one per kind, with its count (names come from files: counts only here)
             await transcript.add_notice("warn", line)
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
+        extra = self._plugin_items("global")
         screen = GlobalTrustScreen(
             self.permissions.global_allow,
             hooks,
@@ -695,7 +687,7 @@ class AgentApp(App[None]):
             marker,
             deny=self.permissions.global_deny,
             held=self._held,
-            extra=self._plugin_items("global"),
+            extra=extra,
         )
         trusted = await self.push_screen_wait(screen)
         # the marker is removed (and the store written) off the event loop
@@ -706,6 +698,7 @@ class AgentApp(App[None]):
             guard=guard,
             servers=[s.name for s in servers],
             held_any=self._held.any,
+            next_launch=any(items.next_launch for items in extra),
         )
         await self._show_trust(outcome)
 
@@ -1524,10 +1517,8 @@ class AgentApp(App[None]):
                 await self._diff_command(rest)
             case "/usage":
                 await self._usage_command(rest)
-            case "/workflow" | "/tasks" if self.shared:
+            case "/tasks" if self.shared:
                 await self._refuse_shared()
-            case "/workflow":
-                await self._workflow_command(rest)
             case "/tasks":
                 await self._tasks_command(rest)
             case "/model":
@@ -1781,76 +1772,6 @@ class AgentApp(App[None]):
                 self.query_one(StatusBar).operation = ""
             with contextlib.suppress(Exception):
                 await uninterrupted(self.host.bus.drained())
-
-    # workflows
-
-    def _workflow_runner(self) -> WorkflowRunner:
-        if self._run_index is None:
-            self._run_index = RunIndex.for_workspace(self.workspace)
-        if self._timings is None:
-            self._timings = TimingStore.default()
-        return WorkflowRunner(self._run_index, timings=self._timings)
-
-    def _workflow_listing(self) -> str:
-        lines = [
-            f"{escape(w.name)} ({w.source}): {escape_display(' '.join(w.description.split()))}"
-            + (f" — input: {escape_display(' '.join(w.input_help.split()))}" if w.input_help else "")
-            for _, w in sorted(self.workflows.items.items())
-        ]
-        lines.extend(self.workflows.warnings)
-        return "\n".join(lines) if lines else "No workflows."
-
-    async def _workflow_command(self, rest: str) -> None:
-        """`/workflow` lists; `run <name> <input>`, `resume [id]` start a worker in the turn group; `cancel` stops it."""
-        transcript = self.query_one(Transcript)
-        words = rest.split(maxsplit=2)
-        sub = words[0] if words else ""
-        if not words or (sub == "list" and len(words) == 1):
-            await transcript.add_notice("info", self._workflow_listing())
-            return
-        if sub == "cancel" and len(words) == 1:
-            if not self._cancel_operation("workflow"):
-                await transcript.add_notice("info", "no workflow is running")
-            return
-        resume = _parse_resume(rest.split()[1:]) if sub == "resume" else None
-        valid = (sub == "run" and len(words) in (2, 3)) or resume is not None
-        if not valid:
-            await transcript.add_notice("warn", WORKFLOW_USAGE)
-            return
-        if self.port.workflow_active:
-            await transcript.add_notice("warn", self.port.message_refusal() or WORKFLOW_RUNNING)
-            return
-        if (reason := self.port.refusal("/workflow")) is not None:
-            await transcript.add_notice("warn", reason)
-            return
-        if self.port.mode is Mode.PLAN:
-            await transcript.add_notice("warn", "workflows need build or edits mode — press Tab to switch")
-            return
-        if (reason := self.plugins.busy()) is not None:
-            await transcript.add_notice("warn", escape(" ".join(reason.split())[:200]))
-            return
-        runner = self._workflow_runner()
-        if sub == "run":
-            wf = self.workflows.items.get(words[1])
-            if wf is None:
-                await transcript.add_notice("warn", f"no workflow named '{escape_display(words[1])}' (/workflow lists them)")
-                return
-            text = words[2] if len(words) == 3 else ""
-
-            def action(op: Operation) -> Awaitable[RunResult]:
-                return runner.run(wf, text, op)
-        else:
-            assert resume is not None
-            run_id, redo = resume
-
-            def action(op: Operation) -> Awaitable[RunResult]:
-                return runner.resume(self.workflows.items.get, run_id, op, redo)
-
-        async def job(op: Operation) -> None:
-            await report(runner, op, lambda: action(op))
-
-        # The run holds the host's turn claim: messages are refused meanwhile.
-        self._launch_operation("workflow", "workflow", job, "workflow", WORKFLOW_RUNNING)
 
     # kept `tasks` copies
 
@@ -2423,26 +2344,6 @@ class AgentApp(App[None]):
                 await transcript.close_open_tools(turn_status.replace("_", " "))
                 if turn_status == "interrupted":
                     await transcript.add_notice("info", "interrupted", icon="⏹")
-
-
-def _parse_resume(args: list[str]) -> tuple[str | None, str | None] | None:
-    """`(run id, redo step)` of `resume [id] [--redo <step>]` (the flag before or after the id), None when malformed."""
-    run_id: str | None = None
-    redo: str | None = None
-    i = 0
-    while i < len(args):
-        word = args[i]
-        if word == "--redo":
-            if redo is not None or i + 1 >= len(args) or args[i + 1].startswith("--"):
-                return None
-            redo = args[i + 1]
-            i += 2
-        elif word.startswith("--") or run_id is not None:
-            return None
-        else:
-            run_id = word
-            i += 1
-    return run_id, redo
 
 
 def _chip_label(path: Path) -> str:

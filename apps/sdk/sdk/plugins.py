@@ -116,6 +116,8 @@ class CommandHost(Protocol):
     # - `start_operation(job, *, label, busy) -> str | None`: run `job(op)` as an operation (`sdk.operations`) that holds
     #   the turn claim; `busy` is the line shown to anything it blocks, `label` names it in dialogs. None: started;
     #   else the refusal line (`--shared`, a turn, switch or operation running, a plugin's `busy()`).
+    # - `operation_refusal(*, label, busy) -> str | None`: the line `start_operation` would answer with now, without
+    #   starting anything (None: it would start).
     # - `cancel_operation() -> bool`: cancel the operation this plugin started; False when none runs.
     # - `plan_mode() -> bool`: is the main agent in plan mode?
 
@@ -177,6 +179,9 @@ class TrustItems:
     # started the daemon), so the same project is trusted the same way everywhere; the prompt still shows `lines`.
     # `None` (default): the engine hashes the lines as shown.
     keys: tuple[str, ...] | None = None
+    # Global items only (never hashed): True when what the item names is read once at launch, so trusting it turns it
+    # on only at the next launch. The global prompt's footer and the trust notice then say so, as for the engine's own held config.
+    next_launch: bool = False
 
 
 @dataclass(frozen=True)

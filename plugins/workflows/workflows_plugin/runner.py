@@ -21,8 +21,8 @@ from sdk.text import escape_display, one_line
 from sdk.tools.base import Tool, ToolResult, Work
 from sdk.tools.paths import InvalidPath, resolve_path
 
-from src.workflows.estimates import estimate_plan, unit
-from src.workflows.manifest import (
+from workflows_plugin.estimates import estimate_plan, unit
+from workflows_plugin.manifest import (
     FALLBACK_ERROR,
     RETRYABLE,
     file_sha256,
@@ -32,14 +32,14 @@ from src.workflows.manifest import (
     save,
     shape_ok,
 )
-from src.workflows.model import PlannedCall, PlanSummary, RunResult, Workflow
-from src.workflows.plan import PlanError, digest, input_refs, plan_calls
-from src.workflows.plan_text import plan_text, plan_title
-from src.workflows.retry import Merge, feedback, merge_calls, model_deps, redo_targets
-from src.workflows.runs import RunEntry, RunIndex
-from src.workflows.schema import validate
-from src.workflows.template import Scope, TemplateError, render, render_text
-from src.workflows.timings import TimingStore
+from workflows_plugin.model import PlannedCall, PlanSummary, RunResult, Workflow
+from workflows_plugin.plan import PlanError, digest, input_refs, plan_calls
+from workflows_plugin.plan_text import plan_text, plan_title
+from workflows_plugin.retry import Merge, feedback, merge_calls, model_deps, redo_targets
+from workflows_plugin.runs import RunEntry, RunIndex
+from workflows_plugin.schema import validate
+from workflows_plugin.template import Scope, TemplateError, render, render_text
+from workflows_plugin.timings import TimingStore
 
 SLUG_CHARS = 24
 REPLY_SHOWN = 200

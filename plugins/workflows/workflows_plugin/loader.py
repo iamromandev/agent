@@ -10,15 +10,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sdk.dirs import config_dir
+from sdk.fileio import parse_json, read_regular
 from sdk.text import escape
 
-from src.commands.loader import NAME
-from src.fileio import parse_json, read_regular
-from src.permissions.setup import MAX_WARNINGS
-from src.workflows.model import Source, Step, Workflow
-from src.workflows.schema import check_schema
-from src.workflows.template import TemplateError, placeholders
+from workflows_plugin.model import Source, Step, Workflow
+from workflows_plugin.schema import check_schema
+from workflows_plugin.template import TemplateError, placeholders
 
+NAME = re.compile(r"[A-Za-z0-9_-]+")  # a workflow's name, as a custom command's
+MAX_WARNINGS = 20  # more than this at launch is a wall of text: the rest is a count
 MAX_BYTES = 64 * 1024
 MAX_STEPS = 20
 FORBIDDEN_TOOLS = frozenset({"bash", "task", "todo", "skill", "term_start", "term_stop", "term_read"})
@@ -50,9 +51,7 @@ def builtin_dir() -> Path:
 
 def global_dir(env: Mapping[str, str] = os.environ) -> Path:
     """`$XDG_CONFIG_HOME/agent/workflows`, else `~/.config/agent/workflows`. A relative XDG_CONFIG_HOME is ignored."""
-    config_home = env.get("XDG_CONFIG_HOME")
-    base = Path(config_home) if config_home and Path(config_home).is_absolute() else Path.home() / ".config"
-    return base / "agent" / "workflows"
+    return config_dir(env) / "workflows"
 
 
 def project_dir(workspace: Path) -> Path:
@@ -214,9 +213,18 @@ def _load_dir(directory: Path, source: Source, found: dict[str, Workflow], warni
                 found[path.stem] = parse_workflow(path.stem, source, path, _read_file(path, source))
             except FileNotFoundError:
                 continue
+            except RecursionError:  # a recipe nested too deep for the walks over it: one bad file, not a failed plugin
+                warnings.append(f"{path}: nested too deeply")
             except (OSError, ValueError) as exc:
                 reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
                 warnings.append(f"{path}: {reason}")
+
+
+def global_names(env: Mapping[str, str] = os.environ) -> tuple[str, ...]:
+    """The names of the valid workflows in the global folder, sorted (the same reads as `load_workflows`)."""
+    found: dict[str, Workflow] = {}
+    _load_dir(global_dir(env), "global", found, [])
+    return tuple(sorted(found))
 
 
 def load_workflows(

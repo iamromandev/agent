@@ -174,7 +174,7 @@ def trust_lines(
         else "It holds no allow rules, hooks or MCP servers now.",
     ]
     footer = ["Deny rules and protected paths apply either way. Tab scrolls the list."]
-    if held.any:
+    if held.any or any(more.next_launch for more in extra):
         footer.append(f"Trust turns the allow rules, hooks, MCP servers and language servers on now; {NEXT_LAUNCH}.")
     for server in servers:
         env = f" {env_note(server)}" if env_note(server) else ""
@@ -215,6 +215,7 @@ def apply_trust(
     mcp_trust: Callable[[], None] | None = None,
     servers: Sequence[str] = (),
     held_any: bool = False,
+    next_launch: bool = False,
     has_rules: bool = True,
     has_hooks: bool = False,
     extra_plurals: Sequence[str] = (),
@@ -236,7 +237,7 @@ def apply_trust(
             out.notices.append(("warn", escape(f"global config: {exc}")))
             return out
         out.start = list(servers)
-        later = f"; {NEXT_LAUNCH}" if held_any else ""
+        later = f"; {NEXT_LAUNCH}" if held_any or next_launch else ""
         out.notices.append(
             ("info", f"global config trusted: global allow rules, hooks, MCP servers and language servers are on{later}")
         )

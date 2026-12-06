@@ -9,6 +9,7 @@ dependencies = [
     "agent-plugin-memory",
     "agent-plugin-format",
     "agent-plugin-lsp",
+    "agent-plugin-workflows",
     "typer==0.29.1",
     "httpx==0.28.1",
     "textual==8.2.8",
@@ -32,6 +33,7 @@ agent-plugin-web = { path = "../../plugins/web", editable = true }
 agent-plugin-memory = { path = "../../plugins/memory", editable = true }
 agent-plugin-format = { path = "../../plugins/format", editable = true }
 agent-plugin-lsp = { path = "../../plugins/lsp", editable = true }
+agent-plugin-workflows = { path = "../../plugins/workflows", editable = true }
 agent-plugin-image = { path = "../../plugins/image", editable = true }
 agent-plugin-media = { path = "../../plugins/media", editable = true }
 

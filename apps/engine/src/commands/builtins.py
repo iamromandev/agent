@@ -21,7 +21,6 @@ BUILTINS: dict[str, str] = {
     "undo": "undo the last turn",
     "diff": "show what the last turn changed",
     "usage": "show the session's token totals",
-    "workflow": "run a workflow: list, run, resume, cancel",
     "tasks": "kept task copies: list, apply, discard",
     "quit": "exit",
 }

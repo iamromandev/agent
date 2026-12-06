@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.workflows.loader import FORBIDDEN_TOOLS, load_workflows
+from workflows_plugin.loader import FORBIDDEN_TOOLS, load_workflows
 
 
 def reel(**over: Any) -> dict[str, Any]:
@@ -120,3 +120,18 @@ def test_bash_is_not_allowed_in_a_workflow(dirs: dict[str, Path]) -> None:
     data["steps"][2]["tool"] = "bash"
 
     assert "not allowed in a workflow" in only_warning(dirs, data)
+
+
+def test_a_deeply_nested_recipe_is_one_warning_and_a_valid_one_still_loads(dirs: dict[str, Path]) -> None:
+    deep: Any = "x"
+    for _ in range(800):
+        deep = {"a": deep}
+    bad = reel()
+    bad["steps"][1]["args"] = {"path": "{folder}/a.png", "prompt": deep}
+    put(project(dirs), "bad", bad)
+    put(project(dirs), "good", reel())
+
+    loaded = load(dirs)
+
+    assert "good" in loaded.items and "bad" not in loaded.items
+    assert len(loaded.warnings) == 1 and "bad.json" in loaded.warnings[0]

@@ -297,6 +297,7 @@ def _checked_items(items: object) -> TrustItems | None:
         escape_display(items.header),
         escape_display(items.footer),
         keys,
+        items.next_launch is True,
     )
 
 

@@ -4,10 +4,10 @@ from pathlib import Path
 from typing import Any
 
 from sdk.tools.base import Tool, ToolContext, Work
-from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak
-from src.workflows.estimates import GUESS, OTHER_RATE, WorkOf, estimate_plan, unit
-from src.workflows.model import PlannedCall
-from src.workflows.timings import TimingStore
+from workflows_plugin.estimates import GUESS, OTHER_RATE, WorkOf, estimate_plan, unit
+from workflows_plugin.model import PlannedCall
+from workflows_plugin.testing import AssembleVideo, GenerateImage, Speak
+from workflows_plugin.timings import TimingStore
 
 
 def pc(tool: str, args: dict[str, Any] | None = None, key: str = "k") -> PlannedCall:

@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.mcp.trust import trust_store_path
+from sdk.dirs import data_dir
 
 MAX_RUNS = 50
 
@@ -34,7 +34,7 @@ class RunIndex:
     def for_workspace(cls, workspace: Path, env: Mapping[str, str] = os.environ) -> RunIndex:
         """`<data>/agent/workflows/<sha256(workspace)[:16]>.json`, the data folder the trust store uses."""
         key = hashlib.sha256(os.fsencode(str(workspace))).hexdigest()[:16]
-        return cls(trust_store_path(env, f"workflows/{key}.json"))
+        return cls(data_dir(env) / "workflows" / f"{key}.json")
 
     def _read(self) -> list[RunEntry]:
         try:

@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.workflows.model import PlannedCall, Workflow
-from src.workflows.template import TemplateError, placeholders
+from workflows_plugin.model import PlannedCall, Workflow
+from workflows_plugin.template import TemplateError, placeholders
 
 NEW_ANSWER = "The user asked for a new answer. Answer again with the whole JSON value, matching the schema."
 REFUSED = (

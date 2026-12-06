@@ -5,10 +5,10 @@ from typing import Any
 
 import pytest
 from sdk.tools.base import Tool, ToolContext
-from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak, make_workspace, tools_by_name
-from src.workflows.model import Step, Workflow
-from src.workflows.plan import Denied, PlanError, plan_calls
-from src.workflows.template import Scope
+from workflows_plugin.model import Step, Workflow
+from workflows_plugin.plan import Denied, PlanError, plan_calls
+from workflows_plugin.template import Scope
+from workflows_plugin.testing import AssembleVideo, GenerateImage, Speak, make_workspace, tools_by_name
 
 FOLDER = "workflows/reel/r1"
 

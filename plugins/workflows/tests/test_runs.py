@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.workflows.runs import RunIndex
+from workflows_plugin.runs import RunIndex
 
 
 def index(tmp_path: Path) -> RunIndex:

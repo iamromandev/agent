@@ -10,8 +10,8 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-from src.fileio import read_regular
-from src.mcp.trust import trust_store_path
+from sdk.dirs import data_dir
+from sdk.fileio import read_regular
 
 TIMINGS_FILE = "workflow-timings.json"
 MAX_RECORDS = 20
@@ -41,7 +41,7 @@ class TimingStore:
 
     @classmethod
     def default(cls, env: Mapping[str, str] = os.environ) -> TimingStore:
-        return cls(trust_store_path(env, TIMINGS_FILE))
+        return cls(data_dir(env) / TIMINGS_FILE)
 
     def _read(self) -> dict[str, list[float]]:
         if self.path is None:

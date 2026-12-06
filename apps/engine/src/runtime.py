@@ -46,7 +46,6 @@ if TYPE_CHECKING:
     from src.skills.loader import Skills
     from src.tasks.worktree import WorktreeStore
     from src.terminal.manager import TerminalManager
-    from src.workflows.loader import Workflows
 
 
 @dataclass(frozen=True)
@@ -128,13 +127,12 @@ class Runtime:
     commands: Commands
     skills: Skills
     agents: Agents
-    workflows: Workflows
     catalog: ModelCatalog
     vision: VisionCheck  # shared by the app, the daemon and the agents: one answer per model
     config_watch: ConfigWatch  # the agent's own config and trust files, checked around every command
     config_guard: ConfigGuard  # what happens on a change; its `listeners` hear the warning text
     global_held: bool  # the global marker was set at launch: global allow rules, hooks and servers wait for trust
-    held: HeldGlobal  # and what else it holds until the next launch: global keepEnv, commands, skills, agents, workflows
+    held: HeldGlobal  # and what else it holds until the next launch: global keepEnv, commands, skills, agents
     model_notices: list[str]
     warnings: tuple[str, ...]
     close: Callable[[], Awaitable[None]]
@@ -266,7 +264,6 @@ def build_runtime(
     from src.skills.loader import builtin_skills_dir, load_skills
     from src.terminal.manager import TerminalManager
     from src.tools import child_capable, default_tools, read_only_tools
-    from src.workflows.loader import load_workflows
 
     root = workspace.resolve()
     # The config watch's baseline comes first, before any loader reads a config file: a change between this and the
@@ -281,8 +278,8 @@ def build_runtime(
         mcp_store = TrustStore(trust_store_path())
         permission_store = TrustStore(trust_store_path(name="permission-trust.json"))
         # An earlier run saw a command change the global config (the marker): until the user trusts it, its allow
-        # rules, hooks and MCP servers are off, its keepEnv is ignored and its commands, skills, agents and workflows
-        # are not loaded (the app asks). Read before any loader. Deny rules always apply.
+        # rules, hooks and MCP servers are off, its keepEnv is ignored and its commands, skills and agents are not
+        # loaded, and the workflows plugin holds its global recipes the same way (the app asks). Read before any loader. Deny rules always apply.
         marker = GlobalMarker(marker_path())
         global_held = marker.active
 
@@ -292,7 +289,6 @@ def build_runtime(
         plugin_types = [t for _, p in found_plugins if not isinstance(p, Exception) for t in _tool_types(p)]
         child_tools = {t.name for t in plugin_types if child_capable(t)}
         agents = load_agents(root, hold_global=global_held, child_tools=child_tools)  # same; `model:` names are checked at launch in Phase 3
-        workflows = load_workflows(root, hold_global=global_held)  # same: read once (the app's `/workflow` only)
         # What plugins say their settings need trusted: asked inside `prepare`, once both files are parsed. The daemon
         # (no plugins loaded) only adds their evidence to the hashed bytes.
         trust_found = found_plugins if images else ((plugins_found if plugins_found is not None else discover()) if plugin_evidence else [])
@@ -433,7 +429,7 @@ def build_runtime(
         # lives for the whole run; /new and session switches do not touch it
         manager = TerminalManager(root, guard=guard) if terminals else None
         commands = load_commands(root, {*builtins, *(c.command.name for c in plugins.commands)}, hold_global=global_held)  # read once, like the settings files
-        held = HeldGlobal(guard.held_keep_env, commands.held, skills.held, agents.held, workflows.held)
+        held = HeldGlobal(guard.held_keep_env, commands.held, skills.held, agents.held)
         oauth_store = OAuthStore(oauth_store_path(), root, own_write=config_watch.own_write)
         config_watch.watched.oauth_urls.extend(normalise_url(s.url) for s in setup.servers if s.url is not None)
         config_watch.accept([oauth_store.path] if oauth_store.path is not None else [])  # the baseline had no servers yet
@@ -538,7 +534,6 @@ def build_runtime(
             commands=commands,
             skills=skills,
             agents=agents,
-            workflows=workflows,
             catalog=run_catalog,
             vision=vision,
             config_watch=config_watch,
@@ -546,7 +541,7 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *workflows.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *plugins.warnings, *shadow_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *plugins.warnings, *shadow_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,

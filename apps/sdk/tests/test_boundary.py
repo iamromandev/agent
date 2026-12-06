@@ -13,7 +13,7 @@ from pathlib import Path
 SDK_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = SDK_ROOT / "sdk"
 REPO = SDK_ROOT.parents[1]
-FORBIDDEN = ("src", "cli", "media", "image", "web", "memory", "format_plugin", "lsp_plugin")
+FORBIDDEN = ("src", "cli", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
 OLD_PATHS = (
     "src.text",
     "src.env",

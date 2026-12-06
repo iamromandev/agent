@@ -21,7 +21,7 @@ from src.testing.daemon import data_home, serve
 from src.testing.fakes import Gate
 from src.testing.helpers import wait_for_pids
 
-from tests.tui.conftest import AppFactory, choose, reached, settled, type_and_send, until
+from tests.tui.conftest import AppFactory, WorkflowPluginFactory, choose, reached, settled, type_and_send, until
 from tests.tui.test_shared_mode import _open
 
 __all__ = ["data_home", "serve"]
@@ -50,6 +50,7 @@ class Stub:
         self.started: list[str | None] = []
         self.results: list[Any] = []
         self.ran: list[str] = []
+        self.busy_text: str | None = None
 
     async def go(self, text: str, host: Any) -> None:
         self.host = host
@@ -104,7 +105,7 @@ class Stub:
         )
 
     def busy(self) -> str | None:
-        return None
+        return self.busy_text
 
 
 def _make(make_app: AppFactory, tmp_path: Path) -> tuple[AgentApp, Stub]:
@@ -235,16 +236,12 @@ async def test_a_stale_handle_after_an_early_cancel_does_not_interrupt_a_later_t
         await until(pilot, lambda: _idle(app))
         await type_and_send(pilot, "/stop")
         await until(pilot, lambda: _has(app, "cancel=False"))
-        await type_and_send(pilot, "/workflow cancel")
-        await until(pilot, lambda: _has(app, "no workflow is running"))
 
         await type_and_send(pilot, "hello")
         await reached(gate)
         assert app.host.turn_active
         await type_and_send(pilot, "/stop")
         await until(pilot, lambda: sum("cancel=False" in n for n in _notices(app)) == 2)
-        await type_and_send(pilot, "/workflow cancel")
-        await until(pilot, lambda: _has(app, "no workflow is running"))
         assert app.host.turn_active
         gate.release.set()
         await until(pilot, lambda: _idle(app))
@@ -289,3 +286,49 @@ async def test_start_operation_is_refused_in_shared_mode(serve: Callable[..., An
             raise AssertionError("must not run")
 
         assert _PluginHost(app, "stub", "go").start_operation(job, label="stub", busy="b") == NOT_SHARED
+
+
+async def test_the_workflow_cancel_cannot_cancel_another_plugins_operation(
+    make_app: AppFactory, workflow_plugins: WorkflowPluginFactory, tmp_path: Path
+) -> None:
+    # Bug caught: `_cancel_operation` ignoring the plugin, so /workflow cancel stops the stub's operation.
+    stub = Stub(tmp_path)
+    app = make_app(plugins=workflow_plugins({}, also=stub.plugins()))
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/go wait")
+        await until(pilot, lambda: stub.ran == ["wait"])
+        await type_and_send(pilot, "/workflow cancel")
+        await until(pilot, lambda: _has(app, "no workflow is running"))
+        assert not stub.cancelled and not _idle(app)
+        stub.release.set()
+        await until(pilot, lambda: _idle(app))
+        assert not stub.cancelled
+
+
+async def test_a_bad_workflow_name_gets_the_busy_line_while_an_operation_runs(
+    make_app: AppFactory, workflow_plugins: WorkflowPluginFactory, tmp_path: Path
+) -> None:
+    # Bug caught: the name lookup answering before the busy refusal.
+    stub = Stub(tmp_path)
+    app = make_app(plugins=workflow_plugins({}, also=stub.plugins()))
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/go wait")
+        await until(pilot, lambda: stub.ran == ["wait"])
+        await type_and_send(pilot, "/workflow run nosuch")
+        await until(pilot, lambda: _has(app, "stub is busy") or _has(app, "workflow is running"))
+        assert not _has(app, "no workflow named")
+        stub.release.set()
+        await until(pilot, lambda: _idle(app))
+
+
+async def test_a_bad_workflow_name_gets_a_plugins_busy_line(
+    make_app: AppFactory, workflow_plugins: WorkflowPluginFactory, tmp_path: Path
+) -> None:
+    # Bug caught: the name lookup answering before a plugin's `busy()` (an image pull).
+    stub = Stub(tmp_path)
+    stub.busy_text = "pull is running"
+    app = make_app(plugins=workflow_plugins({}, also=stub.plugins()))
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/workflow run nosuch")
+        await until(pilot, lambda: _has(app, "pull is running"))
+        assert not _has(app, "no workflow named")

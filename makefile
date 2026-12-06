@@ -18,14 +18,15 @@ MOON := moon
 	memory-sync memory-check memory-check-ci memory-test \
 	format-sync format-check format-check-ci format-test \
 	lsp-sync lsp-check lsp-check-ci lsp-test \
+	workflows-sync workflows-check workflows-check-ci workflows-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media:check image:check web:check memory:check format:check lsp:check cli:check
+	$(MOON) run api:check sdk:check engine:check media:check image:check web:check memory:check format:check lsp:check workflows:check cli:check
 
-test: # Run the API, SDK, engine, media plugin, image plugin, web plugin, memory plugin, format plugin, lsp plugin and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media:test image:test web:test memory:test format:test lsp:test cli:test
+test: # Run the API, SDK, engine, media plugin, image plugin, web plugin, memory plugin, format plugin, lsp plugin, workflows plugin and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media:test image:test web:test memory:test format:test lsp:test workflows:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -196,6 +197,19 @@ lsp-check-ci: # Lint + typecheck the lsp plugin without fixing anything (what CI
 
 lsp-test: # Run the lsp plugin test suite
 	$(MOON) run lsp:test
+
+## workflows plugin — delegates to plugins/workflows/moon.yml
+workflows-sync: # Install the workflows plugin dependencies into plugins/workflows/.venv
+	$(MOON) run workflows:sync
+
+workflows-check: # Lint + typecheck the workflows plugin
+	$(MOON) run workflows:check
+
+workflows-check-ci: # Lint + typecheck the workflows plugin without fixing anything (what CI runs)
+	$(MOON) run workflows:check-ci
+
+workflows-test: # Run the workflows plugin test suite
+	$(MOON) run workflows:test
 
 ## cli — delegates to apps/cli/moon.yml
 cli-sync: # Install the CLI dependencies into apps/cli/.venv

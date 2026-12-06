@@ -10,8 +10,8 @@ from typing import Any
 
 from sdk.tools.base import Work
 
-from src.workflows.model import PlannedCall
-from src.workflows.timings import TimingStore
+from workflows_plugin.model import PlannedCall
+from workflows_plugin.timings import TimingStore
 
 OTHER_RATE = 30.0  # seconds for a call whose tool gives no estimate
 GUESS = "a rough guess"

@@ -11,8 +11,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from src.fileio import parse_json, read_regular
-from src.workflows.model import PlannedCall, Workflow
+from sdk.fileio import parse_json, read_regular
+
+from workflows_plugin.model import PlannedCall, Workflow
 
 MANIFEST = "manifest.json"
 MAX_MANIFEST_BYTES = 16 * 1024 * 1024
