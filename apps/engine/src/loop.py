@@ -250,7 +250,7 @@ class Agent:
         undo: UndoLog | None = None,
         mode_source: Callable[[], Mode] | None = None,
         vision: VisionCheck | None = None,
-        preapproved: Callable[[ToolCall], bool] | None = None,
+        approved_calls: Callable[[ToolCall], bool] | None = None,
         watch: Watch | None = None,
         ledger: TurnLedger | None = None,
         owner: str = "",
@@ -275,7 +275,7 @@ class Agent:
         self.plugins = plugins if role == "main" and not subagent else None
         # A child that runs the calls of an approved workflow plan: the approval dialog is skipped for a call this
         # says yes to (never for a protected-path ask or a guarded settings write).
-        self.preapproved = preapproved
+        self.approved_calls = approved_calls
         self.vision = vision  # whether the model has vision; None: never (the callers ask it before they send images)
         self.subagent = subagent  # the custom agent this child runs, "" otherwise
         self.role_prompt = role_prompt  # a custom child's own system prompt, in place of the research role
@@ -830,7 +830,7 @@ class Agent:
                 self._busy = False
                 self._inflight = None
 
-    async def ask_json(self, messages: list[Message]) -> str | ProviderError:
+    async def ask_aside(self, messages: list[Message]) -> str | ProviderError:
         """One model request outside the history, no tools: the reply text, or the provider's error. Not a step of a
         turn: its `Done` is only recorded as usage (a workflow call). A provider that breaks its contract is an error."""
         parts: list[str] = []
@@ -1730,7 +1730,7 @@ class Agent:
                 or self.grants.covers(call.name, tool.key_args(call.arguments), mode, tool.grant_arg)
                 or self._accepts_edit(tool, prepared, mode)
                 or self._confined(tool, prepared, mode)
-                or (mode is not Mode.PLAN and self.preapproved is not None and self.preapproved(call))
+                or (mode is not Mode.PLAN and self.approved_calls is not None and self.approved_calls(call))
             )
         ):
             allow_always = mode is not Mode.PLAN and not guarded

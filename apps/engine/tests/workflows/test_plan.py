@@ -5,10 +5,9 @@ from typing import Any
 
 import pytest
 from sdk.tools.base import Tool, ToolContext
-from src.permissions.setup import Rules
 from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak, make_workspace, tools_by_name
 from src.workflows.model import Step, Workflow
-from src.workflows.plan import PlanError, plan_calls
+from src.workflows.plan import Denied, PlanError, plan_calls
 from src.workflows.template import Scope
 
 FOLDER = "workflows/reel/r1"
@@ -48,9 +47,9 @@ def tools() -> dict[str, Tool]:
     return tools_by_name(GenerateImage(), Speak(), AssembleVideo())
 
 
-def plan(workspace: Path, ctx: ToolContext, wf: Workflow | None = None, s: Scope | None = None, rules: Rules | None = None, **kw: Any):
+def plan(workspace: Path, ctx: ToolContext, wf: Workflow | None = None, s: Scope | None = None, denied: Denied | None = None, **kw: Any):
     folder = workspace / FOLDER
-    return plan_calls(wf or workflow(**kw), s or scope(), tools(), ctx, rules or Rules.empty(), folder)
+    return plan_calls(wf or workflow(**kw), s or scope(), tools(), ctx, denied or (lambda tool, args: None), folder)
 
 
 def test_the_run_folder_itself_is_not_a_valid_path(workspace: Path, ctx: ToolContext) -> None:

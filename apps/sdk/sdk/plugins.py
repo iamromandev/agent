@@ -64,6 +64,10 @@ Optional members, read with `getattr` (they are not in the protocol, so a tools-
   trust-relevant files (or the global settings file) change; stop what that source's trust covered for the rest of
   the run and return a short clause for the warning (None: nothing to say).
 
+Operations: a command can run `host.start_operation(job, label=, busy=)` for work that must hold the turn claim, ask
+the model, get one plan approval and run tool calls under every normal check; see `sdk.operations`. All texts it
+takes are raw: the host escapes and redacts them.
+
 A hook that raises is one launch or run warning `plugin <name> failed: <Class>: <text>` and never breaks the host.
 
 `PluginContext.warn` is collected only during `tools(ctx)`; a later call is ignored. Text a plugin hands to the host
@@ -106,8 +110,14 @@ class CommandHost(Protocol):
 
     def workflow_active(self) -> bool: ...
 
-    # Optional (read with getattr, not part of the contract): `refusal(command) -> str | None`, the host's busy
-    # line while a turn, a session switch or a workflow blocks `command`, else None.
+    # Optional (read with getattr, not part of the contract):
+    # - `refusal(command) -> str | None`: the host's busy line while a turn, a session switch or a workflow blocks
+    #   `command`, else None.
+    # - `start_operation(job, *, label, busy) -> str | None`: run `job(op)` as an operation (`sdk.operations`) that holds
+    #   the turn claim; `busy` is the line shown to anything it blocks, `label` names it in dialogs. None: started;
+    #   else the refusal line (`--shared`, a turn, switch or operation running, a plugin's `busy()`).
+    # - `cancel_operation() -> bool`: cancel the operation this plugin started; False when none runs.
+    # - `plan_mode() -> bool`: is the main agent in plan mode?
 
 
 @dataclass(frozen=True)

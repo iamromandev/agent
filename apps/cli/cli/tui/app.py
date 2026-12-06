@@ -27,11 +27,11 @@ from sdk.models import (
     ModelInfo,
     installed_name,
 )
+from sdk.operations import Operation
 from sdk.plugins import Level as PluginLevel
 from sdk.plugins import TrustItems
 from sdk.provider import Image, SwitchableProvider
 from sdk.text import escape, escape_display, one_line
-from sdk.tools.base import Preview
 from src import (
     Agent,
     AgentBusy,
@@ -59,7 +59,7 @@ from src.commands.loader import Command, Commands
 from src.compaction import turn_starts
 from src.configguard import ConfigGuard, HeldGlobal
 from src.configwatch import Cause
-from src.events import WorkflowLine, WorkflowProgress
+from src.events import OperationLine, OperationStatus
 from src.hooks.setup import Hooks
 from src.host.asks import AnswerResult, AskEvent, AskResolved
 from src.host.events import (
@@ -79,6 +79,7 @@ from src.host.session import TASKS_APPLY_RUNNING, WORKFLOW_RUNNING, SendResult, 
 from src.mcp.hub import HubEvent, McpHub
 from src.mentions_index import FileIndex
 from src.mode import Mode
+from src.operations import AgentOperation
 from src.permissions.setup import Rules
 from src.plugins import LoadedCommand, Plugins
 from src.session import (
@@ -97,8 +98,8 @@ from src.turn_diff import BANNER, NO_FILES, NOTHING
 from src.usage import summary
 from src.wire import models as wm
 from src.workflows.loader import Workflows
-from src.workflows.model import PlanSummary, RunResult
-from src.workflows.runner import WorkflowRunner
+from src.workflows.model import RunResult
+from src.workflows.runner import WorkflowRunner, report
 from src.workflows.runs import RunIndex
 from src.workflows.timings import TimingStore
 from textual import events
@@ -107,6 +108,7 @@ from textual.binding import Binding, BindingType
 from textual.css.query import NoMatches
 from textual.message import Message
 from textual.widgets import OptionList, Tabs, TextArea
+from textual.worker import Worker
 
 from cli.tui import NEW, StartChoice
 from cli.tui.hints import MIN_ROWS, hint_text
@@ -168,10 +170,7 @@ TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
 WORKFLOW_USAGE = "usage: /workflow [list | run <name> [input] | resume [id] [--redo <step>] | cancel]"
-PLAN_ARG_SHOWN = 60  # characters of a call's key argument (prompt, text) in the plan dialog
 FAILED_SHOWN = 200
-PLAN_NOTE_SHOWN = 200
-PLAN_LINES = 40 # calls listed in the plan dialog; the counts above them cover the rest
 
 _COMMAND = re.compile(r"/(\S+)(\s.*)?\Z", re.DOTALL)
 
@@ -183,6 +182,18 @@ def _help_line(text: str) -> str:
 
 NOTICE_LIMIT = 4000  # characters of a plugin notice
 STATUS_LIMIT = 100  # characters of a plugin status line
+RAW_LIMIT = 4000  # characters of a plugin's text looked at before it is redacted
+BUSY_LIMIT = 200  # characters of the busy line a plugin's operation gives
+
+
+def _plain(text: str, guard: Any) -> str:
+    """A plugin's one-line text, safe to show: whitespace collapsed, cut, redacted (fixed text when that fails),
+    then control characters written out."""
+    try:
+        redacted = guard.redactor.redact(str(text)[:RAW_LIMIT])[0]
+        return escape_display(" ".join(redacted.split())[:BUSY_LIMIT])
+    except Exception:
+        return "busy"
 
 
 class _PluginHost:
@@ -227,6 +238,21 @@ class _PluginHost:
 
     def refusal(self, command: str) -> str | None:
         return self._app.port.refusal(command)
+
+    def start_operation(self, job: Callable[[Operation], Awaitable[None]], *, label: str, busy: str) -> str | None:
+        """Run `job(op)` as an operation that holds the turn claim (`sdk.operations`); None when it started, else the
+        line that says why not."""
+        app = self._app
+        if (reason := app._operation_refusal(label, busy)) is not None:
+            return reason
+        app._launch_operation(self._plugin, self._command, job, label, busy)
+        return None
+
+    def cancel_operation(self) -> bool:
+        return self._app._cancel_operation(self._plugin)
+
+    def plan_mode(self) -> bool:
+        return self._app.port.mode is Mode.PLAN
 
 
 class AgentApp(App[None]):
@@ -319,6 +345,7 @@ class AgentApp(App[None]):
         self._indexing = False
         self._reindex_pending = False
         self._shutting_down = False
+        self._operation: tuple[str, Worker[Any]] | None = None  # the plugin operation running: (plugin, its worker)
         self.paste = paste if paste is not None else PasteFolder(self.workspace)  # removed when the app quits
         self._pending: list[tuple[Path, str, tuple[int, int, int, int]]] = []  # pasted images waiting: (file, chip label, identity)
         self._taken: tuple[int, list[tuple[Path, str, tuple[int, int, int, int]]]] | None = None  # (turn, chips it took)
@@ -1328,8 +1355,9 @@ class AgentApp(App[None]):
                 self._restore_draft(back)
             started = self.port.outcome_applied(outcome.ack)  # a message queued meanwhile is sent now
         if outcome.kind == "workflow":
+            self._operation = None
             with contextlib.suppress(NoMatches):
-                self.query_one(StatusBar).workflow = ""
+                self.query_one(StatusBar).operation = ""
         self._refresh_hints()
         if self._taken is not None and self._taken[0] == outcome.turn:
             taken, self._taken = self._taken[1], None
@@ -1684,6 +1712,76 @@ class AgentApp(App[None]):
             raise
         return True
 
+    # operations (a plugin command that holds the turn claim, `sdk.operations`)
+
+    def _operation_refusal(self, label: str, busy: str) -> str | None:
+        """Why an operation cannot start now (None: it can): `--shared`, a turn, a switch or an operation, then the
+        host's busy line for `label`, then any plugin's `busy()`."""
+        if self.shared:
+            return NOT_SHARED
+        if self._shutting_down:
+            return "quitting"
+        if self.port.turn_active or self.port.switching:
+            return self.port.message_refusal() or _plain(busy, self.guard)
+        if (reason := self.plugins.busy()) is not None:
+            return escape(" ".join(reason.split())[:200])
+        return None
+
+    def _launch_operation(
+        self, plugin: str, command: str, job: Callable[[Operation], Awaitable[None]], label: str, busy: str
+    ) -> None:
+        """Take the turn claim and run `job` in a worker of the `turn` group (Esc cancels it). The claim, the status
+        line and the worker handle are released whatever ends the job."""
+        self.host.begin_workflow(_plain(busy, self.guard))
+        self._cancel_diff()
+        self.query_one(StatusBar).busy = True
+        self._refresh_hints()
+        worker = self.run_worker(
+            functools.partial(self._operation_worker, plugin, command, job, label), group="turn", exit_on_error=False
+        )
+        self._operation = (plugin, worker)
+
+    def _cancel_operation(self, plugin: str) -> bool:
+        """Cancel the operation `plugin` started; False when it has none running."""
+        running = self._operation
+        if running is None or running[0] != plugin or running[1].is_finished or not self.port.workflow_active:
+            return False
+        running[1].cancel()
+        self.port.interrupt()  # a worker cancelled before its first line never releases the claim: the host does
+        return True
+
+    async def _operation_worker(
+        self, plugin: str, command: str, job: Callable[[Operation], Awaitable[None]], label: str
+    ) -> None:
+        """The worker of an operation: its events reach the widgets in order; a failure is one warning."""
+        self.host.job_entered()
+        failure: Exception | None = None
+        op: AgentOperation | None = None
+        try:
+
+            async def work(emit: EventSink) -> None:
+                nonlocal failure, op
+                try:
+                    op = AgentOperation(self.agent, emit, label)
+                    await job(op)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    failure = exc
+
+            await self._run_with_events(work)
+            if failure is not None:
+                await self._plugin_failed(plugin, command, failure)
+        finally:
+            if op is not None:
+                op.close()
+            self._operation = None
+            self.host.end_turn()  # its outcome comes back on the bus, after everything the job published
+            with contextlib.suppress(NoMatches):
+                self.query_one(StatusBar).operation = ""
+            with contextlib.suppress(Exception):
+                await uninterrupted(self.host.bus.drained())
+
     # workflows
 
     def _workflow_runner(self) -> WorkflowRunner:
@@ -1691,9 +1789,7 @@ class AgentApp(App[None]):
             self._run_index = RunIndex.for_workspace(self.workspace)
         if self._timings is None:
             self._timings = TimingStore.default()
-        return WorkflowRunner(
-            self.agent, self.agent.all_tools, self.agent.ctx, self.agent.rules, self._run_index, timings=self._timings
-        )
+        return WorkflowRunner(self._run_index, timings=self._timings)
 
     def _workflow_listing(self) -> str:
         lines = [
@@ -1713,9 +1809,7 @@ class AgentApp(App[None]):
             await transcript.add_notice("info", self._workflow_listing())
             return
         if sub == "cancel" and len(words) == 1:
-            if self.port.workflow_active:
-                self.interrupt_turn()
-            else:
+            if not self._cancel_operation("workflow"):
                 await transcript.add_notice("info", "no workflow is running")
             return
         resume = _parse_resume(rest.split()[1:]) if sub == "resume" else None
@@ -1743,96 +1837,20 @@ class AgentApp(App[None]):
                 return
             text = words[2] if len(words) == 3 else ""
 
-            def action(emit: EventSink) -> Awaitable[RunResult]:
-                return runner.run(wf, text, emit, self._approve_plan)
+            def action(op: Operation) -> Awaitable[RunResult]:
+                return runner.run(wf, text, op)
         else:
             assert resume is not None
             run_id, redo = resume
 
-            def action(emit: EventSink) -> Awaitable[RunResult]:
-                return runner.resume(self.workflows.items.get, run_id, emit, self._approve_plan, redo)
+            def action(op: Operation) -> Awaitable[RunResult]:
+                return runner.resume(self.workflows.items.get, run_id, op, redo)
 
-        self.host.begin_workflow()  # the run holds the host's turn claim: messages are refused meanwhile
-        self._cancel_diff()
-        self.query_one(StatusBar).busy = True
-        self._refresh_hints()
-        self.run_worker(functools.partial(self._workflow, action, runner), group="turn", exit_on_error=False)
+        async def job(op: Operation) -> None:
+            await report(runner, op, lambda: action(op))
 
-    async def _workflow(self, action: Callable[[EventSink], Awaitable[RunResult]], runner: WorkflowRunner) -> None:
-        """The worker of a run: events reach the widgets in order, the outcome is one last line."""
-        self.host.job_entered()
-        try:
-
-            async def work(emit: EventSink) -> None:
-                try:
-                    result = await action(emit)
-                except asyncio.CancelledError:
-                    if runner.saved:
-                        emit(WorkflowLine("warn", "workflow interrupted (/workflow resume continues a saved run)"))
-                    else:
-                        emit(WorkflowLine("warn", "workflow cancelled; nothing was saved"))
-                    raise
-                except Exception as exc:
-                    try:
-                        text = self.guard.redactor.redact(str(exc))[0]
-                    except Exception:
-                        text = ""
-                    emit(Notice("error", f"workflow failed: {one_line(text, FAILED_SHOWN)}"))
-                    return
-                emit(WorkflowLine("info" if result.ok else "warn", result.line))
-
-            await self._run_with_events(work)
-        finally:
-            self.host.end_turn()  # its outcome comes back on the bus, after everything the run published
-            with contextlib.suppress(Exception):
-                await uninterrupted(self.host.bus.drained())
-
-    async def _approve_plan(self, plan: PlanSummary) -> bool:
-        """The one approval of a run: the plan as a content preview; Allow once or Deny, never Always."""
-        body = self._plan_text(plan)
-        title = self._plan_title(plan.workflow, plan.folder)
-        request = ApprovalRequest("workflow", title, Preview("content", title, body), allow_always=False)
-        decision = await self.agent.approver.ask(request)
-        return decision.choice is Choice.ONCE
-
-    @staticmethod
-    def _plan_title(workflow: str, folder: str) -> str:
-        return f"workflow {escape_display(workflow)} → {escape_display(folder)}"
-
-    def _plan_text(self, plan: PlanSummary) -> str:
-        counts = ", ".join(f"{n} {escape_display(tool)}" for tool, n in plan.counts.items())
-        minutes = max(1, round(plan.estimate_s / 60))
-        lines = [f"{len(plan.calls)} calls: {counts}"]
-        if plan.reused:
-            lines.append(f"reused {plan.reused} calls")
-        lines.extend(one_line(note, PLAN_NOTE_SHOWN) for note in plan.notes)
-        lines += [
-            f"about {minutes} min ({escape_display(plan.estimate_source)})",
-            f"files go to {escape_display(plan.folder)}",
-            "",
-        ]
-        grant = {tool.name: tool.grant_arg for tool in self.agent.all_tools()}
-        for call in plan.calls[:PLAN_LINES]:
-            path = call.args.get("path")
-            key = next(
-                (
-                    call.args[name]
-                    for name in (grant.get(call.tool), "prompt", "text")
-                    if name and name != "path" and isinstance(call.args.get(name), str)
-                ),
-                None,
-            )
-            line = f"{escape_display(call.key)}  {escape_display(call.tool)}  {escape_display(str(path)) if path else ''}"
-            if key is not None:
-                line += f"  {one_line(key, PLAN_ARG_SHOWN)}"
-            lines.append(line)
-        if len(plan.calls) > PLAN_LINES:
-            lines.append(f"and {len(plan.calls) - PLAN_LINES} more calls")
-        text = "\n".join(lines)
-        try:
-            return self.guard.redactor.redact(text)[0]
-        except Exception:
-            return "the plan could not be shown (redaction failed)"
+        # The run holds the host's turn claim: messages are refused meanwhile.
+        self._launch_operation("workflow", "workflow", job, "workflow", WORKFLOW_RUNNING)
 
     # kept `tasks` copies
 
@@ -2371,9 +2389,9 @@ class AgentApp(App[None]):
                     await entry.finish(result, preview, applied)
             case Notice(level, text):
                 await transcript.add_notice(level, text)
-            case WorkflowProgress(text):
-                status.workflow = text
-            case WorkflowLine(level, text):
+            case OperationStatus(text):
+                status.operation = text
+            case OperationLine(level, text):
                 await transcript.add_notice(level, text)
             case TaskProgress(call_id, inner):
                 # The child's usage and compaction are not the parent's: the status bar keeps the parent's context.

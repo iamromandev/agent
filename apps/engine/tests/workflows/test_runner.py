@@ -1,21 +1,23 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from sdk.tools.base import Tool, ToolContext, Work
-from src.events import AgentEvent, WorkflowLine, WorkflowProgress
+from src.events import AgentEvent, OperationLine, OperationStatus
 from src.loop import Agent
+from src.operations import AgentOperation
 from src.permissions.setup import Rules
 from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.testing.workflow_data import answer, reel_data, scenes, workflow
 from src.testing.workflow_fakes import AssembleVideo, GenerateImage, Speak, WriteFileTool
 from src.workflows.loader import parse_workflow
 from src.workflows.manifest import load
-from src.workflows.model import PlanSummary, RunResult, Workflow
+from src.workflows.model import RunResult, Workflow
 from src.workflows.runner import WorkflowRunner
 from src.workflows.runs import RunIndex
 from src.workflows.timings import TimingStore
@@ -33,11 +35,32 @@ class Sink:
 
     @property
     def lines(self) -> list[tuple[str, str]]:
-        return [(e.level, e.text) for e in self.items if isinstance(e, WorkflowLine)]
+        return [(e.level, e.text) for e in self.items if isinstance(e, OperationLine)]
 
     @property
     def progress(self) -> list[str]:
-        return [e.text for e in self.items if isinstance(e, WorkflowProgress)]
+        return [e.text for e in self.items if isinstance(e, OperationStatus)]
+
+
+Plan = tuple[str, str, tuple[str, ...]]  # (title, text, ids) of one plan dialog
+
+
+class RunOp(AgentOperation):
+    """The real operation over the test's agent, with the tools the test offers and a plan dialog that records what it
+    was shown and answers `env.answer_yes` (the approver's own dialog is not under test here)."""
+
+    def __init__(self, env: Env, sink: Sink) -> None:
+        super().__init__(env.agent, sink, "workflow")
+        self.env = env
+
+    def tools(self) -> list[Tool]:
+        return self.env.tools
+
+    async def approve(self, title: str, text: str, ids: Collection[str]) -> bool:
+        self.env.approved.append((title, text, tuple(ids)))
+        if self.env.answer_yes:
+            self._approved.update(ids)  # what a real Allow does
+        return self.env.answer_yes
 
 
 @dataclass
@@ -52,12 +75,12 @@ class Env:
     img: GenerateImage
     voice: Speak
     video: AssembleVideo
-    approved: list[PlanSummary] = field(default_factory=list)
+    tools: list[Tool]
+    approved: list[Plan] = field(default_factory=list)
     answer_yes: bool = True
 
-    async def approve(self, plan: PlanSummary) -> bool:
-        self.approved.append(plan)
-        return self.answer_yes
+    def op(self, sink: Sink | None = None) -> RunOp:
+        return RunOp(self, sink or Sink())
 
     @property
     def run_folder(self) -> Path:
@@ -84,12 +107,12 @@ def build(
     img, voice, video = GenerateImage(), Speak(), AssembleVideo()
     tools: list[Tool] = [t for t in (img, voice, video) if not isinstance(t, skip)] + (extra or [])
     index = RunIndex(tmp_path / "data" / "runs.json")
-    runner = WorkflowRunner(agent, lambda: tools, ctx, the_rules, index, now=lambda: NOW, timings=timings)
-    return Env(workspace, agent, provider, approver, recorder, runner, index, img, voice, video)
+    runner = WorkflowRunner(index, now=lambda: NOW, timings=timings)
+    return Env(workspace, agent, provider, approver, recorder, runner, index, img, voice, video, tools)
 
 
 async def run(env: Env, wf: Workflow | None = None, text: str = "cats", sink: Sink | None = None) -> RunResult:
-    return await env.runner.run(wf or workflow(), text, sink or Sink(), env.approve)
+    return await env.runner.run(wf or workflow(), text, env.op(sink))
 
 
 def indexed_state(env: Env) -> str:
@@ -156,7 +179,7 @@ async def test_resume_declined_runs_nothing(tmp_path: Path) -> None:
     env, wf = await failed_run(tmp_path)
     env.answer_yes = False
 
-    result = await env.runner.resume(lookup(wf), None, Sink(), env.approve)
+    result = await env.runner.resume(lookup(wf), None, env.op())
 
     assert not result.ok
     assert env.voice.calls == []
@@ -187,14 +210,14 @@ async def test_two_workflows_in_the_same_minute_keep_separate_resumable_runs(tmp
     env.voice.fail_on = {f"workflows/reel/{RUN}/v2.wav", f"workflows/other/{RUN}/v2.wav"}
     first, second = named("reel"), named("other")
 
-    a = await env.runner.run(first, "cats", Sink(), env.approve)
-    b = await env.runner.run(second, "cats", Sink(), env.approve)
+    a = await env.runner.run(first, "cats", env.op())
+    b = await env.runner.run(second, "cats", env.op())
     env.voice.fail_on = set()
 
     assert a.run == b.run == RUN and a.folder != b.folder
     both = {"reel": first, "other": second}
-    resumed_b = await env.runner.resume(both.get, None, Sink(), env.approve)  # type: ignore[arg-type]
-    resumed_a = await env.runner.resume(both.get, None, Sink(), env.approve)  # type: ignore[arg-type]
+    resumed_b = await env.runner.resume(both.get, None, env.op())  # type: ignore[arg-type]
+    resumed_a = await env.runner.resume(both.get, None, env.op())  # type: ignore[arg-type]
     assert resumed_b.ok and resumed_b.folder == b.folder
     assert resumed_a.ok and resumed_a.folder == a.folder
 
@@ -222,6 +245,7 @@ async def test_a_finished_call_is_timed_by_the_amount_its_tool_measured(tmp_path
     assert (await run(env)).ok
     done = [ctx for was_done, ctx in speak.asked if was_done]
     assert len(done) == 1 and done[0].workspace == env.workspace  # asked once, with the run's own context
-    assert env.approved[0].estimate_s == round(1024 * 1024 * 9 * 4.24e-5 + 4.0 + 6.5)  # the plan used 1.0
+    seconds = round(1024 * 1024 * 9 * 4.24e-5 + 4.0 + 6.5)  # the plan used 1.0
+    assert f"about {max(1, round(seconds / 60))} min (" in env.approved[0][1]
     (rate,) = timings.values("speak")
     assert 0 < rate < 1e-6  # seconds / 1e9: the measured amount, not the plan's

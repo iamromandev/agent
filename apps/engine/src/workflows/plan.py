@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from sdk.guardrails.setup import guard_of
-from sdk.text import escape
 from sdk.tools.base import Tool, ToolContext, check_args
 from sdk.tools.paths import InvalidPath, resolve_path
 
-from src.permissions.setup import Rules
 from src.workflows.manifest import canonical
 from src.workflows.model import PlannedCall, Step, Workflow
 from src.workflows.template import Scope, TemplateError, render
+
+Denied = Callable[[Tool, Mapping[str, Any]], str | None]  # the deny-rule verdict text for a call, else None
 
 
 class PlanError(Exception):
@@ -108,7 +108,14 @@ def _inside(raw: Any, ctx: ToolContext, folder: Path) -> bool:
 
 
 def _check(
-    key: str, step: Step, args: Any, tools: Mapping[str, Tool], ctx: ToolContext, rules: Rules, folder: Path, lexical: Path
+    key: str,
+    step: Step,
+    args: Any,
+    tools: Mapping[str, Tool],
+    ctx: ToolContext,
+    denied: Denied,
+    folder: Path,
+    lexical: Path,
 ) -> dict[str, Any]:
     tool = tools.get(step.tool)
     if tool is None:
@@ -117,8 +124,8 @@ def _check(
         raise PlanError(f"{key}: args are not an object")
     if (error := check_args(tool.parameters, args)) is not None:
         raise PlanError(f"{key}: {step.tool}: {error}")
-    if (verdict := rules.deny(step.tool, args, tool.grant_arg)) is not None:
-        raise PlanError(f"{key}: denied by rule {escape(verdict.rule.text)} ({verdict.source})")
+    if (verdict := denied(tool, args)) is not None:
+        raise PlanError(f"{key}: {verdict}")
     if not all(_inside(raw, ctx, folder) for raw in _paths(args)):
         raise PlanError(f"{key}: path leaves the run folder")
     if not all(_input_ok(raw, ctx, folder, lexical) for raw in input_refs(args)):
@@ -127,10 +134,10 @@ def _check(
 
 
 def plan_calls(
-    wf: Workflow, scope: Scope, tools: Mapping[str, Tool], ctx: ToolContext, rules: Rules, folder: Path
+    wf: Workflow, scope: Scope, tools: Mapping[str, Tool], ctx: ToolContext, denied: Denied, folder: Path
 ) -> list[PlannedCall]:
     """Every call of the tool and `each` steps, in order, rendered from `scope` and checked: the tool exists, its
-    arguments are valid, no deny rule refuses it, every `path` is inside `folder` (resolved, so a symlink out is
+    arguments are valid, no deny rule refuses it (`denied`), every `path` is inside `folder` (resolved, so a symlink out is
     caught) and every file input obeys `_input_ok`. Raises `PlanError`; nothing has run yet."""
     lexical = Path(os.path.normpath(folder))
     folder = folder.resolve()
@@ -152,6 +159,6 @@ def plan_calls(
         except TemplateError as exc:
             raise PlanError(f"step {step.id}: {exc}") from exc
         for key, index, args in rendered:
-            checked = _check(key, step, args, tools, ctx, rules, folder, lexical)
+            checked = _check(key, step, args, tools, ctx, denied, folder, lexical)
             calls.append(PlannedCall(key, step.id, index, step.tool, checked, digest(checked)))
     return calls

@@ -14,23 +14,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sdk.events import ToolProgress
 from sdk.guardrails.setup import guard_of
+from sdk.operations import Operation, UndoUnit
 from sdk.provider import Message, ProviderError, ToolCall
-from sdk.text import escape_display
-from sdk.tools.base import Tool, ToolContext, ToolResult, Work
+from sdk.text import escape_display, one_line
+from sdk.tools.base import Tool, ToolResult, Work
 from sdk.tools.paths import InvalidPath, resolve_path
 
-from src.events import (
-    AgentEvent,
-    EventSink,
-    Notice,
-    TaskProgress,
-    WorkflowLine,
-    WorkflowProgress,
-)
-from src.loop import Agent, Operation
-from src.permissions.setup import Rules
 from src.workflows.estimates import estimate_plan, unit
 from src.workflows.manifest import (
     FALLBACK_ERROR,
@@ -44,17 +34,20 @@ from src.workflows.manifest import (
 )
 from src.workflows.model import PlannedCall, PlanSummary, RunResult, Workflow
 from src.workflows.plan import PlanError, digest, input_refs, plan_calls
+from src.workflows.plan_text import plan_text, plan_title
 from src.workflows.retry import Merge, feedback, merge_calls, model_deps, redo_targets
 from src.workflows.runs import RunEntry, RunIndex
 from src.workflows.schema import validate
 from src.workflows.template import Scope, TemplateError, render, render_text
 from src.workflows.timings import TimingStore
 
-Approve = Callable[[PlanSummary], Awaitable[bool]]
 SLUG_CHARS = 24
 REPLY_SHOWN = 200
 ERROR_SHOWN = 200
 ERROR_SAVED = 300
+FAILED_SHOWN = 200
+INTERRUPTED = "workflow interrupted (/workflow resume continues a saved run)"
+CANCELLED = "workflow cancelled; nothing was saved"
 RUN_ATTEMPTS = 100
 SYSTEM = (
     "Answer with only one JSON value that matches this JSON Schema. No other text and no code fence.\n"
@@ -158,29 +151,27 @@ class _Retry:
 class WorkflowRunner:
     def __init__(
         self,
-        agent: Agent,
-        tools: Callable[[], Sequence[Tool]],
-        ctx: ToolContext,
-        rules: Rules,
         index: RunIndex,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         timings: TimingStore | None = None,
     ) -> None:
-        self._agent = agent
-        self._tools = tools
-        self._ctx = ctx
-        self._rules = rules
+        self._operation: Operation | None = None  # the operation of the current `run` or `resume`
         self._index = index
         self._now = now
         self._timings = timings if timings is not None else TimingStore(None)  # None: nothing is written
         self.saved = False  # the current or last run has written its manifest: a cancel can be resumed
+
+    @property
+    def _op(self) -> Operation:
+        assert self._operation is not None, "a run or resume is in progress"
+        return self._operation
 
     # -- text safety ---------------------------------------------------------------------------
 
     def _text(self, text: str) -> str:
         """Model or tool text that is shown: redacted (nothing of it when redaction fails), control characters out."""
         try:
-            return escape_display(guard_of(self._ctx).redactor.redact(text)[0])
+            return escape_display(guard_of(self._op.ctx).redactor.redact(text)[0])
         except Exception:
             return ""
 
@@ -191,13 +182,13 @@ class WorkflowRunner:
         if not rel or rel.startswith(("/", "~")) or ".." in parts or any(p.casefold() in (".agent", ".git") for p in parts):
             return None, f"the run folder {escape_display(rel)} is not a plain relative path"
         try:
-            path = resolve_path(self._ctx, rel)
+            path = resolve_path(self._op.ctx, rel)
         except InvalidPath as exc:
             return None, f"the run folder {escape_display(rel)} is not valid: {escape_display(str(exc))}"
-        root = self._ctx.workspace.resolve()
+        root = self._op.ctx.workspace.resolve()
         if path == root or not path.is_relative_to(root):
             return None, f"the run folder {escape_display(rel)} is outside the workspace"
-        if guard_of(self._ctx).paths.is_protected(path):
+        if guard_of(self._op.ctx).paths.is_protected(path):
             return None, f"the run folder {escape_display(rel)} is a protected path"
         return path, ""
 
@@ -221,12 +212,12 @@ class WorkflowRunner:
 
     # -- model steps ---------------------------------------------------------------------------
 
-    async def _model_steps(self, wf: Workflow, scope: Scope, emit: EventSink) -> dict[str, Any]:
+    async def _model_steps(self, wf: Workflow, scope: Scope) -> dict[str, Any]:
         outputs: dict[str, Any] = {}
         for step in wf.steps:
             if step.kind != "model":
                 continue
-            emit(WorkflowProgress(f"workflow {escape_display(wf.name)} · asking the model · {escape_display(step.id)}"))
+            self._op.status(f"workflow {escape_display(wf.name)} · asking the model · {escape_display(step.id)}")
             assert step.schema is not None
             try:
                 prompt = render_text(step.prompt, Scope({**scope.values, **outputs}))
@@ -241,7 +232,7 @@ class WorkflowRunner:
         reply = ""
         error = ""
         for attempt in (1, 2):
-            answer = await self._agent.ask_json(messages)
+            answer = await self._op.ask(messages)
             if isinstance(answer, ProviderError):
                 raise _Failed(f"workflow {wf.name} failed at {step_id}: {self._text(answer.message)}")
             reply = answer
@@ -258,16 +249,16 @@ class WorkflowRunner:
     # -- planning ------------------------------------------------------------------------------
 
     def _plan(self, wf: Workflow, scope: Scope, folder: Path) -> list[PlannedCall]:
-        tools: Mapping[str, Tool] = {t.name: t for t in self._tools()}
+        tools: Mapping[str, Tool] = {t.name: t for t in self._op.tools()}
         try:
-            return plan_calls(wf, scope, tools, self._ctx, self._rules, folder)
+            return plan_calls(wf, scope, tools, self._op.ctx, self._op.denied, folder)
         except PlanError as exc:
             raise _Failed(f"workflow {wf.name} failed at plan: {self._text(str(exc))}") from exc
 
     def _work_of(self, tool: str, args: dict[str, Any], done: bool) -> Work | None:
         """The offered tool's own time estimate (None for an unknown tool or one that gives none)."""
-        found = next((t for t in self._tools() if t.name == tool), None)
-        return found.work(args, self._ctx, done) if found is not None else None
+        found = next((t for t in self._op.tools() if t.name == tool), None)
+        return found.work(args, self._op.ctx, done) if found is not None else None
 
     def _summary(
         self,
@@ -286,23 +277,24 @@ class WorkflowRunner:
 
     # -- running -------------------------------------------------------------------------------
 
-    async def run(self, wf: Workflow, text: str, emit: EventSink, approve: Approve) -> RunResult:
+    async def run(self, wf: Workflow, text: str, op: Operation) -> RunResult:
         """Model steps, plan, approval, then the calls. One undo unit; raises `AgentBusy` when a turn is running and
         lets a cancel through (after saving the manifest). The result's `line` is the outcome to show."""
         prompt = f"/workflow run {wf.name} {text}".rstrip()
+        self._operation = op
         self.saved = False
         run, rel = "", ""
         try:
-            async with self._agent.operation(prompt, emit) as op:
-                op.keep = False  # nothing changes until the plan is approved: a failure before leaves no undo unit
+            async with op.unit(prompt) as undo:
+                undo.keep = False  # nothing changes until the plan is approved: a failure before leaves no undo unit
                 run, rel, folder = self._new_run(wf, text)
                 scope = Scope({"name": wf.name, "folder": rel, "run": run, "input": text})
-                outputs = await self._model_steps(wf, scope, emit)
+                outputs = await self._model_steps(wf, scope)
                 calls = self._plan(wf, Scope({**scope.values, **outputs}), folder)
-                if not await approve(self._summary(wf, rel, run, calls)):
+                if not await self._approve(self._summary(wf, rel, run, calls), run):
                     return RunResult(False, run, rel, f"workflow {wf.name}: the plan was not approved")
                 manifest = new_manifest(wf, run, rel, text, outputs, calls)
-                return await self._execute(wf, run, rel, folder, manifest, calls, list(range(len(calls))), emit, op)
+                return await self._execute(wf, run, rel, folder, manifest, calls, list(range(len(calls))), undo)
         except _Failed as failed:
             return RunResult(False, run, rel, failed.line)
 
@@ -310,14 +302,14 @@ class WorkflowRunner:
         self,
         wf_lookup: Callable[[str], Workflow | None],
         run_id: str | None,
-        emit: EventSink,
-        approve: Approve,
+        op: Operation,
         redo: str | None = None,
     ) -> RunResult:
         """Run what is left of a run (the latest unfinished one, or `run_id`): the saved model answers are reused and
         only calls that are not done, or whose output file changed, run. After an `invalid` refusal, or with `redo`
         (a model step id), the model steps behind the call are asked again first and the run is planned again. A new
         undo unit."""
+        self._operation = op
         self.saved = False
         try:
             loaded = self._load_run(wf_lookup, run_id, redo is not None)
@@ -325,7 +317,7 @@ class WorkflowRunner:
         except _Failed as failed:
             return RunResult(False, run_id or "", "", failed.line)
         if retry is not None:
-            return await self._redo(loaded, retry, emit, approve)
+            return await self._redo(loaded, retry)
         try:
             wf, run, rel, folder, manifest = loaded.wf, loaded.run, loaded.rel, loaded.folder, loaded.manifest
             calls, pending = self._pending_plain(loaded)
@@ -335,11 +327,11 @@ class WorkflowRunner:
             self._index.record(run, wf.name, rel, "done")
             return RunResult(True, run, rel, "nothing to resume")
         try:
-            async with self._agent.operation(f"/workflow resume {run}", emit) as op:
-                op.keep = False
-                if not await approve(self._summary(wf, rel, run, [calls[p] for p in pending])):
+            async with op.unit(f"/workflow resume {run}") as undo:
+                undo.keep = False
+                if not await self._approve(self._summary(wf, rel, run, [calls[p] for p in pending]), run):
                     return RunResult(False, run, rel, f"workflow {wf.name}: the plan was not approved")
-                return await self._execute(wf, run, rel, folder, manifest, calls, pending, emit, op)
+                return await self._execute(wf, run, rel, folder, manifest, calls, pending, undo)
         except _Failed as failed:
             return RunResult(False, run, rel, failed.line)
 
@@ -370,25 +362,25 @@ class WorkflowRunner:
     def _redacted(self, text: str) -> str:
         """Tool text on its way to the model: redacted, and the fallback text when redaction fails."""
         try:
-            return guard_of(self._ctx).redactor.redact(text)[0]
+            return guard_of(self._op.ctx).redactor.redact(text)[0]
         except Exception:
             return FALLBACK_ERROR
 
-    async def _redo(self, loaded: _Loaded, retry: _Retry, emit: EventSink, approve: Approve) -> RunResult:
+    async def _redo(self, loaded: _Loaded, retry: _Retry) -> RunResult:
         """Ask the model steps again, plan again and run what changed. Everything happens on a copy of the manifest:
         the file is replaced (once, atomically) only after the approval, so any stop before leaves it as it was."""
         wf, run, rel, folder = loaded.wf, loaded.run, loaded.rel, loaded.folder
         try:
             typed = f"/workflow resume {run}" + (f" --redo {retry.targets[0]}" if retry.error is None else "")
-            async with self._agent.operation(typed, emit) as op:
-                op.keep = False
+            async with self._op.unit(typed) as undo:
+                undo.keep = False
                 manifest = copy.deepcopy(loaded.manifest)
                 outputs = manifest["outputs"]
                 base = {"name": wf.name, "folder": rel, "run": run, "input": manifest["input"]}
                 for step_id in retry.targets:
                     step = next(s for s in wf.steps if s.id == step_id)
                     assert step.schema is not None
-                    emit(WorkflowProgress(f"workflow {escape_display(wf.name)} · asking the model · {escape_display(step_id)} (retry)"))
+                    self._op.status(f"workflow {escape_display(wf.name)} · asking the model · {escape_display(step_id)} (retry)")
                     try:
                         prompt = render_text(step.prompt, Scope({**base, **outputs}))
                     except TemplateError as exc:
@@ -418,10 +410,10 @@ class WorkflowRunner:
                 # With nothing pending but entries dropped or changed the dialog still opens (0 calls and the notes):
                 # the cleaned manifest is written only after the approval.
                 summary = self._summary(wf, rel, run, [calls[p] for p in merge.pending], tuple(notes), merge.reused)
-                if not await approve(summary):
+                if not await self._approve(summary, run):
                     return RunResult(False, run, rel, f"workflow {wf.name}: the plan was not approved")
                 manifest["calls"] = merge.entries  # saved by `_execute`, once, before the first call
-                return await self._execute(wf, run, rel, folder, manifest, calls, merge.pending, emit, op)
+                return await self._execute(wf, run, rel, folder, manifest, calls, merge.pending, undo)
         except _Failed as failed:
             return RunResult(False, run, rel, failed.line)
 
@@ -441,7 +433,7 @@ class WorkflowRunner:
     def _merge(self, calls: Sequence[PlannedCall], saved: Sequence[dict[str, Any]]) -> Merge:
         def unchanged(call: PlannedCall, entry: dict[str, Any]) -> bool:
             path, stored = call.args.get("path"), entry["output_sha256"]
-            return stored is None or not isinstance(path, str) or file_sha256(resolve_path(self._ctx, path)) == stored
+            return stored is None or not isinstance(path, str) or file_sha256(resolve_path(self._op.ctx, path)) == stored
 
         return merge_calls(
             calls,
@@ -508,46 +500,17 @@ class WorkflowRunner:
         for ref in refs:
             if isinstance(ref, str) and not ref.startswith("clipboard:"):
                 try:
-                    found.add(resolve_path(self._ctx, ref))
+                    found.add(resolve_path(self._op.ctx, ref))
                 except InvalidPath:
                     continue
         return found
 
-    def _child(self, run: str, calls: Sequence[PlannedCall]) -> Agent:
-        """The agent that runs the calls: the main agent's rules, grants, hooks, guard and undo log, its own history.
-        It skips the approval dialog for exactly the calls of the approved plan, nothing else."""
-        agent = self._agent
-        planned = {f"wf:{run}:{c.key}" for c in calls}
-        child = Agent(
-            agent.provider,
-            list(self._tools()),
-            agent.approver,
-            self._ctx,
-            agent.max_steps,
-            today=agent.today,
-            recorder=None,
-            role="task",
-            vision=agent.vision,
-            rules=self._rules,
-            watch=agent.watch,
-            hooks=agent.hooks,
-            subagent="workflow",
-            mode_source=lambda: agent.mode,
-            undo=agent.undo_log,
-            preapproved=lambda call: call.id in planned,
-        )
-        child.grants = agent.grants
-        return child
-
-    def _sink(self, emit: EventSink, label: str) -> Callable[[AgentEvent], None]:
-        def sink(event: AgentEvent) -> None:
-            match event:
-                case TaskProgress(_, ToolProgress(text)):
-                    emit(WorkflowProgress(f"{label} · {self._text(text)}"))
-                case Notice(level, text):
-                    emit(WorkflowLine("info" if level == "info" else "warn", self._text(text)))
-
-        return sink
+    async def _approve(self, plan: PlanSummary, run: str) -> bool:
+        """The one approval of a run: the plan as a content preview, Allow once or Deny. On Allow exactly the calls
+        listed in it skip their own dialog (nothing else does: the operation decides that)."""
+        grant = {tool.name: tool.grant_arg for tool in self._op.tools()}
+        ids = [f"wf:{run}:{call.key}" for call in plan.calls]
+        return await self._op.approve(plan_title(plan.workflow, plan.folder), plan_text(plan, grant), ids)
 
     def _save(self, folder: Path, manifest: dict[str, Any], run: str, name: str, rel: str, state: str) -> None:
         """Write the manifest and the index. A failure is a `_Failed` with the line to show."""
@@ -572,11 +535,10 @@ class WorkflowRunner:
         manifest: dict[str, Any],
         calls: Sequence[PlannedCall],
         pending: list[int],
-        emit: EventSink,
-        op: Operation,
+        undo: UndoUnit,
     ) -> RunResult:
         name = wf.name
-        child = self._child(run, calls)
+        op = self._op
         per_step: dict[str, int] = {}
         for call in calls:
             per_step[call.step] = per_step.get(call.step, 0) + 1
@@ -584,17 +546,21 @@ class WorkflowRunner:
         # What the manifest says is done is what the plan says now; `saved` entries are updated as each call ends.
         self._save(folder, manifest, run, name, rel, "running")
         # Only now, and only when a call will run: a first save that failed changed nothing, so it leaves no undo unit.
-        op.keep = bool(pending)
+        undo.keep = bool(pending)
         self.saved = True
         timing_failed = False  # one warning per run, then no more writes
         for pos in pending:
             call, entry = calls[pos], saved[pos]
             label = f"workflow {escape_display(name)} · {escape_display(call.step)} {call.index or 1}/{per_step[call.step]}"
-            emit(WorkflowProgress(label))
+            op.status(label)
             tool_call = ToolCall(f"wf:{run}:{call.key}", call.tool, dict(call.args))
             started = time.monotonic()
+
+            def progress(text: str, label: str = label) -> None:
+                op.status(f"{label} · {self._text(text)}")
+
             try:
-                result = await child.run_call(tool_call, self._sink(emit, label))
+                result = await op.call(tool_call, progress)
             except asyncio.CancelledError:
                 entry.update(state="failed", summary="interrupted")
                 self._save_quiet(folder, manifest, run, name, rel, "failed")
@@ -608,13 +574,13 @@ class WorkflowRunner:
                 entry.update(state="failed", summary=result.summary, error=first[:ERROR_SAVED])
                 self._save(folder, manifest, run, name, rel, "failed")
                 reason = self._text(first)[:ERROR_SHOWN]
-                emit(WorkflowLine("warn", f"✗ {escape_display(call.tool)} {shown} ({reason})"))
+                op.line("warn", f"✗ {escape_display(call.tool)} {shown} ({reason})")
                 where = f"{escape_display(call.step)} {call.index or 1}/{per_step[call.step]}"
                 again = result.summary == RETRYABLE and bool(model_deps(wf, call.step))
                 ending = "/workflow resume asks the model again" if again else "/workflow resume to continue"
                 line = f"workflow {name} failed at {where}: {reason}; {ending}"
                 return RunResult(False, run, rel, line)
-            output = file_sha256(resolve_path(self._ctx, raw_path)) if isinstance(raw_path, str) else None
+            output = file_sha256(resolve_path(self._op.ctx, raw_path)) if isinstance(raw_path, str) else None
             entry.pop("error", None)
             entry.update(state="done", summary=result.summary, output_sha256=output)
             self._save(folder, manifest, run, name, rel, "running")
@@ -625,7 +591,25 @@ class WorkflowRunner:
                 except Exception as exc:
                     timing_failed = True
                     reason = (exc.strerror if isinstance(exc, OSError) else None) or str(exc)
-                    emit(WorkflowLine("warn", f"could not save the call timings: {self._text(reason)}"))
-            emit(WorkflowLine("info", f"✓ {escape_display(call.tool)} {shown} ({self._text(result.summary)})"))
+                    op.line("warn", f"could not save the call timings: {self._text(reason)}")
+            op.line("info", f"✓ {escape_display(call.tool)} {shown} ({self._text(result.summary)})")
         self._save(folder, manifest, run, name, rel, "done")
         return RunResult(True, run, rel, f"workflow {name} finished: {len(pending)} calls, files in {escape_display(rel)}")
+
+
+async def report(runner: WorkflowRunner, op: Operation, action: Callable[[], Awaitable[RunResult]]) -> None:
+    """Run `action` (a `run` or `resume` of `runner`) and say how it ended: the outcome line, or that it was cancelled
+    (resumable once the manifest was written) or failed. A cancel is let through."""
+    try:
+        result = await action()
+    except asyncio.CancelledError:
+        op.line("warn", INTERRUPTED if runner.saved else CANCELLED)
+        raise
+    except Exception as exc:
+        try:
+            text = guard_of(op.ctx).redactor.redact(str(exc))[0]
+        except Exception:
+            text = ""
+        op.line("error", f"workflow failed: {one_line(text, FAILED_SHOWN)}")
+        return
+    op.line("info" if result.ok else "warn", result.line)
