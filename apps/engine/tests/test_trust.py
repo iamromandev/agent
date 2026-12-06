@@ -33,3 +33,20 @@ def test_the_dead_pending_trust_helper_is_gone() -> None:
     import src.trust
 
     assert not hasattr(src.trust, "pending_trust")
+
+
+def test_a_plugins_next_launch_items_add_the_footer_and_the_notice_suffix() -> None:
+    from src.configguard import NEXT_LAUNCH
+
+    now = TrustItems(("widget g",), ("widget", "widgets"), "widgets")
+    later = TrustItems(("workflow g",), ("workflow", "workflows"), "workflows", next_launch=True)
+    assert not any(NEXT_LAUNCH in line for line in trust_lines("global_trust", extra=[now], marker=None).footer)
+    assert any(NEXT_LAUNCH in line for line in trust_lines("global_trust", extra=[now, later], marker=None).footer)
+
+    class Guard:
+        def trust_global(self) -> None:
+            return None
+
+    plain = apply_trust("global_trust", True, guard=Guard())
+    assert not plain.notices[0][1].endswith(NEXT_LAUNCH)
+    assert apply_trust("global_trust", True, guard=Guard(), next_launch=True).notices[0][1].endswith(NEXT_LAUNCH)

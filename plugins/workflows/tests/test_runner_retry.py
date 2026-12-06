@@ -9,18 +9,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.testing.workflow_data import answer, scenes, scenes_with, workflow
-from src.workflows.manifest import load, save
-from src.workflows.model import Workflow
-
-from tests.workflows.test_runner import (
-    FOLDER,
-    Env,
-    Sink,
-    build,
-    lookup,
-    run,
-)
+from runner_helpers import FOLDER, Env, build, lookup, run
+from workflows_plugin.manifest import load, save
+from workflows_plugin.model import Workflow
+from workflows_plugin.testing import Gate, answer, scenes, scenes_with, workflow
 
 ERR = "scene 2 is 0.8 s; at least 1 s"
 
@@ -52,8 +44,8 @@ async def test_resume_asks_only_the_story_with_prompt_answer_and_error(tmp_path:
     result = await env.runner.resume(lookup(wf), None, env.op())
 
     assert result.ok, result.line
-    assert len(env.provider.requests) == 2
-    messages = env.provider.requests[1][0]
+    assert len(env.requests) == 2
+    messages = env.requests[1]
     assert [m.role for m in messages] == ["system", "user", "assistant", "user"]
     assert "only one JSON value" in messages[0].content
     assert messages[1].content == "Write scenes about cats"
@@ -62,25 +54,26 @@ async def test_resume_asks_only_the_story_with_prompt_answer_and_error(tmp_path:
 
 
 async def test_esc_in_the_reask_after_a_declined_redo_leaves_the_manifest_alone(tmp_path: Path) -> None:
-    from src.testing.fakes import Gate
-
     gate = Gate()
     env, wf = await invalid_run(tmp_path, scenes(4))
     before = (env.run_folder / "manifest.json").read_bytes()
-    env.provider.script.append([gate])  # the first re-ask used the answer `invalid_run` queued
+    env.script.append([gate])  # the first re-ask used the answer `invalid_run` queued
     env.answer_yes = False
-    await env.runner.resume(lookup(wf), None, env.op())
+    declined = env.op()
+    await env.runner.resume(lookup(wf), None, declined)
     assert (env.run_folder / "manifest.json").read_bytes() == before
+    assert declined.kept == []  # a declined redo leaves no undo unit
 
-    task = asyncio.ensure_future(env.runner.resume(lookup(wf), None, env.op()))
+    cancelled = env.op()
+    task = asyncio.ensure_future(env.runner.resume(lookup(wf), None, cancelled))
     await gate.reached.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
 
     assert (env.run_folder / "manifest.json").read_bytes() == before
-    assert not env.runner.saved and not env.agent.busy
-    assert await env.agent.undo(Sink()) == "/workflow run reel cats"
+    assert not env.runner.saved
+    assert cancelled.kept == []  # a cancelled re-ask leaves none either
 
 
 # --- the dialog says what else changed --------------------------------------------------------
@@ -102,7 +95,7 @@ async def test_a_huge_hand_edited_error_is_capped_and_redacted_in_the_request_an
 
     await env.runner.resume(lookup(wf), None, env.op())
 
-    request = env.provider.requests[1][0][3].content
+    request = env.requests[1][3].content
     assert len(request) < 2_000 and token not in request
     assert all(len(n) < 1_000 and token not in n for n in env.approved[0][1].splitlines())
 
@@ -111,4 +104,4 @@ def png(width: int, height: int) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", width, height) + b"\x08\x02\x00\x00\x00"
 
 
-_ = (Sink, lookup)
+_ = lookup

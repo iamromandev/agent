@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import importlib
 import os
 import signal
@@ -45,9 +46,6 @@ from src.tasks.worktree import WorktreeStore
 from src.terminal.manager import TerminalManager
 from src.testing.fakes import FakeCatalog, Gate, ScriptedProvider
 from src.tools import default_tools, read_only_tools
-from src.workflows.loader import Workflows
-from src.workflows.runs import RunIndex
-from src.workflows.timings import TimingStore
 from textual.pilot import Pilot
 
 WAIT = 5.0  # no test waits longer than this for the app; a regression fails instead of hanging
@@ -124,9 +122,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         window_cap: int = 8192,
         launch_notices: Sequence[str] = (),
         checkpoints: CheckpointStore | None = None,
-        workflows: Workflows | None = None,
-        run_index: RunIndex | None = None,
-        timings: TimingStore | None = None,
         extra_tools: list[Tool] | None = None,
         config_guard: ConfigGuard | None = None,
         watch: Watch | None = None,
@@ -195,9 +190,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             skills=skills,
             agents=agents,
             launch_notices=launch_notices,
-            workflows=workflows,
-            run_index=run_index if run_index is not None else RunIndex(tmp_path.parent / f"{tmp_path.name}-runs.json"),
-            timings=timings if timings is not None else TimingStore(None),  # never the real data folder
             config_guard=config_guard,
             held=held,
             tasks=tasks,
@@ -301,6 +293,53 @@ def format_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[
             off=frozenset(),
             reserved=set(),
             reserved_commands=BUILTINS,
+        )
+
+    return build
+
+
+WorkflowPluginFactory = Callable[..., Plugins]
+
+
+@pytest.fixture
+def workflow_plugins(tmp_path: Path) -> WorkflowPluginFactory:
+    """`Plugins` holding the real workflows plugin (never the venv-discovered ones) with these recipes, a run index of
+    this test and no real timing file; `also` merges another `Plugins` (e.g. the image plugin) in."""
+    from workflows_plugin.loader import Workflows
+    from workflows_plugin.plugin import WorkflowsPlugin
+    from workflows_plugin.runs import RunIndex
+    from workflows_plugin.timings import TimingStore
+
+    def build(
+        recipes: dict | None = None,
+        *,
+        workspace: Path | None = None,
+        also: Plugins | None = None,
+        off: bool = False,
+    ) -> Plugins:
+        root = (workspace or tmp_path).resolve()
+        plugin = WorkflowsPlugin(
+            workflows=Workflows(recipes or {}, []),
+            index=RunIndex(tmp_path / "data" / "runs.json"),
+            timings=TimingStore(None),
+        )
+        found = discover([SimpleNamespace(name="workflows", load=lambda: plugin, dist=None)])
+        loaded = load_plugins(
+            found,
+            PluginContext(None, Guardrails.off(root), root, global_active=lambda: True, project_trusted=lambda: True),
+            off=frozenset({"workflows"}) if off else frozenset(),
+            reserved=set(),
+            reserved_commands=BUILTINS,
+        )
+        if also is None:
+            return loaded
+        return dataclasses.replace(
+            loaded,
+            rows=(*also.rows, *loaded.rows),
+            tools=(*also.tools, *loaded.tools),
+            commands=(*also.commands, *loaded.commands),
+            active=(*also.active, *loaded.active),
+            watch_roots=(*also.watch_roots, *loaded.watch_roots),
         )
 
     return build

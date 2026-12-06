@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from typing import Any
 
 from cli.tui import installed_command_names
@@ -14,11 +13,9 @@ from cli.tui.widgets.transcript import NoticeEntry
 from sdk.plugins import CommandHost, PluginCommand
 from src.plugins import LoadedCommand, PluginRow, Plugins
 from src.testing.daemon import data_home, serve
-from src.testing.workflow_data import reel_data, workflow
-from src.workflows.loader import Workflows
-from src.workflows.runs import RunIndex
+from workflows_plugin.testing import reel_data, workflow
 
-from tests.tui.conftest import AppFactory, type_and_send, until
+from tests.tui.conftest import AppFactory, WorkflowPluginFactory, type_and_send, until
 from tests.tui.test_shared_mode import _open
 
 __all__ = ["data_home", "serve"]
@@ -141,14 +138,10 @@ async def test_a_raising_handler_or_job_is_one_warning(make_app: AppFactory) -> 
         assert _count(app, "plugin demo: boomjob failed: ValueError: late") == 1
 
 
-async def test_a_busy_plugin_refuses_workflows(make_app: AppFactory, tmp_path: Path) -> None:
+async def test_a_busy_plugin_refuses_workflows(make_app: AppFactory, workflow_plugins: WorkflowPluginFactory) -> None:
     demo = Demo()
     demo.reason = "demo is pulling"
-    app = make_app(
-        plugins=demo.plugins(),
-        workflows=Workflows({"reel": workflow(reel_data())}, []),
-        run_index=RunIndex(tmp_path / "data" / "runs.json"),
-    )
+    app = make_app(plugins=workflow_plugins({"reel": workflow(reel_data())}, also=demo.plugins()))
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/workflow run reel x")
         await until(pilot, lambda: _has(app, "demo is pulling"))
@@ -260,13 +253,9 @@ async def test_status_is_one_escaped_cut_line_and_blank_clears(make_app: AppFact
         await until(pilot, lambda: status.background == "")
 
 
-async def test_busy_reason_is_one_cut_escaped_line(make_app: AppFactory, tmp_path: Path) -> None:
+async def test_busy_reason_is_one_cut_escaped_line(make_app: AppFactory, workflow_plugins: WorkflowPluginFactory) -> None:
     reason = "pulling\n\x1b[31m" + "y" * 400
-    app = make_app(
-        plugins=Say().plugins(busy=reason),
-        workflows=Workflows({"reel": workflow(reel_data())}, []),
-        run_index=RunIndex(tmp_path / "data" / "runs.json"),
-    )
+    app = make_app(plugins=workflow_plugins({"reel": workflow(reel_data())}, also=Say().plugins(busy=reason)))
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/workflow run reel x")
         await until(pilot, lambda: _has(app, "pulling \\x1b[31m"))

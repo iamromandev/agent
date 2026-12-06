@@ -272,6 +272,7 @@ class Daemon:
             for line in rt.held.notices():
                 self._notice("warn", line)
             marker = await asyncio.to_thread(guard.marker_info)
+            extra = trust_items_of(rt.permissions.plugin_trust, "global")
             ask = trust_lines(
                 "global_trust",
                 rules=rules.global_allow,
@@ -280,7 +281,7 @@ class Daemon:
                 marker=marker,
                 deny=rules.global_deny,
                 held=rt.held,
-                extra=trust_items_of(rt.permissions.plugin_trust, "global"),
+                extra=extra,
             )
             yes = await self.asks.ask("global_trust", ask)
             self._show(
@@ -291,6 +292,7 @@ class Daemon:
                     guard=guard,
                     servers=[s.name for s in servers],
                     held_any=rt.held.any,
+                    next_launch=any(items.next_launch for items in extra),
                 )
             )
         servers = mcp.untrusted("project")

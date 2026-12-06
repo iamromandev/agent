@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry
+from workflows_plugin.testing import reel_data, workflow
 
-from tests.tui.conftest import AppFactory, ImagePluginFactory, type_and_send, until
+from tests.tui.conftest import AppFactory, ImagePluginFactory, WorkflowPluginFactory, type_and_send, until
 
 
 def _notices(app) -> list[str]:
@@ -125,11 +126,15 @@ async def test_images_is_a_plugin_command_in_help_and_not_a_builtin(make_app: Ap
 
 
 async def test_a_running_pull_refuses_workflows_and_shows_the_status_line(
-    make_app: AppFactory, image_plugins: ImagePluginFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    make_app: AppFactory,
+    image_plugins: ImagePluginFactory,
+    workflow_plugins: WorkflowPluginFactory,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("FAKE_MFLUX_MODE", "sleep")
     monkeypatch.setenv("FAKE_MFLUX_PIDS", str(tmp_path / "pids"))
-    app = make_app(plugins=image_plugins())
+    app = make_app(plugins=workflow_plugins({"reel": workflow(reel_data())}, also=image_plugins()))
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/images pull gen")
         await until(pilot, lambda: app.query_one(StatusBar).background.startswith("images:"))

@@ -48,22 +48,22 @@ def _count(n: int, what: str) -> str:
 @dataclass(frozen=True)
 class HeldGlobal:
     """What the marker holds besides the global allow rules, hooks and MCP servers (those come back when the user
-    trusts the global config): the global `keepEnv` and the global commands, skills, agents and workflows, which are
-    read once at launch and so return only at the next one. Names are raw: whoever shows them escapes them."""
+    trusts the global config): the global `keepEnv` and the global commands, skills and agents, which are
+    read once at launch and so return only at the next one (the `workflows` plugin holds its own global recipes the
+    same way and says so through its launch warning and its trust items). Names are raw: whoever shows them escapes them."""
 
     keep_env: tuple[str, ...] = ()
     commands: tuple[str, ...] = ()
     skills: tuple[str, ...] = ()
     agents: tuple[str, ...] = ()
-    workflows: tuple[str, ...] = ()
 
     @property
     def any(self) -> bool:
-        return bool(self.keep_env or self.commands or self.skills or self.agents or self.workflows)
+        return bool(self.keep_env or self.commands or self.skills or self.agents)
 
     def kinds(self) -> list[tuple[str, tuple[str, ...]]]:
         """(singular name, names) of each loaded kind that is held."""
-        pairs = (("command", self.commands), ("skill", self.skills), ("agent", self.agents), ("workflow", self.workflows))
+        pairs = (("command", self.commands), ("skill", self.skills), ("agent", self.agents))
         return [(kind, names) for kind, names in pairs if names]
 
     def notices(self) -> list[str]:

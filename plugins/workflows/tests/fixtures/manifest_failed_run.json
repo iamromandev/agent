@@ -1,0 +1,94 @@
+{
+ "manifest": 1,
+ "workflow": "reel",
+ "source": "project",
+ "sha256": "a0e75e89f690fd847cb2bb8f2ae7ed0dd1608586ea2515f08b391366e52b7820",
+ "model_steps_sha256": "24d9faee4b4584074bbfbd855e8c9490c57b9b7231f50b67e0896093bd02aedf",
+ "input": "cats",
+ "run": "20261120-1030-cats",
+ "folder": "workflows/reel/20261120-1030-cats",
+ "outputs": {
+  "story": {
+   "scenes": [
+    {
+     "image_prompt": "p1",
+     "narration": "n1"
+    },
+    {
+     "image_prompt": "p2",
+     "narration": "n2"
+    }
+   ]
+  }
+ },
+ "calls": [
+  {
+   "key": "pic/1",
+   "tool": "generate_image",
+   "args": {
+    "prompt": "p1",
+    "path": "workflows/reel/20261120-1030-cats/s1.png"
+   },
+   "digest": "02324b0b1a568567783230ebe3936f2dbba055f4017372a963ba0b2a7ab7d915",
+   "state": "done",
+   "summary": "1 file",
+   "output_sha256": "f64551fcd6f07823cb87971cfb91446425da18286b3ab1ef935e0cbd7a69f68a"
+  },
+  {
+   "key": "pic/2",
+   "tool": "generate_image",
+   "args": {
+    "prompt": "p2",
+    "path": "workflows/reel/20261120-1030-cats/s2.png"
+   },
+   "digest": "5d49cbe75edd09ddaf1fc7ce33b34378ed5a038e9a56ee86d0b42c1ad03377b7",
+   "state": "done",
+   "summary": "1 file",
+   "output_sha256": "3946ca64ff78d93ca61090a437cbb6b3d2ca0d488f5f9ccf3059608368b27693"
+  },
+  {
+   "key": "voice/1",
+   "tool": "speak",
+   "args": {
+    "prompt": "n1",
+    "path": "workflows/reel/20261120-1030-cats/v1.wav"
+   },
+   "digest": "4d24d60968ebef739c23cd6c33c81bd58956656b3a1009651d5886d57febf550",
+   "state": "done",
+   "summary": "1 file",
+   "output_sha256": "676b8bb84ce7267dd520deca4811c8f10a53e636352f06987f42fe425acedd80"
+  },
+  {
+   "key": "voice/2",
+   "tool": "speak",
+   "args": {
+    "prompt": "n2",
+    "path": "workflows/reel/20261120-1030-cats/v2.wav"
+   },
+   "digest": "921c4f6b01b771501b15aaec2f9416bbabd76416357a8b3e8b602e53d9b89c18",
+   "state": "failed",
+   "summary": "failed",
+   "output_sha256": null,
+   "error": "it broke"
+  },
+  {
+   "key": "video",
+   "tool": "assemble_video",
+   "args": {
+    "path": "workflows/reel/20261120-1030-cats/reel.mp4",
+    "scenes": [
+     {
+      "image": "workflows/reel/20261120-1030-cats/s1.png"
+     },
+     {
+      "image": "workflows/reel/20261120-1030-cats/s2.png"
+     }
+    ]
+   },
+   "digest": "324b2c824998ee979e1c4dbf1cdf1b143437ee7a5cb643ed47a59e60ca2b2de2",
+   "state": "pending",
+   "summary": "",
+   "output_sha256": null
+  }
+ ]
+}

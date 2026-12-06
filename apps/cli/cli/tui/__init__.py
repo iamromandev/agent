@@ -75,7 +75,6 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             commands=rt.commands,
             skills=rt.skills,
             agents=rt.agents,
-            workflows=rt.workflows,
             paste=rt.paste,
             tasks=rt.tasks,
             config_guard=rt.config_guard,
@@ -101,7 +100,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
 
 def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = None) -> int:
     """`agent --shared`: make sure the folder's daemon runs, then open the app on a `RemotePort` to it. No runtime is
-    built here: terminals, workflows, image tools and pasted images are refused in this mode."""
+    built here: terminals, image tools and pasted images are refused in this mode."""
     from src.server.paths import RunDirError
     from src.server.serve import ensure_daemon
 

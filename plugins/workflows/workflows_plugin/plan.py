@@ -12,9 +12,9 @@ from sdk.guardrails.setup import guard_of
 from sdk.tools.base import Tool, ToolContext, check_args
 from sdk.tools.paths import InvalidPath, resolve_path
 
-from src.workflows.manifest import canonical
-from src.workflows.model import PlannedCall, Step, Workflow
-from src.workflows.template import Scope, TemplateError, render
+from workflows_plugin.manifest import canonical
+from workflows_plugin.model import PlannedCall, Step, Workflow
+from workflows_plugin.template import Scope, TemplateError, render
 
 Denied = Callable[[Tool, Mapping[str, Any]], str | None]  # the deny-rule verdict text for a call, else None
 

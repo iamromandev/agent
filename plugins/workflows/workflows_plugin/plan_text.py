@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from sdk.text import escape_display, one_line
 
-from src.workflows.model import PlanSummary
+from workflows_plugin.model import PlanSummary
 
 PLAN_ARG_SHOWN = 60  # characters of a call's key argument (prompt, text) in the plan dialog
 PLAN_NOTE_SHOWN = 200
