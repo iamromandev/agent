@@ -49,7 +49,7 @@ def names(tool: Any) -> list[str]:
 async def test_resume_asks_only_the_story_with_prompt_answer_and_error(tmp_path: Path) -> None:
     env, wf = await invalid_run(tmp_path, scenes_with(["n1", "a longer narration", "n3"]))
 
-    result = await env.runner.resume(lookup(wf), None, Sink(), env.approve)
+    result = await env.runner.resume(lookup(wf), None, env.op())
 
     assert result.ok, result.line
     assert len(env.provider.requests) == 2
@@ -69,10 +69,10 @@ async def test_esc_in_the_reask_after_a_declined_redo_leaves_the_manifest_alone(
     before = (env.run_folder / "manifest.json").read_bytes()
     env.provider.script.append([gate])  # the first re-ask used the answer `invalid_run` queued
     env.answer_yes = False
-    await env.runner.resume(lookup(wf), None, Sink(), env.approve)
+    await env.runner.resume(lookup(wf), None, env.op())
     assert (env.run_folder / "manifest.json").read_bytes() == before
 
-    task = asyncio.ensure_future(env.runner.resume(lookup(wf), None, Sink(), env.approve))
+    task = asyncio.ensure_future(env.runner.resume(lookup(wf), None, env.op()))
     await gate.reached.wait()
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -100,11 +100,11 @@ async def test_a_huge_hand_edited_error_is_capped_and_redacted_in_the_request_an
     last["key"] = "video/" + "k" * 100_000 + token
     save(env.run_folder, manifest)
 
-    await env.runner.resume(lookup(wf), None, Sink(), env.approve)
+    await env.runner.resume(lookup(wf), None, env.op())
 
     request = env.provider.requests[1][0][3].content
     assert len(request) < 2_000 and token not in request
-    assert all(len(n) < 1_000 and token not in n for n in env.approved[0].notes)
+    assert all(len(n) < 1_000 and token not in n for n in env.approved[0][1].splitlines())
 
 
 def png(width: int, height: int) -> bytes:

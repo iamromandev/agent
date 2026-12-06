@@ -1,4 +1,4 @@
-"""The seams the workflow runner uses: `preapproved`, `run_call`, `operation` and `ask_json`."""
+"""The seams the workflow runner uses: `approved_calls`, `run_call`, `operation` and `ask_aside`."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ async def test_operation_raises_when_busy_and_clears_busy_after(workspace: Path)
     assert not agent.busy
 
 
-# --- ask_json ---------------------------------------------------------------------------------
+# --- ask_aside ---------------------------------------------------------------------------------
 
 
 # --- the boundaries of preapproval --------------------------------------------------------------

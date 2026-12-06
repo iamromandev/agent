@@ -86,7 +86,7 @@ class StatusBar(Static):
     progress: reactive[str] = reactive("")  # a running tool's live line (an image tool); cleared when it ends
     background: reactive[str] = reactive("")  # a plugin's live line (the `/images pull` one): not tied to a turn, so `busy` never clears it
 
-    workflow: reactive[str] = reactive("")  # the live line of a `/workflow` run; cleared when it ends
+    operation: reactive[str] = reactive("")  # the live line of a plugin operation (e.g. a `/workflow` run); cleared when it ends
 
     line: str = ""
 
@@ -98,8 +98,8 @@ class StatusBar(Static):
         self._first_text_at = 0.0
         self._chars = 0
         self._tokens: int | None = None
-        self._workflow_since = 0.0
-        self._workflow_on = False
+        self._operation_since = 0.0
+        self._operation_on = False
 
     def on_mount(self) -> None:
         self._redraw()
@@ -128,18 +128,18 @@ class StatusBar(Static):
         self._phase, self._chars, self._tokens = None, 0, None
 
     def _tick(self) -> None:
-        if (self._phase is not None or self.workflow) and self._build_line() != self.line:
+        if (self._phase is not None or self.operation) and self._build_line() != self.line:
             self._redraw()
 
-    def _workflow_clock(self) -> str:
-        seconds = max(0, int(self.clock() - self._workflow_since))
+    def _operation_clock(self) -> str:
+        seconds = max(0, int(self.clock() - self._operation_since))
         return f"{seconds // 60}:{seconds % 60:02d}"
 
-    def watch_workflow(self, text: str) -> None:
+    def watch_operation(self, text: str) -> None:
         """The run's clock starts with its first line and stops with the last."""
-        if text and not self._workflow_on:
-            self._workflow_since = self.clock()
-        self._workflow_on = bool(text)
+        if text and not self._operation_on:
+            self._operation_since = self.clock()
+        self._operation_on = bool(text)
         self._redraw()
 
     def _phase_text(self, phase: Phase) -> str:
@@ -166,8 +166,8 @@ class StatusBar(Static):
             parts.append(self._phase_text(self._phase))
         elif self.busy:
             parts.append("● working")
-        if self.workflow:
-            parts.append(f"◐ {self.workflow[:WORKFLOW_SHOWN]} · {self._workflow_clock()}")
+        if self.operation:
+            parts.append(f"◐ {self.operation[:WORKFLOW_SHOWN]} · {self._operation_clock()}")
         if self.background:
             parts.append(f"◐ {self.background[:100]}")
         if self.error:

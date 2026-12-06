@@ -77,17 +77,17 @@ class TaskProgress:
 
 
 @dataclass(frozen=True)
-class WorkflowProgress:
-    """The live status line of a workflow run (display only: never recorded). The text is escaped and redacted."""
+class OperationStatus:
+    """The live status line of a plugin operation, e.g. a `/workflow` run (display only: never recorded). The text is escaped and redacted."""
 
     text: str
 
 
 @dataclass(frozen=True)
-class WorkflowLine:
-    """One finished call, or a notice, of a workflow run. The text is escaped and redacted."""
+class OperationLine:
+    """One finished call, or a notice, of a plugin operation, e.g. a `/workflow` run. The text is escaped and redacted."""
 
-    level: Literal["info", "warn"]
+    level: Literal["info", "warn", "error"]
     text: str
 
 
@@ -116,7 +116,7 @@ AgentEvent = (
     | TodosChanged
     | ToolProgress
     | Phase
-    | WorkflowProgress
-    | WorkflowLine
+    | OperationStatus
+    | OperationLine
 )
 EventSink = Callable[[AgentEvent], None]

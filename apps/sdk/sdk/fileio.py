@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 from pathlib import Path
@@ -30,3 +31,11 @@ def read_regular(path: Path, limit: int = MAX_FILE_BYTES, *, follow: bool = True
     if len(data) > limit:  # it grew while it was read
         raise OSError(f"larger than {limit} bytes")
     return data
+
+
+def parse_json(text: str) -> object:
+    """`json.loads`, where every way to fail is a `ValueError` (deep nesting is a `RecursionError` there)."""
+    try:
+        return json.loads(text)
+    except (RecursionError, MemoryError):
+        raise ValueError("nested too deeply or too large") from None
