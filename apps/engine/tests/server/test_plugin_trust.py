@@ -6,8 +6,9 @@ import json
 import os
 from pathlib import Path
 
+import pytest
 from sdk.plugins import TrustItems, TrustNeeds
-from src.configguard import GlobalMarker, marker_path
+from src.configguard import NEXT_LAUNCH, GlobalMarker, marker_path
 from src.permissions.config import project_settings_path
 from src.plugins import discover
 
@@ -51,3 +52,21 @@ async def test_the_daemons_global_ask_lists_the_plugins_global_items(serve) -> N
 
     (ask,) = [a for a in asks if a["kind"] == "global_trust"]
     assert "widget g" in ask["request"]["lines"] and "1 widget" in ask["request"]["title"]
+
+
+@pytest.mark.parametrize("later", [True, False])
+async def test_the_daemons_global_trust_notice_says_when_items_return_at_the_next_launch(serve, later: bool) -> None:
+    # Bug caught: the daemon not forwarding `next_launch` from plugin global items, so the notice lacks the suffix.
+    items = TrustItems(("widget g",), ("widget", "widgets"), "widgets", next_launch=later)
+    served = await serve(setup=_held_global, plugins_found=_plugin(None, items), plugin_evidence=True)
+    client = served.client("A")
+    opened = await served.open(client)
+    (ask,) = [a for a in opened["snapshot"]["asks"] if a["kind"] == "global_trust"]
+    stream = served.stream(client, opened["session_id"])
+
+    resp = await client.post(f"/v1/asks/{ask['ask_id']}", json={"trust": True})
+
+    assert resp.status_code == 200
+    await stream.until(lambda s: any("global config trusted" in m["text"] for m in s.of("notice")))
+    text = next(m["text"] for m in stream.of("notice") if "global config trusted" in m["text"])
+    assert text.endswith(NEXT_LAUNCH) is later
