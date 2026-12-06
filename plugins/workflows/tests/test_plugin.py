@@ -78,6 +78,7 @@ def test_trust_items_are_the_global_recipes_only(tmp_path: Path, config: Path) -
     assert needs.global_items is not None
     assert needs.global_items.lines == ("workflow mine", "workflow other")
     assert needs.global_items.noun == ("workflow", "workflows")
+    assert needs.global_items.next_launch is True
 
 
 def test_resume_arguments() -> None:

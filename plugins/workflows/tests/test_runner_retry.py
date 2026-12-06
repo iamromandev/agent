@@ -76,12 +76,6 @@ async def test_esc_in_the_reask_after_a_declined_redo_leaves_the_manifest_alone(
     assert cancelled.kept == []  # a cancelled re-ask leaves none either
 
 
-# --- the dialog says what else changed --------------------------------------------------------
-
-
-# --- timings ------------------------------------------------------------------------------------
-
-
 async def test_a_huge_hand_edited_error_is_capped_and_redacted_in_the_request_and_the_dialog(tmp_path: Path) -> None:
     token = "ghp_" + "b" * 36
     env, wf = await invalid_run(tmp_path, scenes(4))

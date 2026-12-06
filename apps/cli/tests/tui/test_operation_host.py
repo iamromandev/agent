@@ -315,7 +315,7 @@ async def test_a_bad_workflow_name_gets_the_busy_line_while_an_operation_runs(
         await type_and_send(pilot, "/go wait")
         await until(pilot, lambda: stub.ran == ["wait"])
         await type_and_send(pilot, "/workflow run nosuch")
-        await until(pilot, lambda: _has(app, "stub is busy") or _has(app, "workflow is running"))
+        await until(pilot, lambda: _has(app, "stub is busy \\x1b(plugin text)"))
         assert not _has(app, "no workflow named")
         stub.release.set()
         await until(pilot, lambda: _idle(app))
