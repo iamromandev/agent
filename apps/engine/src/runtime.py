@@ -219,6 +219,7 @@ def build_runtime(
     checkpoints: bool = False,
     catalog: ModelCatalog | None = None,
     images: bool = False,
+    tasks: bool | None = None,
     plugins_found: list[Any] | None = None,
     plugin_evidence: bool = False,
 ) -> Runtime:
@@ -227,7 +228,7 @@ def build_runtime(
     `model` (`--model`) is the model for this launch only: it beats `AGENT_MODEL` and the project's `model` key.
     `builtins` are the slash commands a custom command may not shadow. With `terminals=False` there is no
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
-    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the plugins' tools. `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`. `plugin_evidence=True` (the
+    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the plugins' tools. `tasks` (default: `images`) decides whether the main agent is offered the `tasks` tool (`agent run` passes False). `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`. `plugin_evidence=True` (the
     shared daemon, which loads no plugins) still discovers them, only to take their trust items and evidence into the
     project trust (`permissions.plugin_trust`), so the app and the daemon agree on one entry and show the same list. This means the daemon now discovers
     (imports) the installed plugins, though it loads none of them."""
@@ -422,7 +423,7 @@ def build_runtime(
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
-        tasks_store = _tasks_store(root, guard, images)
+        tasks_store = _tasks_store(root, guard, images if tasks is None else tasks)
         run_catalog = catalog if catalog is not None else OllamaCatalog(client)
         vision = VisionCheck(run_catalog)  # the uncached catalog: the check keeps its own answers
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)

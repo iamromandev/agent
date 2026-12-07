@@ -6,8 +6,7 @@ import typer
 from typer.core import TyperGroup
 
 from cli.command.health import app as health_app
-
-PICK = "__pick__"  # `--resume` with no value: the user picks from a list
+from cli.command.run import PICK, RootOptions, RunCommand, run_command
 
 
 class _OptionalResumeValue(TyperGroup):
@@ -26,7 +25,7 @@ class _OptionalResumeValue(TyperGroup):
             if arg == "--model" and nxt is not None:  # its value is not a subcommand name either
                 fixed.extend((arg, nxt))
                 i += 2
-            elif arg == "--resume" and nxt is not None and not nxt.startswith("-"):
+            elif arg == "--resume" and nxt is not None and not nxt.startswith("-") and nxt not in self.commands:
                 fixed.extend((arg, nxt))  # its value, not a subcommand name
                 i += 2
             else:
@@ -37,6 +36,7 @@ class _OptionalResumeValue(TyperGroup):
 
 app = typer.Typer(name="agent", help="Agent command-line client.", no_args_is_help=False, cls=_OptionalResumeValue)
 app.add_typer(health_app, name="health")
+app.command("run", cls=RunCommand)(run_command)
 
 
 def _version(value: bool) -> None:
@@ -57,6 +57,8 @@ def root(
     ),
 ) -> None:
     """Agent command-line client. Run without a command to open the coding agent."""
+    if ctx.invoked_subcommand is not None:  # `run` and the other subcommands read the root options from here
+        ctx.obj = RootOptions(continue_=continue_, resume=resume, model=model, shared=shared)
     if ctx.invoked_subcommand is None:
         from src.runtime import StartChoice  # UI-free: Textual is not needed for `health` or `--help`
 
