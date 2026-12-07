@@ -120,3 +120,63 @@ def test_stop_reports_an_unusable_run_folder_in_one_line_and_exits_1(
     result = runner.invoke(app, ["stop"])
     assert result.exit_code == 1
     assert result.output.strip() == "agent stop: /x/agent/run is not owned by the current user"
+
+
+class Seen:
+    """The options `agent run` handed to the engine, recorded instead of running a turn."""
+
+    def __init__(self) -> None:
+        self.options: list[object] = []
+
+
+@pytest.fixture
+def seen_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Seen:
+    from src import headless
+
+    recorded = Seen()
+
+    def fake(options: object, callbacks: object, **kwargs: object) -> int:
+        recorded.options.append(options)
+        return 0
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(headless, "run_headless", fake)
+    return recorded
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["--model", "qwen", "--continue", "run", "hi"], ["run", "--model", "qwen", "--continue", "hi"]],
+    ids=["before-run", "after-run"],
+)
+def test_model_and_continue_work_before_or_after_run(seen_run: Seen, argv: list[str]) -> None:
+    # Bug caught: a root option placed before `run` is dropped, or one placed after it is not read.
+    result = runner.invoke(app, argv)
+    assert result.exit_code == 0, result.output
+    options = seen_run.options[0]
+    assert (options.model, options.continue_, options.prompt) == ("qwen", True, "hi")  # ty: ignore[unresolved-attribute]
+
+
+def test_resume_without_a_value_before_run_is_not_taken_as_the_session_id(seen_run: Seen) -> None:
+    # Bug caught: `agent --resume run "hi"` reads "run" as the session id, so the subcommand is never run.
+    result = runner.invoke(app, ["--resume", "run", "hi"])
+    assert result.exit_code == 2
+    assert "--resume requires a session id in agent run" in result.output
+    assert seen_run.options == []
+
+
+def test_resume_with_an_id_before_run_names_that_session(seen_run: Seen) -> None:
+    # Bug caught: the id given before `run` is lost, or swallowed as the prompt.
+    result = runner.invoke(app, ["--resume", "01ABC", "run", "hi"])
+    assert result.exit_code == 0, result.output
+    options = seen_run.options[0]
+    assert (options.resume, options.prompt) == ("01ABC", "hi")  # ty: ignore[unresolved-attribute]
+
+
+@pytest.mark.parametrize("argv", [["run", "--resume"], ["run", "hi", "--resume"]], ids=["bare", "after-prompt"])
+def test_bare_resume_after_run_is_refused_as_a_usage_error(seen_run: Seen, argv: list[str]) -> None:
+    # Bug caught: `agent run --resume` fails with Click's generic "requires an argument", or starts a turn.
+    result = runner.invoke(app, argv)
+    assert result.exit_code == 2
+    assert "--resume requires a session id in agent run" in result.output
+    assert seen_run.options == []

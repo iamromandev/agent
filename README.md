@@ -192,8 +192,26 @@ cd ~/projects/other-app && agent
 | `agent --model <name>` | Use another installed Ollama model for this launch |
 | `agent --version` | Print the version |
 | `agent health check [--json]` | Check the API |
+| `agent run [PROMPT...]` | Run one turn without the app (see below) |
 
 Sessions are saved per folder under `~/.local/share/agent/sessions/`, never inside the project.
+
+#### Non-interactive runs (`agent run`)
+
+`agent run` runs one turn and exits, for scripts and pipelines:
+
+```sh
+pytest -q 2>&1 | agent run "explain the failure and which file to check"
+agent run --mode edits "update @README.md to document the new flag"
+agent run --format json --no-save "list all TODOs in src/"
+```
+
+- Piped stdin is attached after the prompt as untrusted data, at most 30,000 characters, redacted. `@path` mentions and your custom `/name` commands work as in the app.
+- Nothing asks you anything. A tool call runs only when an allow rule covers it or you pass `--mode edits` (edits to `.agent/`, `.git`, `.venv` and protected files like `.env` are still refused). Everything else is denied, and the model is told why.
+- Project rules, hooks and MCP servers run only if you already trusted them in the app; `agent run` never asks for trust.
+- `--format text` prints the reply on stdout and tool progress on stderr. `--format json` prints one event per line on stdout.
+- `--model`, `--continue` and `--resume <id>` also work before `run`. `--no-save` writes no session file.
+- Exit codes: `0` done, `1` error, step limit, a blocked prompt, or bad input, `130` Ctrl+C.
 
 ### 8. Inside the app
 

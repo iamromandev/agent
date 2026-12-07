@@ -69,6 +69,18 @@ class ApplyChooser(Protocol):
     async def choose_apply(self, request: ApplyRequest) -> ApplyDecision: ...
 
 
+NON_INTERACTIVE_NOTE = "approval required in non-interactive mode (use an allow rule or --mode edits)"
+NON_INTERACTIVE_PROTECTED_NOTE = "protected path cannot be approved in non-interactive mode"
+
+
+class NonInteractiveApprover:
+    """Denies every call that would open an interactive approval or protected-path dialog (`agent run`)."""
+
+    async def ask(self, request: ApprovalRequest) -> Decision:
+        note = NON_INTERACTIVE_PROTECTED_NOTE if request.protected else NON_INTERACTIVE_NOTE
+        return Decision(Choice.DENY, note)
+
+
 class Grants:
     """What the user allowed with "Always". Per launch, in memory."""
 
