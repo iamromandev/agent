@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import resource
 import subprocess
 import sys
 import textwrap
@@ -134,14 +135,24 @@ _SCRIPT = textwrap.dedent(
 )
 
 
+def _run_child(*args: str) -> tuple[float, float]:
+    """One interpreter's wall time and its CPU time (user and system), in seconds."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    start = time.perf_counter()
+    subprocess.run([sys.executable, "-I", *args], check=True, capture_output=True)
+    wall = time.perf_counter() - start
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    cpu = after.ru_utime - before.ru_utime + after.ru_stime - before.ru_stime
+    return wall, cpu
+
+
 def test_loading_opens_no_socket_and_is_cheap(workspace: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The cost of the imports is measured as CPU time: other test suites running at the same time (`make test`) made
+    # the wall time cross the limit on a loaded machine, and barely change the CPU time. Wall time keeps a generous
+    # bound, so a plugin that blocks while it loads (a sleep, a subprocess) is still caught.
     monkeypatch.setenv("AGENT_SEARCH_URL", "http://127.0.0.1:9")
 
-    def run(*args: str) -> float:
-        start = time.perf_counter()
-        subprocess.run([sys.executable, "-I", *args], check=True, capture_output=True)
-        return time.perf_counter() - start
-
-    bare = min(run("-c", "pass") for _ in range(3))
-    loaded = min(run("-c", _SCRIPT, str(workspace)) for _ in range(3))
-    assert loaded - bare < 0.2
+    bare = [_run_child("-c", "pass") for _ in range(3)]
+    loaded = [_run_child("-c", _SCRIPT, str(workspace)) for _ in range(3)]
+    assert min(cpu for _, cpu in loaded) - min(cpu for _, cpu in bare) < 0.2
+    assert min(wall for wall, _ in loaded) - min(wall for wall, _ in bare) < 5.0
