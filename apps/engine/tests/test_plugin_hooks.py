@@ -357,6 +357,35 @@ async def test_after_write_notes_are_appended_and_undo_restores_the_pre_call_con
     assert (tmp_path / "a.txt").read_text() == "hello\n"
 
 
+async def test_a_two_file_call_runs_the_plugin_once_per_file_and_names_each_note(tmp_path: Path) -> None:
+    # Bug caught: the plugin seeing only the call's first file, or its notes not saying which file they are about.
+    from sdk.provider import ToolCall, ToolCallEvent
+    from src.approval import Choice, Decision
+
+    from tests.test_loop_accept_edits import TwoFiles
+
+    (tmp_path / "a.txt").write_text("old\n")
+    (tmp_path / "b.txt").write_text("old\n")
+    plugin = Writer("w", change=False)
+    tool = TwoFiles(tmp_path / "a.txt", tmp_path / "b.txt")
+    script: list[list[Any]] = [[ToolCallEvent(ToolCall("c1", "multi_edit", {})), Done(1, 1)], [TextDelta("ok"), Done(1, 1)]]
+    agent = Agent(
+        ScriptedProvider(script, context_window=100_000),
+        [tool],
+        RecordingApprover([Decision(Choice.ONCE)]),
+        ToolContext(tmp_path, 5.0),
+        10,
+        recorder=MemoryRecorder(),
+        plugins=_load(tmp_path, plugin),
+    )
+
+    await agent.run_turn("go", [].append)
+
+    assert plugin.paths == [tmp_path / "a.txt", tmp_path / "b.txt"]
+    out = _result(agent)
+    assert "a.txt: [upper]" in out and "b.txt: [upper]" in out
+
+
 async def test_a_raising_after_write_is_one_warn_notice_and_the_other_plugins_still_run(tmp_path: Path) -> None:
     bad = Writer("a", fail=RuntimeError("x\x1by"))
     good = Writer("b", notes=("[b ran]",), change=False)
@@ -654,3 +683,31 @@ async def test_warnings_are_capped_and_secrets_in_them_are_redacted(tmp_path: Pa
     shown = _warns(events)
     assert len(shown) == 21 and shown[-1].endswith("more warnings")
     assert "ghp_" not in shown[0] and "redacted" in shown[0]
+
+
+async def test_a_diagnostics_block_of_a_multi_file_call_names_its_file(tmp_path: Path) -> None:
+    # Bug caught: a diagnostics block from several files arriving with no file name, so the model cannot tell which file.
+    from sdk.provider import ToolCall, ToolCallEvent
+    from src.approval import Choice, Decision
+
+    from tests.test_loop_accept_edits import TwoFiles
+
+    (tmp_path / "a.txt").write_text("old\n")
+    (tmp_path / "b.txt").write_text("old\n")
+    tool = TwoFiles(tmp_path / "a.txt", tmp_path / "b.txt")
+    script: list[list[Any]] = [[ToolCallEvent(ToolCall("c1", "multi_edit", {})), Done(1, 1)], [TextDelta("ok"), Done(1, 1)]]
+    plugin = Answers("w", AfterWrite(block="error at line 3"))
+    agent = Agent(
+        ScriptedProvider(script, context_window=100_000),
+        [tool],
+        RecordingApprover([Decision(Choice.ONCE)]),
+        ToolContext(tmp_path, 5.0),
+        10,
+        recorder=MemoryRecorder(),
+        plugins=_load(tmp_path, plugin),
+    )
+
+    await agent.run_turn("go", [].append)
+
+    out = _result(agent)
+    assert "a.txt: error at line 3" in out and "b.txt: error at line 3" in out

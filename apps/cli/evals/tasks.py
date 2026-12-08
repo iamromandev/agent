@@ -196,7 +196,7 @@ def _deny_all(request: ApprovalRequest) -> bool:
 
 def _edits_only(request: ApprovalRequest) -> bool:
     """File edits only: bash is decided by the rules, and what no rule allows is refused."""
-    return request.tool in ("write", "edit")
+    return request.tool in ("write", "edit", "multi_edit")
 
 
 def _write_rules(workspace: Path, config_home: Path) -> None:

@@ -71,7 +71,7 @@ def _last_check(watch: ConfigWatch) -> None:
 # every built-in tool name, the conditionally built ones included: a plugin may not take any of them
 _BUILTIN_TOOLS = frozenset(
     {
-        "read", "glob", "grep", "write", "edit", "bash", "todo", "term_start", "term_read", "term_stop",
+        "read", "glob", "grep", "write", "edit", "multi_edit", "bash", "todo", "term_start", "term_read", "term_stop",
         "skill",
         "task", "tasks",
     }

@@ -110,7 +110,7 @@ NOTE_LIMIT = 200  # characters of one plugin `after_write` note, after escaping
 MAX_PLUGIN_NOTES = 50  # notes read from one plugin answer
 MAX_PLUGIN_WARNINGS = 20  # warnings shown from one plugin answer, then one `and N more` line
 AGENT_FILE_SCAN_LIMIT = 1_000  # entries of `.agent/agents` compared by identity for a hard-linked target
-ACCEPTED_EDIT_TOOLS: frozenset[str] = frozenset({"write", "edit"})  # approved without a dialog in accept-edits mode
+ACCEPTED_EDIT_TOOLS: frozenset[str] = frozenset({"write", "edit", "multi_edit"})  # approved without a dialog in accept-edits mode
 # Workspace-relative names, case-folded: the config files no rule, grant or mode may approve, and the folders loaded
 # at launch without a trust prompt, which accept-edits mode leaves to the dialog too.
 AGENT_CONFIG_PARTS: frozenset[tuple[str, ...]] = frozenset({(".agent", "settings.json"), (".agent", "mcp.json")})
@@ -1246,7 +1246,7 @@ class Agent:
         label = tool.label(call.arguments) if tool else call.name
         emit(ToolStarted(call.id, label, task=tool is not None and tool.name == "task", name=call.name, args=dict(call.arguments)))
         preview: Preview | None = None
-        target: Path | None = None  # write/edit: the file `prepare` resolved
+        targets: tuple[Path, ...] = ()  # the files `prepare` resolved and checked (one for write/edit)
         applied = False
         ran = False  # did the tool itself do its work? (not refused, denied or blocked first)
         cancel: asyncio.CancelledError | None = None
@@ -1284,7 +1284,7 @@ class Agent:
                 if isinstance(prepared, ToolResult):
                     result, ran = prepared, True  # the tool did its work (and failed, or finished) while preparing
                 else:
-                    target = prepared.target
+                    targets = prepared.files
                     preview = guard_of(self.ctx).redact_preview(prepared.preview)
                     result, applied, ran = await self._approve_and_run(tool, call, prepared, mode, emit)
         except _Landed as landed:
@@ -1292,11 +1292,12 @@ class Agent:
         except Exception as exc:  # NFR4: a failing tool is an error result, never a crashed turn
             result = ToolResult(f"{call.name} failed: {exc}", True, "failed")
             applied = False
-        edited = ran and target is not None and not result.is_error and call.name in ("write", "edit")
-        if self.plugins is not None and self.plugins.has_after_write and edited and target is not None and cancel is None:
+        edited = ran and bool(targets) and not result.is_error and call.name in ACCEPTED_EDIT_TOOLS
+        if self.plugins is not None and self.plugins.has_after_write and edited and cancel is None:
             self._cut_result = None
             try:
-                result = await self._after_write(target, result, emit)
+                for target in targets:  # one file after another: a note names its file when there are several
+                    result = await self._after_write(target, result, emit, named=len(targets) > 1)
             except asyncio.CancelledError as exc:  # Esc while a plugin works: keep the result with the notes so far
                 cancel = cancel or exc
                 result = self._cut_result or result
@@ -1330,14 +1331,16 @@ class Agent:
         if cancel is not None:
             raise cancel
 
-    async def _after_write(self, target: Path, result: ToolResult, emit: EventSink) -> ToolResult:
+    async def _after_write(self, target: Path, result: ToolResult, emit: EventSink, *, named: bool = False) -> ToolResult:
         """Let the plugins that offer `after_write` act on the file a write/edit just changed (never a file the config
         watch guards). One note line per note they return, appended to the result; when one rewrote the file the undo
-        log rehashes it, so undo, the diff and the next call's checks see what it left."""
+        log rehashes it, so undo, the diff and the next call's checks see what it left. `named`: the call changed
+        several files, so the note lines and the block's first line start with the file's shown path."""
         assert self.plugins is not None
         if self.watch.watches(target):
             return result
         text = result.output
+        prefix = f"{escape_display(self._shown(target))}: " if named else ""
 
         def room() -> int:
             return max(0, TOOL_OUTPUT_LIMIT - len(text) - 2)
@@ -1376,8 +1379,8 @@ class Agent:
                 if bad is not None:
                     emit(notice(self.plugins.failure(name, bad)))
                 # whole lines only: a cut never lands inside an escape or leaves the first characters of a secret
-                pieces = ["\n" + note for note in notes]
-                pieces += [("\n\n" if i == 0 else "\n") + line for i, line in enumerate(lines)]
+                pieces = ["\n" + prefix + note for note in notes]
+                pieces += [("\n\n" if i == 0 else "\n") + (prefix if i == 0 else "") + line for i, line in enumerate(lines)]
                 for piece in pieces:
                     if len(text) + len(piece) > TOOL_OUTPUT_LIMIT:
                         break
@@ -1395,6 +1398,13 @@ class Agent:
         if text == result.output:
             return result
         return dataclasses.replace(result, output=text, display=None)
+
+    def _shown(self, path: Path) -> str:
+        """A file's path in a message: relative to the workspace when it is inside it, else absolute."""
+        try:
+            return str(path.relative_to(self.ctx.workspace.resolve()))
+        except ValueError:
+            return str(path)
 
     def _hook_payload(self, **fields: object) -> dict[str, object]:
         """What every hook gets besides the event's own fields: the session and the workspace."""
@@ -1562,7 +1572,7 @@ class Agent:
         rule, grant or "Always" may approve a change to them.
         `target` is the path the tool resolved and checked; without one the argument is resolved here. Names are
         compared case-insensitively (APFS: `.AGENT/MCP.json` is the same file), and by identity when both exist."""
-        if tool.name not in ("write", "edit"):
+        if tool.name not in ACCEPTED_EDIT_TOOLS:
             return False
         if target is None:
             raw = call.arguments.get("path")
@@ -1612,15 +1622,20 @@ class Agent:
 
     def _accepts_edit(self, tool: Tool, prepared: Prepared, mode: Mode) -> bool:
         """Accept-edits mode approves a write or edit without the dialog when the path the tool resolved and checked
-        (`Prepared.target`; none: ask) is in the workspace and is not under a `.git` or `.venv` segment (a language
-        server may run a program from `.venv/bin`), the agent config files,
+        (`Prepared.target`; none: ask) passes `_accepts_target`. A call that changes several files (`multi_edit`)
+        needs every one of them to pass. Never asked for a guarded call."""
+        files = prepared.files
+        if mode is not Mode.EDITS or tool.name not in ACCEPTED_EDIT_TOOLS or not files:
+            return False
+        return all(self._accepts_target(target) for target in files)
+
+    def _accepts_target(self, target: Path) -> bool:
+        """The accept-edits check for one file (see `_accepts_edit`): in the workspace, not under a `.git` or `.venv`
+        segment (a language server may run a program from `.venv/bin`), not an agent config file, not under
         `.agent/commands`, `.agent/skills`, `.agent/agents`, `.agent/workflows` or the agent's own config, data and
         sessions folders (a workspace that holds the home folder). Names are compared case-insensitively (APFS) and
-        without a macOS `/System/Volumes/Data` prefix; an existing file with more than one hard link (or one that cannot be checked) always asks. Never asked
-        for a guarded call."""
-        target = prepared.target
-        if mode is not Mode.EDITS or tool.name not in ACCEPTED_EDIT_TOOLS or target is None:
-            return False
+        without a macOS `/System/Volumes/Data` prefix; an existing file with more than one hard link (or one that
+        cannot be checked) always asks."""
         workspace = self.ctx.workspace.resolve()
         relative = _relative_parts(target, workspace)
         if relative is None or ".git" in relative or ".venv" in relative or relative[:2] in AGENT_ASKING_PARTS:
@@ -1650,8 +1665,14 @@ class Agent:
     def _confined(self, tool: Tool, prepared: Prepared, mode: Mode) -> bool:
         """A write or edit whose resolved target (`Prepared.target`) lies inside the folder this agent is confined to
         (a `tasks` child's private copy) needs no dialog; an existing file with more than one hard link still asks."""
-        target = prepared.target
-        if self.confine is None or mode is Mode.PLAN or tool.name not in ACCEPTED_EDIT_TOOLS or target is None:
+        files = prepared.files
+        if self.confine is None or mode is Mode.PLAN or tool.name not in ACCEPTED_EDIT_TOOLS or not files:
+            return False
+        return all(self._confined_target(target) for target in files)
+
+    def _confined_target(self, target: Path) -> bool:
+        """The `tasks` confinement check for one file (see `_confined`)."""
+        if self.confine is None:
             return False
         try:
             folder = self.confine.resolve()
@@ -1721,7 +1742,10 @@ class Agent:
         # Order: deny rules (in `_run_tool_call`), allow rules, this launch's "Always", accept-edits mode for
         # `write`/`edit`, then the dialog. Neither rules, grants nor accept-edits mode approve anything in plan
         # mode (the last never applies there), nor a change to the agent's own settings files.
-        guarded = tool.needs_approval and self._edits_agent_config(tool, call, prepared.target)
+        files = prepared.files
+        guarded = tool.needs_approval and any(
+            self._edits_agent_config(tool, call, target) for target in (files or (None,))  # no file: resolve the argument
+        )
         asked = False  # the user approved this very call in the dialog (not a rule, a grant or accept-edits)
         if tool.needs_approval and (
             guarded
@@ -1759,7 +1783,7 @@ class Agent:
         if tool.name in UNDO_UNTRACKED:
             self._undo.note_bash()
         self.watch.check(Cause.background())  # whatever changed while the dialog was open is not this call's
-        approved = prepared.target if asked else None  # the file a dialog-approved write/edit may change
+        approved = files if asked else ()  # the files a dialog-approved write/edit/multi_edit may change
         if not tool.runs_to_completion():
             result: ToolResult | None = None
             try:
@@ -1788,19 +1812,14 @@ class Agent:
             raise _Landed(result, applied, cancel)
         return result, applied, True
 
-    def _watch_after(self, tool: Tool, call: ToolCall, result: ToolResult | None, approved: Path | None) -> None:
-        """The check after a call. A `write` or `edit` that worked, on a watched file the user approved in the dialog
-        for this call (`approved`, the target the tool resolved), is the agent's own write: only that file's new
-        state is accepted, and any other change is still reported (as background). Anything else (another tool, or a
-        write approved by a rule, a grant or accept-edits) is checked, and a change is blamed on the call."""
-        if (
-            call.name in ACCEPTED_EDIT_TOOLS
-            and approved is not None
-            and result is not None
-            and not result.is_error
-            and self.watch.watches(approved)
-        ):
-            self.watch.accept([approved])
+    def _watch_after(self, tool: Tool, call: ToolCall, result: ToolResult | None, approved: Collection[Path]) -> None:
+        """The check after a call. A `write`, `edit` or `multi_edit` that worked, on watched files the user approved in
+        the dialog for this call (`approved`, the files the tool resolved), is the agent's own write: only those files'
+        new states are accepted, and any other change is still reported (as background). Anything else (another tool,
+        or a write approved by a rule, a grant or accept-edits) is checked, and a change is blamed on the call."""
+        watched = [path for path in approved if self.watch.watches(path)]
+        if call.name in ACCEPTED_EDIT_TOOLS and watched and result is not None and not result.is_error:
+            self.watch.accept(watched)
             return
         key = resolve_key(call.name, tool.grant_arg)
         value = tool.key_args(call.arguments).get(key) if key else None

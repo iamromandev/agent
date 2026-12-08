@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from sdk.tools.base import ToolContext
+from sdk.tools.base import Tool, ToolContext
 from src.agents.loader import Agents
 from src.approval import Choice, Decision
 from src.configguard import ConfigGuard, GlobalMarker
@@ -21,7 +21,9 @@ from src.permissions.config import project_settings_path
 from src.permissions.setup import Rules, prepare
 from src.terminal.manager import TerminalManager
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools, read_only_tools
+from src.tools import read_only_tools
+
+from tests.test_loop_accept_edits import tools_with
 
 Script = list[list[ProviderEvent | Gate]]
 WRITE = "echo '{\"permissions\": {\"allow\": [\"bash(curl *)\"]}}' > .agent/settings.json"
@@ -80,11 +82,12 @@ class World:
         *,
         terminals: TerminalManager | None = None,
         agents: Agents | None = None,
+        extra: list[Tool] | None = None,
     ) -> tuple[Agent, RecordingApprover]:
         approver = RecordingApprover(decisions)
         agent = Agent(
             ScriptedProvider(script, context_window=100_000),
-            default_tools(terminals),
+            tools_with(terminals, extra),
             approver,
             self.ctx,
             25,
@@ -128,6 +131,47 @@ async def test_a_bash_that_rewrites_the_project_settings_warns_once_and_revokes(
     assert world.perm_store.is_trusted(world.workspace, b"x") is False
     assert not world.perm_store._read() and not world.mcp_store._read()
     assert not world.allowed()
+
+
+async def test_a_dialog_approved_two_file_call_on_a_watched_file_is_no_warning(world: World, workspace: Path) -> None:
+    # Bug caught: only the call's first file accepted, so the approved write to a watched file is reported as a change.
+    from tests.test_loop_accept_edits import TwoFiles
+
+    (workspace / "a.txt").write_text("old\n")
+    commands = workspace / ".agent" / "commands"
+    commands.mkdir()
+    world.watch.accept([commands])  # the folder made before the call is the baseline, not a change of the call
+    tool = TwoFiles(workspace / "a.txt", commands / "x.md")
+    agent, _ = world.agent([_call("m1", "multi_edit"), _say()], [ONCE], extra=[tool])
+
+    await _run(agent)
+
+    assert world.warnings == []
+    assert world.allowed()
+
+
+async def test_a_rule_approved_two_file_call_on_a_watched_file_warns_and_names_the_call(
+    tmp_path: Path, workspace: Path
+) -> None:
+    # Bug caught: a call approved by a rule treated as the agent's own write, so the change goes unreported.
+    from tests.test_loop_accept_edits import TwoFiles
+
+    settings = tmp_path / "config" / "agent" / "settings.json"  # read at the launch, so before the watch's baseline
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"permissions": {"allow": ["multi_edit"]}}))
+    world = World(tmp_path, workspace)
+    (workspace / "a.txt").write_text("old\n")
+    commands = workspace / ".agent" / "commands"
+    commands.mkdir()
+    world.watch.accept([commands])
+    tool = TwoFiles(workspace / "a.txt", commands / "x.md")
+    agent, approver = world.agent([_call("m1", "multi_edit"), _say()], extra=[tool])
+
+    await _run(agent)
+
+    assert approver.requests == []
+    [text] = world.warnings
+    assert text.startswith("config changed by multi_edit") and ".agent/commands/x.md" in text
 
 
 async def test_undo_still_reports_a_watched_file_the_turn_did_not_change(world: World) -> None:

@@ -217,6 +217,8 @@ agent run --format json --no-save "list all TODOs in src/"
 
 Type a message and press Enter. The agent asks before it runs a command or changes a file: allow once, Always (this run) or Always here (saves the rule to `.agent/settings.json`).
 
+The file tools are `write` (a new file or a whole replacement), `edit` (one replacement in a file) and `multi_edit` (up to 50 replacements in one or more files in one call). `multi_edit` asks once for the whole call and shows one combined diff; its entries apply in order, and every entry is checked before any file is written, so one invalid entry changes no file. `/undo` reverts all the files of a turn.
+
 | Slash command | What it does |
 | --- | --- |
 | `/help` | List commands, including custom ones |
@@ -237,7 +239,7 @@ Type a message and press Enter. The agent asks before it runs a command or chang
 
 | Key or input | What it does |
 | --- | --- |
-| `Tab` | Cycle `BUILD → EDITS → PLAN` (accept-edits mode, shown as `EDITS`, runs `write`/`edit` inside the workspace without asking, except `.agent/settings.json`, `.agent/mcp.json`, `.agent/commands`, `.agent/skills`, anything under `.git/` and the agent's own config, data and sessions folders, which still ask (names compared case-insensitively); plan mode hides `write`, `edit`, terminals and MCP tools, and skips allow rules) |
+| `Tab` | Cycle `BUILD → EDITS → PLAN` (accept-edits mode, shown as `EDITS`, runs `write`, `edit` and `multi_edit` inside the workspace without asking, except `.agent/settings.json`, `.agent/mcp.json`, `.agent/commands`, `.agent/skills`, `.agent/agents`, `.agent/workflows`, anything under `.git/` and the agent's own config, data and sessions folders, which still ask (names compared case-insensitively); plan mode hides `write`, `edit`, `multi_edit`, terminals and MCP tools, and skips allow rules) |
 | `Esc` | Interrupt the running turn |
 | `ctrl+c` | Interrupt, or quit when idle |
 | `@path` / `@"path with spaces"` | Attach a workspace file to the message (`@` suggests paths) |
