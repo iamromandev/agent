@@ -228,3 +228,14 @@ def test_a_job_never_gets_an_opted_in_plugin_tool(tmp_path: Path, repo: Path) ->
     _, _, _, tool = _world(tmp_path, repo, [])
     defn = AgentDef("a", "d", "p", ("read", "myplug"), None, None, "global", Path("/x/a.md"))
     assert [t.name for t in tool._pool(defn)] == ["read"]
+
+
+def test_a_job_child_is_offered_the_six_tools_and_never_multi_edit(tmp_path: Path, repo: Path) -> None:
+    # Bug caught: multi_edit added to a write-capable job child, which would skip the job's per-file checks.
+    from src.agents.loader import AgentDef
+
+    _, _, _, tool = _world(tmp_path, repo, [])
+    six = ["read", "glob", "grep", "write", "edit", "bash"]
+    named = AgentDef("a", "d", "p", (*six, "multi_edit"), None, None, "global", Path("/x/a.md"))
+    assert [t.name for t in tool._pool(None)] == six
+    assert [t.name for t in tool._pool(named)] == six

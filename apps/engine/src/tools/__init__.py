@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from sdk.tools.base import Tool
 
-from .fs import EditTool, ReadTool, WriteTool
+from .fs import EditTool, MultiEditTool, ReadTool, WriteTool
 from .search import GlobTool, GrepTool
 from .shell import BashTool
 from .skill import SkillTool
@@ -42,7 +42,7 @@ def default_tools(
     extra: Sequence[Tool] = (),
 ) -> list[Tool]:
     """The built-in tools; the terminal and skill tools only when there is a manager or skills to use, then `extra` (plugin tools) last."""
-    tools: list[Tool] = [ReadTool(), GlobTool(), GrepTool(), WriteTool(), EditTool(), BashTool(), TodoTool()]
+    tools: list[Tool] = [ReadTool(), GlobTool(), GrepTool(), WriteTool(), EditTool(), MultiEditTool(), BashTool(), TodoTool()]
     if terminals is not None:
         tools += [TermStart(terminals), TermRead(terminals), TermStop(terminals)]
     if skills is not None and skills.by_name:

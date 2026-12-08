@@ -66,3 +66,14 @@ def test_a_symlinked_project_file_is_not_written_through(launch: Launch, tmp_pat
 
 
 # a valued rule for a tool without a key argument
+
+
+def test_a_valued_multi_edit_rule_warns_at_launch_and_names_the_rule(launch: Launch) -> None:
+    # Bug caught: a valued rule for `multi_edit` (no key argument) applying silently instead of warning.
+    from src.permissions.setup import tool_keys
+    from src.tools.fs import MultiEditTool
+
+    launch.project(allow=["multi_edit(x)"])
+    setup = prepare(launch.workspace, launch.global_path, launch.store, tool_keys([MultiEditTool()]))
+
+    assert any("multi_edit(x)" in warning and "never applies" in warning for warning in setup.warnings)

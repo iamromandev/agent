@@ -63,6 +63,15 @@ class Prepared:
     # write/edit: the file `prepare` resolved and checked (workspace, protected paths) and `execute` writes; the
     # approval step decides from it instead of resolving the argument again. None for every other tool.
     target: Path | None = None
+    # multi_edit: every file the call may change, in order of first entry. `target` is None then.
+    targets: tuple[Path, ...] = ()
+
+    @property
+    def files(self) -> tuple[Path, ...]:
+        """Every file the call may change: `targets`, else `target` alone, else nothing."""
+        if self.targets:
+            return self.targets
+        return () if self.target is None else (self.target,)
 
 
 class Work(NamedTuple):

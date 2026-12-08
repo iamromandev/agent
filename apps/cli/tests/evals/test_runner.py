@@ -43,3 +43,15 @@ async def test_an_interrupted_run_is_kept_in_the_given_list() -> None:
     assert len(into) == 1
     assert into[0].error == "interrupted"
     assert not into[0].passed
+
+
+def test_the_rename_policy_approves_file_edits_as_write_and_edit_and_refuses_bash() -> None:
+    # Bug caught: the rename task refusing multi_edit, so a model that picks the new tool cannot finish the task.
+    from evals.tasks import _edits_only
+    from src.approval import ApprovalRequest
+
+    def approves(tool: str) -> bool:
+        return _edits_only(ApprovalRequest(tool, tool, None, True))
+
+    assert approves("multi_edit") and approves("write") and approves("edit")
+    assert not approves("bash")

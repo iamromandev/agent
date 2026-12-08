@@ -119,3 +119,44 @@ class BreakingProvider:
 
     async def check(self) -> str | None:
         return None
+
+
+async def test_a_cancel_during_multi_edit_writes_waits_for_all_of_them_then_interrupts(
+    ctx: ToolContext, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bug caught: a cancel abandoning the writes half-way, or interrupting the turn before the last write finished.
+    import asyncio
+    import threading
+
+    from src.approval import Choice, Decision
+    from src.testing.fakes import RecordingApprover
+
+    for name in ("a.py", "b.py", "c.py"):
+        (workspace / name).write_text("old\n")
+    entries = [{"path": name, "old_string": "old", "new_string": "new"} for name in ("a.py", "b.py", "c.py")]
+    held, release = threading.Event(), threading.Event()
+    last_written = threading.Event()  # set by the write of the last file, after it is on disk
+    real_write = Path.write_bytes
+
+    def write(self: Path, data: bytes) -> int:
+        if self.name == "b.py":
+            held.set()
+            assert release.wait(5.0)
+        written = real_write(self, data)
+        if self.name == "c.py":
+            last_written.set()
+        return written
+
+    monkeypatch.setattr(Path, "write_bytes", write)
+    script = [reply(call("multi_edit", "c1", edits=entries))]
+    agent, _, _ = make_agent(ctx, script, RecordingApprover([Decision(Choice.ONCE)]))
+    task = asyncio.create_task(agent.run_turn("go", Events()))
+    assert await asyncio.to_thread(held.wait, 5.0)
+
+    task.cancel()
+    threading.Timer(0.2, release.set).start()  # a loop that does not wait would be interrupted before this
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert last_written.is_set()
+    assert [(workspace / name).read_text() for name in ("a.py", "b.py", "c.py")] == ["new\n"] * 3

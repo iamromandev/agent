@@ -73,6 +73,9 @@ class World:
     def read(self, name: str) -> str:
         return (self.workspace / name).read_text()
 
+    def write(self, name: str, body: str) -> None:
+        (self.workspace / name).write_text(body)
+
 
 async def overlap(world: World) -> tuple[Agent, Agent]:
     """A writes a.py and s.py and is held open at its second request; meanwhile B writes b.py and s.py and ends. A is
@@ -107,3 +110,23 @@ async def test_undo_skips_a_path_the_other_session_edited_with_bash_on_top_of_th
     await b.undo(events)
 
     assert world.read("s.py") == "U\n" and f"s.py {OTHER}" in events.text()
+
+
+async def test_a_multi_edit_turn_with_checkpoints_lists_both_files_in_the_diff_and_undo_restores_them(tmp_path: Path) -> None:
+    # Bug caught: the checkpoint diff or the undo covering only the first file a multi_edit call changed.
+    world = World(tmp_path)
+    world.write("a.py", "one\n")
+    world.write("b.py", "two\n")
+    edits = [
+        {"path": "a.py", "old_string": "one", "new_string": "1"},
+        {"path": "b.py", "old_string": "two", "new_string": "2"},
+    ]
+    script: Script = [[ToolCallEvent(ToolCall("m1", "multi_edit", {"edits": edits})), Done(1, 1)], done()]
+    a = world.agent("A", script)
+    await a.run_turn("change things", Events())
+
+    diff = await a.last_turn_diff()
+    assert diff is not None and [item.path for item in diff.items] == ["a.py", "b.py"]
+
+    await a.undo(Events())
+    assert world.read("a.py") == "one\n" and world.read("b.py") == "two\n"

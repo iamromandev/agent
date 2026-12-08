@@ -116,3 +116,65 @@ async def test_a_cancel_during_undo_still_cuts_the_history_and_records_it(
     assert recorder.undos == [RecordedUndo(0)]
     assert not agent.busy
     assert not (workspace / "new" / "n.txt").exists()
+
+
+MULTI = [
+    reply(call("multi_edit", "c1", edits=[
+        {"path": "a.py", "old_string": "hi", "new_string": "bye"},
+        {"path": "b.py", "old_string": "two", "new_string": "2"},
+    ])),
+    reply(TextDelta("done")),
+]
+
+
+async def test_undo_restores_every_file_a_multi_edit_call_changed(ctx: ToolContext, workspace: Path) -> None:
+    # Bug caught: the undo log holding only the call's first file, so the second stays changed after /undo.
+    (workspace / "b.py").write_text("two\n")
+    agent, _ = make_agent(ctx, MULTI, [ONCE])
+    await agent.run_turn("change things", Events())
+    assert (workspace / "a.py").read_text() == "print('bye')\n" and (workspace / "b.py").read_text() == "2\n"
+
+    await agent.undo(Events())
+
+    assert (workspace / "a.py").read_text() == "print('hi')\n"
+    assert (workspace / "b.py").read_text() == "two\n"
+
+
+async def test_undo_after_a_failed_write_restores_the_file_written_before_it(
+    ctx: ToolContext, workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bug caught: the file written before a failed write not being in the undo log, so the turn cannot be undone.
+    (workspace / "b.py").write_text("two\n")
+    (workspace / "c.py").write_text("three\n")
+    real_write = Path.write_bytes
+
+    def fails_on_b(self: Path, data: bytes) -> int:
+        if self.name == "b.py":
+            raise OSError(5, "Input/output error")
+        return real_write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", fails_on_b)
+    edits = [
+        {"path": "a.py", "old_string": "hi", "new_string": "bye"},
+        {"path": "b.py", "old_string": "two", "new_string": "2"},
+        {"path": "c.py", "old_string": "three", "new_string": "3"},
+    ]
+    agent, _ = make_agent(ctx, [reply(call("multi_edit", "c1", edits=edits)), reply(TextDelta("done"))], [ONCE])
+    await agent.run_turn("change things", Events())
+    monkeypatch.setattr(Path, "write_bytes", real_write)
+    assert (workspace / "a.py").read_text() == "print('bye')\n" and (workspace / "c.py").read_text() == "three\n"
+
+    await agent.undo(Events())
+
+    assert (workspace / "a.py").read_text() == "print('hi')\n"
+
+
+async def test_diff_lists_both_files_of_a_multi_edit_turn_without_checkpoints(ctx: ToolContext, workspace: Path) -> None:
+    # Bug caught: /diff built from the call's first file only, when checkpoints are off and the file log is used.
+    (workspace / "b.py").write_text("two\n")
+    agent, _ = make_agent(ctx, MULTI, [ONCE])
+    await agent.run_turn("change things", Events())
+
+    diff = await agent.last_turn_diff()
+
+    assert diff is not None and [item.path for item in diff.items] == ["a.py", "b.py"]
