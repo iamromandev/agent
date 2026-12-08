@@ -8,6 +8,7 @@ escapes newlines, so `\\n{"type":"message","role":"user"` can only be the start 
 from __future__ import annotations
 
 import builtins
+import contextlib
 import json
 import os
 import re
@@ -28,9 +29,12 @@ from src.session.records import (
     SessionHeader,
     ToolMeta,
     compaction_notice,
+    dumps,
+    fork_title,
     message_from_obj,
     model_notice,
 )
+from src.session.ulid import new_ulid
 from src.todo import TodoItem, current_todos
 from src.usage import UsageAccumulator, UsageTotals, usage_from_obj
 
@@ -139,6 +143,74 @@ class SessionStore:
         info = self._info(path, header, data, mtime)
         return self._replay(info, data, header.tracks_usage)
 
+    def fork(self, session_id: str) -> SessionInfo | None:
+        """A new session that holds a copy of every complete record of `session_id`, under a new id, titled like the
+        original with a fork suffix. None when the original has no saved message (nothing is written then).
+
+        The copy is written under a temporary name that is not a session file, then linked into place under its
+        own name (a link, so a name that already exists is never replaced), so a failure leaves no session behind.
+        The original is only read. Raises SessionNotFound, or SessionError when the original cannot be read or the
+        copy cannot be written or read back.
+        """
+        if not _SAFE_ID.fullmatch(session_id):
+            raise SessionNotFound(f'No saved session "{session_id}" for this folder')
+        path = self._directory / f"{session_id}.jsonl"
+        try:
+            header, data, mtime = self._read(path)
+        except FileNotFoundError as error:
+            raise SessionNotFound(f'No saved session "{session_id}" for this folder') from error
+        except OSError as error:
+            raise SessionError(f"Could not read session {session_id}: {error.strerror or error}") from error
+        info = self._info(path, header, data, mtime)
+        if info.message_count == 0:
+            return None
+
+        new_id = new_ulid()
+        stamp = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        head_end = data.find(b"\n")
+        body = data[head_end + 1 : data.rfind(b"\n") + 1]  # the complete records after the header, as they are
+        new_header = SessionHeader(new_id, header.workspace, stamp, tracks_usage=header.tracks_usage)
+        content = (dumps(new_header.to_obj()) + "\n").encode() + body
+        if info.title != UNTITLED:
+            title = {"type": "title", "title": fork_title(info.title), "at": stamp}
+            content += (dumps(title) + "\n").encode()
+        final = self._directory / f"{new_id}.jsonl"
+        temporary = self._directory / f".{new_id}.forking"
+        created = linked = False
+        try:
+            from src.session.recorder import _secure_dir  # local: the recorder imports this module's SessionError
+
+            _secure_dir(self._directory, create=False)  # a folder swapped for a link since the recorder opened it
+            _write_new_file(temporary, content)
+            created = True
+            os.link(temporary, final)
+            linked = True
+            os.unlink(temporary)
+            created = False
+        except OSError as error:
+            if linked:
+                with contextlib.suppress(OSError):
+                    os.unlink(final)
+            if created:  # only a temporary this call made: _write_new_file cleans up its own partial file
+                with contextlib.suppress(OSError):
+                    os.unlink(temporary)
+            raise SessionError(f"the new session could not be written: {error.strerror or error}") from error
+        try:
+            header, data, mtime = self._read(final)
+            return self._info(final, header, data, mtime)
+        except (SessionError, OSError) as error:
+            with contextlib.suppress(OSError):
+                os.unlink(final)
+            raise SessionError(f"the new session could not be read back: {error}") from error
+
+    def discard(self, info: SessionInfo) -> None:
+        """Remove the session file `info` names, when it is one of this store's sessions (a fork that was written
+        but could not be taken over). Never raises: the file being gone is the usual case."""
+        if not _SAFE_ID.fullmatch(info.id):
+            return
+        with contextlib.suppress(OSError):
+            (self._directory / f"{info.id}.jsonl").unlink()
+
     def _read(self, path: Path) -> tuple[SessionHeader, bytes, float]:
         """Read a file and check its header. Raises SessionError when it can't be used.
 
@@ -234,6 +306,32 @@ class SessionStore:
             except (ValueError, TypeError, AttributeError, RecursionError):  # bad JSON or UTF-8, RecordError
                 skipped += 1
         return LoadedSession(info, history, tool_meta, items, skipped, current_todos(history, base), usage.totals(), any_message and not tracks_usage)
+
+
+def _write_new_file(path: Path, content: bytes) -> None:
+    """Create `path` (never over an existing file, never through a symlink) with mode 0600 and write all of `content`.
+    A file this call created is removed again when the write fails."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)  # whatever the umask
+        view = memoryview(content)
+        while view:
+            written = os.write(fd, view)
+            if written == 0:
+                raise OSError("the file accepted no bytes")
+            view = view[written:]
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise
+    try:
+        os.close(fd)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(path)
+        raise
 
 
 def _read_regular_file(path: Path) -> tuple[bytes, float]:

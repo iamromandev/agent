@@ -17,7 +17,9 @@ from sdk.provider import Image, ImageFormat, Message, Role, ToolCall
 from sdk.text import escape_display
 
 FORMAT_VERSION = 1
-TITLE_LIMIT = 50
+TITLE_LIMIT = 50  # an automatic title, made from the first message
+CHOSEN_TITLE_LIMIT = 200  # a title chosen with /rename; it is stored as one more title record
+FORK_SUFFIX = " (fork)"
 _MESSAGE_ROLES = frozenset(get_args(Role)) - {"system"}
 _IMAGE_FORMATS = frozenset(get_args(ImageFormat))
 
@@ -175,6 +177,16 @@ def title_from(text: str) -> str:
     """
     collapsed = " ".join(text.split())
     return collapsed if len(collapsed) <= TITLE_LIMIT else collapsed[: TITLE_LIMIT - 1] + "…"
+
+
+def clean_title(text: str) -> str:
+    """A chosen title as it is stored: one line, runs of whitespace collapsed to one space, the ends trimmed."""
+    return " ".join(text.split())
+
+
+def fork_title(title: str) -> str:
+    """`title` followed by " (fork)", cut to CHOSEN_TITLE_LIMIT."""
+    return (title + FORK_SUFFIX)[:CHOSEN_TITLE_LIMIT]
 
 
 def compaction_notice(pruned: int, summarized: int, before: int | None = None, after: int | None = None) -> str:

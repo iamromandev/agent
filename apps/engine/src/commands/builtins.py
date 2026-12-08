@@ -8,6 +8,8 @@ BUILTINS: dict[str, str] = {
     "new": "new session",
     "clear": "new session",
     "sessions": "switch session",
+    "rename": "name this session (/rename <title>)",
+    "fork": "fork this session into a new one",
     "mcp": "MCP servers and their tools",
     "permissions": "saved permission rules",
     "guardrails": "protected paths, environment filter and redaction",

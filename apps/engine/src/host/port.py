@@ -20,6 +20,8 @@ from src.host.queue import Queued
 from src.host.session import (
     LOCAL_CLIENT,
     Attachments,
+    ForkResult,
+    Level,
     ModelSwitch,
     OpenedSession,
     SendResult,
@@ -67,6 +69,8 @@ class SessionPort(Protocol):
     def compact(self) -> SendResult: ...
     async def new_session(self, command: str = "/new") -> str | None: ...
     async def open_session(self, info: SessionInfo) -> OpenedSession: ...
+    def rename(self, text: str) -> list[tuple[Level, str]]: ...
+    async def fork(self) -> ForkResult: ...
     async def switch_model(self, name: str, looked: tuple[int | None, str | None] | None = None) -> ModelSwitch: ...
     async def list_models(self) -> list[ModelInfo]: ...
     async def list_sessions(self) -> list[SessionInfo]: ...
@@ -175,6 +179,12 @@ class LocalPort:
 
     async def open_session(self, info: SessionInfo) -> OpenedSession:
         return await self.host.open_session(info)
+
+    def rename(self, text: str) -> list[tuple[Level, str]]:
+        return self.host.rename(text)
+
+    async def fork(self) -> ForkResult:
+        return await self.host.fork()
 
     async def session_started(self, source: SessionSource) -> list[Any]:
         return await self.host.session_started(source)
