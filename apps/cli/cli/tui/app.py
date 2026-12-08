@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import logging
 import os
 import re
 import signal
@@ -83,6 +84,7 @@ from src.operations import AgentOperation
 from src.permissions.setup import Rules
 from src.plugins import LoadedCommand, Plugins
 from src.session import (
+    LoadedSession,
     SessionError,
     SessionInfo,
     SessionStore,
@@ -139,7 +141,8 @@ HELP = (
     "ctrl+c interrupt (quit when idle) · ctrl+t terminal pane (show, hide, back to chat) · "
     "ctrl+\\ back to chat · ctrl+pageup / ctrl+pagedown switch terminal tab (these four work inside a terminal too) · "
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
-    "/sessions switch session · /mcp MCP servers and their tools · /permissions saved permission rules · "
+    "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
+    "/mcp MCP servers and their tools · /permissions saved permission rules · "
     "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
@@ -983,6 +986,54 @@ class AgentApp(App[None]):
         finally:
             self.port.end_switch()
 
+    async def _rename_command(self, rest: str) -> None:
+        """`/rename <title>`: name this session (or, with no title, show its current one). Refused while busy."""
+        transcript = self.query_one(Transcript)
+        if (reason := self.port.refusal("/rename")) is not None:
+            await transcript.add_notice("warn", reason)
+            return
+        for level, text in self._local().rename(rest):
+            await transcript.add_notice(level, text)
+
+    async def _fork_command(self, rest: str) -> None:
+        """`/fork`: take the switch claim and fork in a worker (which releases the claim)."""
+        transcript = self.query_one(Transcript)
+        if rest.strip():
+            await transcript.add_notice("warn", "/fork takes no arguments")
+            return
+        if not self._begin_switch():
+            await transcript.add_notice("warn", self._busy_text("/fork"))
+            return
+        self.run_worker(self._fork_switch(), group="fork", exit_on_error=False)
+
+    async def _fork_switch(self) -> None:
+        """The `/fork` worker: copy the session, redraw from the copy, announce it, run the SessionStart hooks as a
+        switch, and release the claim `_begin_switch` took. Nothing changes when the copy cannot be made. Only the
+        host's fork is caught here (an unexpected error there is one notice and a logged traceback); a failure while
+        redrawing or announcing goes to the worker, as it does for a session switch."""
+        transcript: Transcript | None = None
+        try:
+            try:
+                transcript = self.query_one(Transcript)
+                result = await self._local().fork()
+            except Exception as error:
+                logging.getLogger(__name__).exception("unexpected error while forking")
+                if transcript is not None:
+                    await transcript.add_notice("error", f"Could not fork the session: {escape(str(error))}")
+                return
+            if result.loaded is None:
+                for level, text in result.notices:
+                    await transcript.add_notice(level, text)
+                return
+            await self._draw_opened(result.loaded)
+            for level, text in result.notices:
+                await transcript.add_notice(level, text)
+            self.port.forget_instructions_notice()  # the transcript was redrawn: show the notice in it
+            await self._announce_instructions()
+            await self._session_started("switch")
+        finally:
+            self.port.end_switch()
+
     async def _show_session(self, info: SessionInfo) -> bool:
         """Load `info`, make it the live session and redraw its transcript. The switching flag is held by the caller.
         False when the session could not be opened (the current one stays)."""
@@ -1007,6 +1058,16 @@ class AgentApp(App[None]):
         loaded = opened.loaded
         if loaded is None:
             return False
+        await self._draw_opened(loaded)
+        await transcript.add_notice("info", f'Resumed "{info.title}" ({info.message_count} messages)')
+        self.port.forget_instructions_notice()  # the transcript was redrawn: show the notice in it
+        await self._announce_instructions()
+        return True
+
+    async def _draw_opened(self, loaded: LoadedSession) -> None:
+        """Redraw the transcript, panels and status bar for the session that is now live. The caller adds its own
+        notice (and the instructions announcement) after, in that order."""
+        transcript = self.query_one(Transcript)
         self.query_one(TodoPanel).show(self.port.todos)
         self._pending.clear()  # pasted images belong to the old session
         self._show_pending()
@@ -1017,10 +1078,6 @@ class AgentApp(App[None]):
         status.estimated = True
         await transcript.clear_all()
         await transcript.replay(loaded.items)
-        await transcript.add_notice("info", f'Resumed "{info.title}" ({info.message_count} messages)')
-        self.port.forget_instructions_notice()  # the transcript was redrawn: show the notice in it
-        await self._announce_instructions()
-        return True
 
     def guard_keys(self) -> None:
         """Called as an approval dialog opens: keys the user is typing into a terminal must not answer it.
@@ -1452,6 +1509,14 @@ class AgentApp(App[None]):
                     await self._refuse_switch()
                     return
                 self.run_worker(self._sessions_command, group="sessions")
+            case "/rename" if self.shared:
+                await self._refuse_shared()
+            case "/rename":
+                await self._rename_command(rest)
+            case "/fork" if self.shared:
+                await self._refuse_shared()
+            case "/fork":
+                await self._fork_command(rest)
             case "/new" | "/clear":  # the old session's file stays as it is; the next message starts a new one
                 # Refused while a turn runs or a session loads: the history belongs to them until they end. Otherwise
                 # the host holds the switch claim until the notice is back in the new transcript.

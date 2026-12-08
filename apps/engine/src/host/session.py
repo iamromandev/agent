@@ -64,7 +64,8 @@ from src.session import (
     SessionStore,
     SessionWriteError,
 )
-from src.session.records import model_notice
+from src.session.records import CHOSEN_TITLE_LIMIT, clean_title, model_notice
+from src.session.store import UNTITLED
 from src.turn_diff import DiffItem, FileDiff, TurnDiff
 
 WORKFLOW_RUNNING = "a workflow is running (Esc or /workflow cancel stops it)"
@@ -79,6 +80,12 @@ Level = Literal["info", "warn", "error"]
 SessionSource = Literal["startup", "resume", "new", "switch"]
 # What a client hands over with a turn: the pasted images read now, and the warnings for those it could not read.
 Attachments = Callable[[int], Awaitable[tuple[list[Image], list[str]]]]
+NOTHING_TO_FORK = "Nothing to fork: this session has no messages yet"
+
+
+def _title_of(loaded: LoadedSession) -> str | None:
+    """The title a loaded session has for the host: None when it is untitled."""
+    return None if loaded.info.title == UNTITLED else loaded.info.title
 
 
 async def uninterrupted(work: Awaitable[Any]) -> None:
@@ -121,6 +128,12 @@ class OpenedSession:
     loaded: LoadedSession | None  # None: not opened (the current session stays)
     notices: list[tuple[Level, str]]
     error: Exception | None = None  # why it was not opened (an `AgentBusy` when a turn or switch was in the way)
+
+
+@dataclass(frozen=True)
+class ForkResult:
+    loaded: LoadedSession | None  # the new session, now live; None: nothing was forked (the notices say why)
+    notices: list[tuple[Level, str]]
 
 
 class SessionHost:
@@ -184,6 +197,7 @@ class SessionHost:
         self._outcomes = 0  # outcomes published with an ack
         self._ending = 0  # the ended job's outcome no client has applied yet (it holds the claim); 0: none
         self._ending_timer: asyncio.TimerHandle | None = None
+        self._title: str | None = None  # set when a session is opened, made new, renamed or forked (see `title`)
 
     # state
 
@@ -191,6 +205,15 @@ class SessionHost:
     def session_id(self) -> str:
         recorder_id = getattr(self.agent.recorder, "session_id", "")
         return recorder_id if isinstance(recorder_id, str) else ""
+
+    @property
+    def title(self) -> str | None:
+        """The live session's title, None when it has none. A session opened or renamed here has the title it was given;
+        one whose first message was saved here has the automatic title that message made (the recorder knows it)."""
+        if self._title is not None:
+            return self._title
+        recorder_title = getattr(self.agent.recorder, "saved_title", None)
+        return recorder_title if isinstance(recorder_title, str) else None
 
     @property
     def model(self) -> str:
@@ -719,6 +742,7 @@ class SessionHost:
             old = self.agent.reset(recorder=self.recorder_factory())
         except AgentBusy:
             return self.busy_text(command)
+        self._title = None
         self._switch_owner = client
         try:
             await self.close_old(old)
@@ -755,6 +779,7 @@ class SessionHost:
             except AgentBusy as exc:
                 close_recorder(recorder)  # releases its session lock: the session stays free
                 return OpenedSession(None, [("warn", self.busy_text("/sessions"))], exc)
+            self._title = _title_of(loaded)
             await self.close_old(old)
             return OpenedSession(loaded, [])
 
@@ -766,6 +791,69 @@ class SessionHost:
         if self.store is None:
             return []
         return await asyncio.to_thread(self.store.list)
+
+    def rename(self, text: str) -> list[tuple[Level, str]]:
+        """`/rename <text>`: give the live session a title (one more title record). Empty text shows the current title
+        and the usage instead. Returns the notices to show."""
+        title = clean_title(text)
+        if not title:
+            if self.title is None:
+                return [("info", "This session has no title yet (usage: /rename <title>)")]
+            return [("info", f'This session is titled "{escape_display(self.title)}" (usage: /rename <new title>)')]
+        if len(title) > CHOSEN_TITLE_LIMIT:
+            return [("warn", f"/rename: a title may have at most {CHOSEN_TITLE_LIMIT} characters (got {len(title)})")]
+        try:
+            self.agent.recorder.title(title)
+        except SessionWriteError as error:
+            return [("error", f"Could not rename the session: {error}")]
+        self._title = title
+        return [("info", f'Renamed this session to "{escape_display(title)}"')]
+
+    async def fork(self) -> ForkResult:
+        """`/fork`: copy the live session's recorded records into a new session, and make the copy the live one (the
+        original is not touched). The caller holds the switch claim. A fork that cannot be written leaves the original
+        live and no new file behind."""
+        store = self.store
+        if store is None or not self.session_id or getattr(self.agent.recorder, "path", None) is None:
+            # No saved session yet: nothing has been recorded (a chosen id alone, as the daemon gives one, is not a file)
+            return ForkResult(None, [("info", NOTHING_TO_FORK)])
+        if self.turn_active:  # checked before anything is copied, so a busy fork writes nothing
+            return ForkResult(None, [("warn", self.busy_text("/fork"))])
+        original_title = self.title
+        try:
+            info = await asyncio.to_thread(store.fork, self.session_id)
+        except (SessionError, OSError) as exc:
+            return ForkResult(None, [("error", f"Could not fork the session: {exc}")])
+        if info is None:
+            return ForkResult(None, [("info", NOTHING_TO_FORK)])
+        try:
+            loaded, recorder = await asyncio.to_thread(self._load_and_lock, store, info.id)
+        except (SessionError, SessionWriteError) as exc:
+            await asyncio.to_thread(store.discard, info)  # the copy was written: it must not stay behind
+            return ForkResult(None, [("error", f"Could not fork the session: {exc}")])
+        try:
+            if self.turn_active:  # a turn started while the copy was written
+                raise AgentBusy
+            old = self.agent.reset(
+                recorder=recorder,
+                history=loaded.history,
+                tool_meta=loaded.tool_meta,
+                todos=loaded.todos,
+                usage=loaded.usage,
+                unrecorded=loaded.unrecorded,
+            )
+        except AgentBusy:
+            close_recorder(recorder)
+            await asyncio.to_thread(store.discard, info)
+            return ForkResult(None, [("warn", self.busy_text("/fork"))])
+        self._title = _title_of(loaded)
+        await self.close_old(old)
+        count = info.message_count
+        if original_title is None:
+            text = f"Forked an untitled session into a new session ({count} messages)"
+        else:
+            text = f'Forked "{escape_display(original_title)}" into a new session ({count} messages)'
+        return ForkResult(loaded, [("info", text)])
 
     async def session_started(self, source: SessionSource) -> list[AgentEvent]:
         """Run the SessionStart hooks as the host's own task, which `interrupt` cancels (the runner then kills the

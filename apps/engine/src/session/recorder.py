@@ -70,6 +70,8 @@ class Recorder(Protocol):
 
     def usage(self, record: UsageRecord) -> None: ...
 
+    def title(self, title: str) -> None: ...  # a title chosen with /rename
+
     # All raise SessionWriteError on I/O failure.
 
 
@@ -77,6 +79,9 @@ class NullRecorder:
     """Records nothing. The Agent's default."""
 
     def message(self, message: Message, meta: ToolMeta | None) -> None:
+        return None
+
+    def title(self, title: str) -> None:
         return None
 
     def compaction(
@@ -172,6 +177,8 @@ class FileRecorder:
         self._fd: int | None = None
         self._pending: list[bytes] = []
         self._held: list[bytes] = []  # model switches and usage records made before the file started
+        self._kept_title: tuple[str, str] | None = None  # (title, stamp) chosen before the file started
+        self._titled: str | None = None  # the title the session has: chosen, or the automatic one (see `saved_title`)
         self._lock: SessionLock | None = None  # held while the recorder is open (from the file's creation, or resume)
         self._unlocked = False  # the folder has no `flock`: saved without a lock
 
@@ -197,6 +204,12 @@ class FileRecorder:
         if self._path is not None:
             return self._path.stem
         return self._chosen or ""
+
+    @property
+    def saved_title(self) -> str | None:
+        """The title this recorder gave the session: the one chosen with `title`, else the automatic one its first
+        message made. None while there is none (and for a session resumed by `resume`, which does not know it)."""
+        return self._titled
 
     def message(self, message: Message, meta: ToolMeta | None) -> None:
         stamp = _stamp(self._now())
@@ -260,6 +273,39 @@ class FileRecorder:
         self._pending.append(line)
         self._flush()
 
+    def title(self, title: str) -> None:
+        """Record a title chosen with /rename, as one more title record (the last one counts).
+
+        Before the file starts the title is kept and written right after the header, in place of the automatic
+        one. A title that cannot be written is rolled back (the part of the line that reached the file is cut
+        off and the rest is forgotten), so /rename reports the failure and no later write adds the title.
+        """
+        stamp = _stamp(self._now())
+        if not self._started:
+            self._kept_title = (title, stamp)
+            self._titled = title
+            return
+        fd = self._open()  # the file (and its lock) are there before anything is measured
+        self._flush()  # earlier records first: what is left to write then is only this title line
+        size = os.fstat(fd).st_size
+        self._pending.append(_encode({"type": "title", "title": title, "at": stamp}))
+        try:
+            self._flush()
+        except SessionWriteError:
+            del self._pending[0]  # the title line, or the unwritten rest of it after a short write
+            try:
+                os.ftruncate(fd, size)
+            except OSError as error:  # the fragment stays: drop the descriptor so the next open ends its line
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+                if self._fd is fd:
+                    self._fd = None
+                raise SessionWriteError(
+                    error.errno, f"could not roll back the title record: {error.strerror or error}"
+                ) from error
+            raise
+        self._titled = title
+
     def close(self) -> None:
         """Make one last attempt to write queued records, then release the file. Never raises."""
         try:
@@ -276,7 +322,8 @@ class FileRecorder:
             lock.release()  # another process may open the session now
 
     def _start(self, first: Message | None, stamp: str) -> None:
-        """Queue the header, and the title when the first message is the user's.
+        """Queue the header, then the title: the one chosen with /rename, else the automatic one when the first message
+        is the user's.
 
         The records are built first and the state changes after, so a failure here starts nothing.
         """
@@ -284,11 +331,17 @@ class FileRecorder:
             return
         session_id = self._chosen or new_ulid()
         lines = [_encode(SessionHeader(session_id, str(self._workspace), stamp, tracks_usage=True).to_obj())]
-        if first is not None and first.role == "user" and (title := title_from(first.content)):
+        titled = self._titled  # the chosen title, when one was given before the file started
+        if self._kept_title is not None:
+            kept, kept_stamp = self._kept_title
+            lines.append(_encode({"type": "title", "title": kept, "at": kept_stamp}))
+        elif first is not None and first.role == "user" and (title := title_from(first.content)):
             lines.append(_encode({"type": "title", "title": title, "at": stamp}))
+            titled = title
         self._path = self._directory / f"{session_id}.jsonl"
         self._started = True
         self._creating = True
+        self._titled = titled
         self._pending.extend(lines)
         self._pending.extend(self._held)
         self._held.clear()

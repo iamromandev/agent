@@ -200,6 +200,11 @@ class RecordedModel:
     window: int
 
 
+@dataclass(frozen=True)
+class RecordedTitle:
+    title: str
+
+
 class MemoryRecorder:
     """A Recorder that keeps what it was given, and can be told to fail.
 
@@ -214,12 +219,13 @@ class MemoryRecorder:
         self.undos: list[RecordedUndo] = []
         self.models: list[tuple[str, int]] = []
         self.usage_records: list[UsageRecord] = []  # kept apart from `records`: older tests compare that list
-        self.records: list[tuple[Message, ToolMeta | None] | RecordedCompaction | RecordedUndo | RecordedModel] = []  # all kinds, in write order
+        self.titles: list[str] = []  # the titles chosen with /rename, in write order
+        self.records: list[tuple[Message, ToolMeta | None] | RecordedCompaction | RecordedUndo | RecordedModel | RecordedTitle] = []  # all kinds, in write order
         self.fail = fail  # the next `fail` calls raise
         self.error = error  # what they raise (default: SessionWriteError)
         self.calls = 0
         self.closed = 0
-        self._queued: list[tuple[Message, ToolMeta | None] | RecordedCompaction | RecordedUndo | RecordedModel | UsageRecord] = []
+        self._queued: list[tuple[Message, ToolMeta | None] | RecordedCompaction | RecordedUndo | RecordedModel | RecordedTitle | UsageRecord] = []
 
     def _write(self) -> None:
         """One write attempt for everything queued: all of it, or (when told to fail) none."""
@@ -234,6 +240,8 @@ class MemoryRecorder:
                 self.undos.append(record)
             elif isinstance(record, RecordedModel):
                 self.models.append((record.model, record.window))
+            elif isinstance(record, RecordedTitle):
+                self.titles.append(record.title)
             elif isinstance(record, UsageRecord):
                 self.usage_records.append(record)
                 continue
@@ -270,6 +278,10 @@ class MemoryRecorder:
 
     def usage(self, record: UsageRecord) -> None:
         self._queued.append(record)
+        self._write()
+
+    def title(self, title: str) -> None:
+        self._queued.append(RecordedTitle(title))
         self._write()
 
     def close(self) -> None:

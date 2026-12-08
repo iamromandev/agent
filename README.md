@@ -224,6 +224,8 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/help` | List commands, including custom ones |
 | `/new`, `/clear` | Start a new session |
 | `/sessions` | Switch to another session |
+| `/rename [<title>]` | Name this session (at most 200 characters, stored as one more title record); bare shows the current title (not in `--shared`) |
+| `/fork` | Copy this session's records into a new session (title suffix ` (fork)`, cut to 200 characters), switch to the copy and leave the original unchanged (not in `--shared`) |
 | `/undo` | Undo the last turn (files and `bash`/terminal changes in the workspace); repeat to go further back |
 | `/diff` | Show what the last turn changed |
 | `/compact` | Shrink the context (also automatic) |
