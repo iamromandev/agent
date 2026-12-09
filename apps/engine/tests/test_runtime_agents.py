@@ -54,3 +54,27 @@ def test_an_injected_provider_means_no_catalog_call_and_names_as_written(ws: Pat
 class _NoApprover:
     async def ask(self, request):  # pragma: no cover
         raise AssertionError
+
+
+def test_a_provider_model_the_provider_does_not_list_is_a_warning_and_the_session_model_is_used(ws: Path, tmp_path: Path) -> None:
+    # Bug caught: `model: fake/zzz` is checked against Ollama's list (a false "not installed" for a good name) or
+    # taken as written (a name the provider does not have is pinned and fails at the first child request).
+    import json
+
+    from src.config.settings import get_settings
+    from src.permissions.config import global_settings_path
+
+    from tests.fixtures.openai_server import serve_openai
+
+    with serve_openai() as fake:
+        path = global_settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"providers": {"fake": {"baseURL": fake.url}}}))
+        _agent(ws, "good", "fake/m1")
+        _agent(ws, "bad", "fake/zzz")
+        get_settings.cache_clear()
+        rt = build_runtime(ws, set(), terminals=False, catalog=CountingCatalog(["x"]), plugins_found=[])
+        asyncio.run(rt.close())
+    assert rt.agents.by_name["good"].resolved_model == "fake/m1"
+    assert rt.agents.by_name["bad"].resolved_model is None
+    assert any("fake/zzz" in w and "not installed" in w for w in rt.agents.warnings)

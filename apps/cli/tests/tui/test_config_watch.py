@@ -174,7 +174,7 @@ async def test_trust_says_what_returns_only_at_the_next_launch(launch: Launch) -
         await until(pilot, lambda: any("global config trusted" in n for n in _notices(app)))
 
         [line] = [n for n in _notices(app) if "global config trusted" in n]
-        assert "keepEnv and the global commands, skills, agents and workflows return at the next launch" in line
+        assert "keepEnv and the global commands, skills, agents, providers and workflows return at the next launch" in line
         assert app.commands.get("gc") is None  # read once at launch: not before the next one
 
 
@@ -310,3 +310,24 @@ async def test_without_a_marker_there_is_no_global_dialog(launch: Launch) -> Non
 
         assert not isinstance(app.screen, GlobalTrustScreen)
         assert launch.rt.permissions.rules.allow("bash", {"command": "ls"}, None) is not None
+
+
+async def test_a_held_provider_is_a_row_in_the_global_prompt_with_its_next_launch_note(launch: Launch) -> None:
+    # Bug caught (R6, AC6): a provider held by the marker is silent, so trusting looks like it turns it on now.
+    from src.configguard import NEXT_LAUNCH
+
+    _config().mkdir(parents=True, exist_ok=True)
+    (_config() / "settings.json").write_text(
+        json.dumps({"providers": {"fake": {"baseURL": "http://127.0.0.1:1234/v1", "apiKeyEnv": "FAKE_KEY"}}})
+    )
+    GlobalMarker(marker_path()).write(["~/.config/agent/settings.json"])
+    app = launch.app()
+    async with app.run_test(size=(140, 60)) as pilot:
+        await until(pilot, lambda: _is_global_prompt(app))
+        texts = "\n".join(str(label.render()) for label in app.screen.query("Label"))
+        assert "provider fake: http://127.0.0.1:1234/v1 (key: FAKE_KEY)" in texts
+        assert "1 global provider" in texts and NEXT_LAUNCH in texts
+        await _wait_for_guard(pilot)
+        await pilot.press("enter")  # Don't trust
+        await until(pilot, lambda: not _is_global_prompt(app))
+        assert any("1 global provider not loaded" in n for n in _notices(app))

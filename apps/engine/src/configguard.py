@@ -38,7 +38,7 @@ MAX_NESTING = 4  # reactions to changes seen by the guard's own accepts, one ins
 MAX_MARKER_BYTES = 64 << 10  # the guard writes at most 100 short names
 NO_CHANGES = "Config watch: no changes this run"
 HELD_PREFIX = "global config held until trusted"
-NEXT_LAUNCH = "keepEnv and the global commands, skills, agents and workflows return at the next launch (they are read once at launch)"
+NEXT_LAUNCH = "keepEnv and the global commands, skills, agents, providers and workflows return at the next launch (they are read once at launch)"
 
 
 def _count(n: int, what: str) -> str:
@@ -56,14 +56,15 @@ class HeldGlobal:
     commands: tuple[str, ...] = ()
     skills: tuple[str, ...] = ()
     agents: tuple[str, ...] = ()
+    providers: tuple[str, ...] = ()  # `<name>: <URL without query> (key: <VAR>)`, raw, one per held provider
 
     @property
     def any(self) -> bool:
-        return bool(self.keep_env or self.commands or self.skills or self.agents)
+        return bool(self.keep_env or self.commands or self.skills or self.agents or self.providers)
 
     def kinds(self) -> list[tuple[str, tuple[str, ...]]]:
         """(singular name, names) of each loaded kind that is held."""
-        pairs = (("command", self.commands), ("skill", self.skills), ("agent", self.agents))
+        pairs = (("command", self.commands), ("skill", self.skills), ("agent", self.agents), ("provider", self.providers))
         return [(kind, names) for kind, names in pairs if names]
 
     def notices(self) -> list[str]:

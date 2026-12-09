@@ -131,17 +131,22 @@ def check_url(url: str) -> str | None:
     return None
 
 
-def shown_url(url: str) -> str:
-    """The URL as it is shown: no query, fragment or user details, odd characters escaped."""
+def bare_url(url: str) -> str:
+    """The URL as it is shown, not escaped yet: no query, fragment or user details."""
     try:
         parts = urlsplit(url)
         host = parts.hostname or ""
         port = f":{parts.port}" if parts.port else ""
     except ValueError:
-        return escape(url.split("?")[0].split("#")[0].rpartition("@")[2])
+        return url.split("?")[0].split("#")[0].rpartition("@")[2]
     if ":" in host:
         host = f"[{host}]"
-    return escape(f"{parts.scheme}://{host}{port}{parts.path}")
+    return f"{parts.scheme}://{host}{port}{parts.path}"
+
+
+def shown_url(url: str) -> str:
+    """The URL as it is shown: no query, fragment or user details, odd characters escaped."""
+    return escape(bare_url(url))
 
 
 def normalise_url(url: str) -> str:

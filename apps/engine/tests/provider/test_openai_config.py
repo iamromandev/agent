@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from src.provider.config import ModelOverride, load_providers
+from src.provider.config import ModelOverride, ProviderSpec, load_providers
 
 OK = {"baseURL": "http://127.0.0.1:1234/v1/"}
 
@@ -87,6 +87,14 @@ def test_held_providers_are_parsed_but_not_loaded_and_their_secrets_still_count(
     assert setup.specs == () and [s.name for s in setup.held] == ["p"]
     assert setup.secret_names == ("MY_LLM", "ORG_ID")
     assert setup.held[0].headers == (("X-Org", "${env:ORG_ID}"),)
+
+
+def test_the_held_trust_row_shows_the_url_as_everywhere_else() -> None:
+    # Bug caught: the trust row rebuilds the URL its own way (host case, default port, user details), so it drifts
+    # from what `/providers` and the errors show for the same provider.
+    spec = ProviderSpec("p", "https://Api.Example.COM:8443/v1", key_env="K")
+    assert spec.held_text() == "p: https://api.example.com:8443/v1 (key: K)"
+    assert spec.held_text() == f"p: {spec.shown_url()} (key: K)"
 
 
 def test_no_providers_key_is_empty_and_silent() -> None:

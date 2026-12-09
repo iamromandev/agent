@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 from collections import deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -502,6 +503,8 @@ class Daemon:
                 return info.mcp_summary(rt.mcp)
             case "plugins":
                 return info.plugins_summary(rt.plugins, offered=False)
+            case "providers":
+                return info.providers_summary(rt.providers, os.environ)
             case "guardrails":
                 return info.guardrails_summary(rt.guard, rt.config_guard)
         return None
