@@ -15,6 +15,7 @@ BUILTINS: dict[str, str] = {
     "guardrails": "protected paths, environment filter and redaction",
     "hooks": "configured hooks",
     "plugins": "installed plugins and their tools",
+    "providers": "configured model providers",
     "skills": "loaded skills",
     "agents": "loaded subagents",
     "compact": "shrink the context",

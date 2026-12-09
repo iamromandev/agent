@@ -76,7 +76,7 @@ async def test_a_lookup_timeout_shows_a_question_mark_and_a_warning(make_app: Ap
         assert "ctx ?" in _rows(app)[1]
         await pilot.press("down", "enter")
         await until(pilot, lambda: app.query_one(StatusBar).model == "other")
-        assert any("did not answer" in n for n in _notices(app))
+        assert any("Ollama did not answer within 0.05 s" in n for n in _notices(app)), _notices(app)
 
 
 async def test_a_picker_is_not_opened_over_another_dialog(make_app: AppFactory) -> None:

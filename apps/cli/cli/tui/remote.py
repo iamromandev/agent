@@ -592,6 +592,19 @@ class RemotePort:
         except DaemonError as exc:
             raise CatalogError(str(exc)) from exc
 
+    async def list_models_detailed(self) -> tuple[list[ModelInfo], list[str]]:
+        try:
+            data, failures = await self._http().models_detailed()
+        except (DaemonError, DaemonUnavailable) as exc:
+            raise CatalogError(str(exc)) from exc
+        try:
+            models = _shaped(
+                lambda: [ModelInfo(str(d["name"]), d.get("size"), d.get("parameters"), d.get("context_length")) for d in data]
+            )
+        except DaemonError as exc:
+            raise CatalogError(str(exc)) from exc
+        return models, failures
+
     async def model_length(self, name: str) -> int | None:
         """The length the daemon reads for the picker; a failure is a `CatalogError` (the picker shows `?`)."""
         try:

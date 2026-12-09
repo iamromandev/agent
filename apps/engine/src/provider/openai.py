@@ -6,6 +6,7 @@ import asyncio
 import builtins
 import contextlib
 import json
+import time
 from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +22,7 @@ from src.provider.common import arguments, count
 from src.provider.config import ProviderSpec
 
 LENGTH_FIELDS = ("context_length", "context_window", "max_model_len")  # OpenRouter, some gateways, vLLM
+LISTING_KEPT_FOR = 30.0  # seconds a `/models` answer is reused by the catalog's lookups
 # Phase 3 sends `Message.images`; until then `_message_payload` drops them, so no model may report vision (images
 # would be announced as attached and silently lost). Flip it together with the payload change.
 SENDS_IMAGES = False
@@ -199,12 +201,15 @@ class OpenAICatalog:
     """`ModelCatalog` over one provider; names are wire ids (the router adds the prefix). Every failure is a
     `CatalogError` with escaped text."""
 
-    def __init__(self, client: OpenAIClient, timeout: float = SHOW_TIMEOUT) -> None:
+    def __init__(self, client: OpenAIClient, timeout: float = SHOW_TIMEOUT, keep_for: float = LISTING_KEPT_FOR) -> None:
         self._client = client
         self._spec = client.spec
         self._timeout = timeout
+        self._keep_for = keep_for
+        self._inflight: asyncio.Task[builtins.list[dict[str, Any]]] | None = None  # shared by concurrent callers
+        self._kept: tuple[float, builtins.list[dict[str, Any]]] | None = None  # (monotonic time, entries)
 
-    async def _entries(self) -> builtins.list[dict[str, Any]]:
+    async def _fetch(self) -> builtins.list[dict[str, Any]]:
         try:
             async with asyncio.timeout(self._timeout):
                 return await self._client.models(self._timeout)
@@ -213,19 +218,51 @@ class OpenAICatalog:
         except OpenAIError as error:
             raise CatalogError(str(error)) from error  # already escaped, never the key
 
+    async def _entries(self) -> builtins.list[dict[str, Any]]:
+        """`/models`, downloaded at most once per `keep_for` seconds (a picker asks once per row); a failure is never
+        kept, so the next caller asks again. Concurrent callers share one download and its answer or error; one that
+        is cancelled does not cancel it for the others."""
+        if self._kept is not None and time.monotonic() - self._kept[0] < self._keep_for:
+            return self._kept[1]
+        task = self._inflight
+        if task is None or task.done() or task.get_loop() is not asyncio.get_running_loop():
+            task = self._inflight = asyncio.ensure_future(self._fetch_and_keep())
+            task.add_done_callback(lambda done: done.cancelled() or done.exception())  # retrieved even if all left
+        return await asyncio.shield(task)
+
+    async def _fetch_and_keep(self) -> builtins.list[dict[str, Any]]:
+        try:
+            entries = await self._fetch()
+            self._kept = (time.monotonic(), entries)
+            return entries
+        finally:
+            if self._inflight is asyncio.current_task():
+                self._inflight = None
+
     async def _entry(self, name: str) -> dict[str, Any]:
         return next((e for e in await self._entries() if e["id"] == name), {})
 
+    def _override_length(self, name: str) -> int | None:
+        override = self._spec.models.get(name)
+        return override.context if override is not None else None
+
     async def list(self) -> builtins.list[ModelInfo]:
-        """`/models` in the server's order, then the overrides it does not list (some gateways list nothing)."""
-        ids = [entry["id"] for entry in await self._entries()]
-        ids += [name for name in self._spec.models if name not in ids]
-        return [ModelInfo(name) for name in dict.fromkeys(ids)]
+        """`/models` in the server's order, then the overrides it does not list (some gateways list nothing), each
+        with its context length when known (the override's, else the entry's), so the picker need not ask per row."""
+        entries: dict[str, dict[str, Any]] = {}
+        for entry in await self._entries():
+            entries.setdefault(entry["id"], entry)  # the first entry of an id wins, as in `_entry`
+        ids = [*entries, *(name for name in self._spec.models if name not in entries)]
+        return [ModelInfo(name, context_length=self._length_of(name, entries.get(name, {}))) for name in ids]
+
+    def _length_of(self, name: str, entry: dict[str, Any]) -> int | None:
+        override = self._override_length(name)
+        return override if override is not None else _length(entry)
 
     async def context_length(self, name: str) -> int | None:
-        override = self._spec.models.get(name)
-        if override is not None and override.context is not None:
-            return override.context
+        override = self._override_length(name)
+        if override is not None:
+            return override
         return _length(await self._entry(name))
 
     async def capabilities(self, name: str) -> tuple[str, ...]:

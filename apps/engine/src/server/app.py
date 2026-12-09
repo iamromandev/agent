@@ -39,7 +39,7 @@ PROTOCOL = "1"
 VERSION = "0.0.1"
 HEARTBEAT = 15.0  # seconds between two SSE comments on a quiet stream
 CLIENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
-INFO_NAMES = frozenset({"usage", "permissions", "mcp", "hooks", "plugins", "guardrails", "skills", "agents", "help"})
+INFO_NAMES = frozenset({"usage", "permissions", "mcp", "hooks", "plugins", "providers", "guardrails", "skills", "agents", "help"})
 
 _ANSWER: TypeAdapter[wm.Answer] = TypeAdapter(wm.Answer)
 
@@ -419,10 +419,17 @@ def build_app(daemon: Daemon) -> ASGIApp:
         hosts = list(daemon.hosts.values())
         catalog = daemon.rt.catalog
         try:
-            infos = await (hosts[0].list_models() if hosts else catalog.list())
+            if hosts:
+                infos, failures = await hosts[0].list_models_detailed()
+            else:
+                listing = getattr(catalog, "listing", None)
+                infos, failures = await listing() if listing is not None else (await catalog.list(), [])
         except CatalogError as exc:
             raise ApiError(502, str(exc)) from None
-        return JSONResponse([asdict(i) for i in infos])
+        rows = [asdict(i) for i in infos]
+        if request.query_params.get("detailed") == "1":  # opt-in: the plain answer stays an array for older clients
+            return JSONResponse({"models": rows, "failures": [daemon.redact(f) for f in failures]})
+        return JSONResponse(rows)
 
     async def model_length(request: Request) -> Response:
         """`{"context_length": int | null}` for `?name=` (null: Ollama reports none); 502 when it cannot be read."""

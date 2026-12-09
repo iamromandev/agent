@@ -493,7 +493,7 @@ def build_runtime(
         # lives for the whole run; /new and session switches do not touch it
         manager = TerminalManager(root, guard=guard) if terminals else None
         commands = load_commands(root, {*builtins, *(c.command.name for c in plugins.commands)}, hold_global=global_held)  # read once, like the settings files
-        held = HeldGlobal(guard.held_keep_env, commands.held, skills.held, agents.held)
+        held = HeldGlobal(guard.held_keep_env, commands.held, skills.held, agents.held, tuple(s.held_text() for s in providers.held))
         oauth_store = OAuthStore(oauth_store_path(), root, own_write=config_watch.own_write)
         config_watch.watched.oauth_urls.extend(normalise_url(s.url) for s in setup.servers if s.url is not None)
         config_watch.accept([oauth_store.path] if oauth_store.path is not None else [])  # the baseline had no servers yet

@@ -3,6 +3,8 @@ the app and the daemon's `info` route show the same lines. Everything that came 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from sdk.guardrails.paths import (
     BUILTIN_HOME,
     BUILTIN_NAMES,
@@ -21,6 +23,7 @@ from src.mcp.hub import McpHub
 from src.mcp.names import tool_name
 from src.permissions.setup import Rules
 from src.plugins import Plugins
+from src.provider.config import ProviderSpec, ProvidersSetup
 from src.skills.loader import Skills
 
 __all__ = [
@@ -30,6 +33,7 @@ __all__ = [
     "mcp_summary",
     "permissions_summary",
     "plugins_summary",
+    "providers_summary",
     "skills_summary",
 ]
 
@@ -54,6 +58,26 @@ def agents_summary(agents: Agents) -> str:
         lines.append(f"  tools: {', '.join(tools) or 'none'}")
     lines.extend(agents.warnings)
     return "\n".join(lines) if lines else "No agents."
+
+
+def _provider_line(spec: ProviderSpec, env: Mapping[str, str]) -> str:
+    """`<name> <shown URL> key: <VAR> (set|not set) models: <N> overrides`; the variable's name, never its value."""
+    if spec.key_env is None:
+        key = "none"
+    else:
+        key = f"{escape_display(spec.key_env)} ({'set' if env.get(spec.key_env) else 'not set'})"
+    count = len(spec.models)
+    return f"{escape_display(spec.name)} {spec.shown_url()} key: {key} models: {count} override{'' if count == 1 else 's'}"
+
+
+def providers_summary(setup: ProvidersSetup, env: Mapping[str, str]) -> str:
+    """The loaded providers, then the held ones, then the launch warnings; `No providers.` when there is nothing."""
+    lines = [_provider_line(spec, env) for spec in setup.specs]
+    if setup.held:
+        lines.append("Held until the global config is trusted:")
+        lines.extend(f"  {_provider_line(spec, env)}" for spec in setup.held)
+    lines.extend(escape_display(w) for w in setup.warnings)
+    return "\n".join(lines) if lines else "No providers."
 
 
 def permissions_summary(rules: Rules) -> str:

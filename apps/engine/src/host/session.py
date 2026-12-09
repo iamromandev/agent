@@ -899,6 +899,21 @@ class SessionHost:
             raise CatalogError("No model catalog is available")
         return await self.catalog.list()
 
+    async def list_models_detailed(self) -> tuple[list[ModelInfo], list[str]]:
+        """The models of every backend and one line per provider that could not list (`<name>: could not list models
+        (<reason>)`); with no router the plain listing and no lines. Raises CatalogError when nothing answered."""
+        if self.catalog is None:
+            raise CatalogError("No model catalog is available")
+        listing = getattr(self.catalog, "listing", None)
+        if listing is None:
+            return await self.catalog.list(), []
+        return await listing()
+
+    def _backend_label(self, name: str) -> str:
+        backend = getattr(self.catalog, "backend_of", None)
+        label = backend(name) if backend is not None else "ollama"
+        return "Ollama" if label == "ollama" else label
+
     async def model_length(self, name: str) -> int | None:
         if self.catalog is None:
             raise CatalogError("No model catalog is available")
@@ -920,19 +935,28 @@ class SessionHost:
         if self.catalog is None:
             return ModelSwitch([("error", "No model catalog is available")])
         try:
-            installed = [info.name for info in await self.catalog.list()]
+            scoped = getattr(self.catalog, "scoped", None)  # a router: ask only the backend `name` routes to
+            infos = await (scoped(name) if scoped is not None else self.catalog).list()
+            installed = [info.name for info in infos]
         except CatalogError as error:
             return ModelSwitch([("error", f"Could not list the installed models: {error}")])
         target = installed_name(name, installed)
+        if target is not None and scoped is not None and target.startswith("ollama/"):
+            target = target.removeprefix("ollama/")  # the router's name for an Ollama model has no prefix
         if target is None:
-            listed = ", ".join(escape_display(n) for n in installed) or "none"
+            # a router's Ollama listing also holds `ollama/<name>` for the installed check; each model is shown once
+            shown = [n for n in installed if scoped is None or not n.startswith("ollama/")]
+            listed = ", ".join(escape_display(n) for n in shown) or "none"
             return ModelSwitch([("error", f"Model {shown_name(name)} is not installed. Installed: {listed}")])
         if installed_name(self.provider.model, installed) == target:
             return ModelSwitch([("info", f"Already using {escape_display(target)}.")])
         length: int | None = None
         failed: str | None = None
+        listed_length = next((info.context_length for info in infos if info.name == target), None)
         if looked is not None:  # the picker already asked
             length, failed = looked
+        elif listed_length is not None:  # the listing carries it (a provider's `/models`): no second request
+            length = listed_length
         else:
             try:
                 async with asyncio.timeout(SHOW_TIMEOUT):
@@ -940,7 +964,7 @@ class SessionHost:
             except CatalogError as error:
                 failed = str(error)
             except TimeoutError:
-                failed = f"Ollama did not answer within {SHOW_TIMEOUT:g} s"
+                failed = f"{self._backend_label(target)} did not answer within {SHOW_TIMEOUT:g} s"
         window = resolve_window(length, self.window_cap)
         self.provider.switch(target, window)
         notices.append(("info", model_notice(target, window)))

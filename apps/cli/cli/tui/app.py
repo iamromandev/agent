@@ -83,6 +83,7 @@ from src.mode import Mode
 from src.operations import AgentOperation
 from src.permissions.setup import Rules
 from src.plugins import LoadedCommand, Plugins
+from src.provider.config import ProvidersSetup
 from src.session import (
     LoadedSession,
     SessionError,
@@ -143,7 +144,7 @@ HELP = (
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
     "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
     "/mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
@@ -163,10 +164,11 @@ def open_browser(url: str) -> bool:
     return True
 
 
-SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/plugins", "/skills", "/agents"})  # the daemon's
+SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/plugins", "/providers", "/skills", "/agents"})  # the daemon's
 TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
+LOOKUP_GRACE = 0.5  # seconds the picker waits past SHOW_TIMEOUT, so the catalog's own timeout error is the one said
 FAILED_SHOWN = 200
 
 _COMMAND = re.compile(r"/(\S+)(\s.*)?\Z", re.DOTALL)
@@ -292,6 +294,7 @@ class AgentApp(App[None]):
         config_guard: ConfigGuard | None = None,
         held: HeldGlobal | None = None,
         plugins: Plugins | None = None,
+        providers: ProvidersSetup | None = None,
         plugin_command_names: frozenset[str] = frozenset(),
         model: str | None = None,
     ) -> None:
@@ -303,6 +306,7 @@ class AgentApp(App[None]):
         # with them): the global keepEnv and the global commands, skills and agents.
         self._held = held if held is not None else HeldGlobal()
         self.plugins = plugins if plugins is not None else Plugins.empty()  # `/plugins`
+        self.providers = providers if providers is not None else ProvidersSetup()  # `/providers`
         self._plugin_commands = {c.command.name: c for c in self.plugins.commands}  # `/name` of an installed plugin
         self._plugin_command_names = plugin_command_names  # `--shared`: installed plugins' names, refused there
         self._plugin_jobs: set[str] = set()  # the plugins whose background job runs (one each)
@@ -927,18 +931,23 @@ class AgentApp(App[None]):
                 await transcript.add_notice("error", "No model catalog is available")
                 return
             try:
-                infos = await self.port.list_models()
+                infos, failures = await self.port.list_models_detailed()
             except CatalogError as error:
                 await transcript.add_notice("error", f"Could not list the installed models: {error}")
                 return
+            for line in failures:  # a provider that did not answer: say so, the others are still listed
+                await transcript.add_notice("warn", escape_display(line))
             if not infos:
                 await transcript.add_notice("info", "No models installed.")
                 return
             port = self.port
 
             async def look(info: ModelInfo) -> tuple[ModelInfo, tuple[int | None, str | None]]:
+                if info.context_length is not None:  # the listing has it (a provider's `/models`): no second request
+                    return info, (info.context_length, None)
                 try:
-                    async with asyncio.timeout(SHOW_TIMEOUT):
+                    # a little past the catalog's own limit, so its error (which names a provider) arrives first
+                    async with asyncio.timeout(SHOW_TIMEOUT + LOOKUP_GRACE):
                         length = await port.model_length(info.name)
                     return replace(info, context_length=length), (length, None)
                 except CatalogError as error:
@@ -1498,6 +1507,8 @@ class AgentApp(App[None]):
                 await transcript.add_notice("info", info.hooks_summary(self.hooks))
             case "/plugins":
                 await transcript.add_notice("info", info.plugins_summary(self.plugins))
+            case "/providers":
+                await transcript.add_notice("info", info.providers_summary(self.providers, os.environ))
             case "/skills":
                 await transcript.add_notice("info", info.skills_summary(self.skills))
             case "/agents":

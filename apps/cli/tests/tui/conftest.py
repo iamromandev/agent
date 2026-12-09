@@ -33,6 +33,7 @@ from src.mcp.hub import McpHub
 from src.mentions_index import FileIndex
 from src.permissions.setup import Rules
 from src.plugins import Plugins, discover, load_plugins
+from src.provider.config import ProvidersSetup
 from src.session import (
     FileRecorder,
     Recorder,
@@ -128,6 +129,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         held: HeldGlobal | None = None,
         tasks: WorktreeStore | None = None,
         plugins: Plugins | None = None,
+        providers: ProvidersSetup | None = None,
     ) -> AgentApp:
         """Wired like `cli.tui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -194,6 +196,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             held=held,
             tasks=tasks,
             plugins=plugins,
+            providers=providers,
         )
 
     return build

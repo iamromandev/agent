@@ -149,6 +149,21 @@ class DaemonClient:
     async def models(self) -> list[dict[str, Any]]:
         return await self._objects("GET", "/v1/models")
 
+    async def models_detailed(self) -> tuple[list[dict[str, Any]], list[str]]:
+        """The models and the providers' failure lines (`?detailed=1`); `DaemonError` on a bad answer. An older daemon
+        ignores the parameter and answers the plain array: those rows, with no failure lines."""
+        data = await self._json("GET", "/v1/models", params={"detailed": "1"})
+        if isinstance(data, list):
+            if not all(isinstance(row, dict) for row in data):
+                raise DaemonError(502, "the daemon sent a bad answer (models)")
+            return data, []
+        if not isinstance(data, dict):
+            raise DaemonError(502, "the daemon sent a bad answer (not an object)")
+        rows, failures = data.get("models"), data.get("failures")
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows) or not isinstance(failures, list):
+            raise DaemonError(502, "the daemon sent a bad answer (models)")
+        return rows, [f for f in failures if isinstance(f, str)]
+
     async def model_length(self, name: str) -> int | None:
         """The model's context length as the daemon reads it (`None`: unknown); `DaemonError` on a bad answer."""
         length = (await self._object("GET", "/v1/model-length", params={"name": name})).get("context_length")

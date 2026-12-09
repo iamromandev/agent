@@ -214,9 +214,32 @@ async def test_r19_r20_catalog_lists_with_overrides_and_reads_window_and_vision(
         caps = [await catalog.capabilities(n) for n in ("m1", "m2", "m3")]
         await client.aclose()
 
-    assert listed == [ModelInfo("m1"), ModelInfo("m2"), ModelInfo("m3"), ModelInfo("m4"), ModelInfo("extra")]
+    assert listed == [
+        ModelInfo("m1", context_length=32768),
+        ModelInfo("m2", context_length=8000),
+        ModelInfo("m3", context_length=2048),
+        ModelInfo("m4"),
+        ModelInfo("extra"),
+    ]
     assert lengths == [32768, 8000, 2048, None, None]
     assert caps == [(), (), ()]  # images are not sent until Phase 3, so no model counts as having vision yet
+
+
+async def test_catalog_reuses_a_recent_listing_but_never_a_failed_one() -> None:
+    # Bug caught: every lookup downloads `/models` again, or a failed download is kept and the next lookup fails too.
+    with serve_openai(models="not a listing") as fake:
+        client = OpenAIClient(_spec(fake.url), {})
+        catalog = OpenAICatalog(client)
+        try:
+            with pytest.raises(CatalogError):
+                await catalog.context_length("m1")
+            fake.models = {"data": [{"id": "m1", "context_length": 5}]}
+            first = await catalog.context_length("m1")
+            again = await catalog.list()
+        finally:
+            await client.aclose()
+    assert first == 5 and again == [ModelInfo("m1", context_length=5)]
+    assert fake.paths().count("/v1/models") == 2
 
 
 async def test_catalog_failures_are_catalog_errors() -> None:

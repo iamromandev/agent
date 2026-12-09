@@ -14,7 +14,7 @@ from typing import Any
 
 from sdk.text import escape
 
-from src.mcp.config import auth_like, check_url, env_names, shown_url
+from src.mcp.config import auth_like, bare_url, check_url, env_names, shown_url
 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 OLLAMA = "ollama"
@@ -41,6 +41,10 @@ class ProviderSpec:
     def shown_url(self) -> str:
         """The base URL as it is shown: no query, fragment or user details, escaped."""
         return shown_url(self.base_url)
+
+    def held_text(self) -> str:
+        """`<name>: <URL as shown_url builds it> (key: <VAR>)` for the trust prompt (raw: the prompt escapes it)."""
+        return f"{self.name}: {bare_url(self.base_url)} (key: {self.key_env or 'none'})"
 
     def env_names(self) -> tuple[str, ...]:
         """The variables this provider reads: the key's, then the headers' `${env:NAME}`, each once."""

@@ -142,6 +142,28 @@ async def test_catalog_without_providers_is_ollamas_and_fails_like_it() -> None:
         raise AssertionError("no error")
 
 
+async def test_when_every_backend_fails_the_error_names_the_providers_too() -> None:
+    # Bug caught: only Ollama's failure is said, so a provider that is down as well stays hidden.
+    routed = RoutedCatalog(FakeCatalog(fail=True), {"other": FakeCatalog(fail=True)})
+    try:
+        await routed.listing()
+    except CatalogError as error:
+        assert str(error) == "Cannot reach Ollama; other: could not list models (Cannot reach Ollama)"
+    else:
+        raise AssertionError("no error")
+
+
+async def test_a_slow_provider_length_lookup_names_the_provider() -> None:
+    # Bug caught: a provider that does not answer a length lookup is reported as Ollama (or never times out).
+    routed = RoutedCatalog(FakeCatalog(["q"]), {"slow": FakeCatalog(["m"], delay=5)}, timeout=0.05)
+    try:
+        await routed.context_length("slow/m")
+    except CatalogError as error:
+        assert str(error) == "slow did not answer within 0.05 s"
+    else:
+        raise AssertionError("no error")
+
+
 async def test_nfr4_the_ollama_payload_is_unchanged_through_the_router() -> None:
     # Bug caught: routing rewrites the Ollama request (another model name, a lost `num_ctx`, extra fields).
     bodies: list[dict] = []

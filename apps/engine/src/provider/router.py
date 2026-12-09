@@ -148,8 +148,9 @@ class RoutedCatalog:
 
     async def listing(self) -> tuple[builtins.list[ModelInfo], builtins.list[str]]:
         """Ollama's models then each provider's (name order), asked concurrently, and one line per provider that
-        failed: `<name>: could not list models (<reason>)`. Raises Ollama's `CatalogError` when it failed and no
-        provider answered (so with no providers this is Ollama's listing, unchanged)."""
+        failed: `<name>: could not list models (<reason>)`. Raises a `CatalogError` when Ollama failed and no provider
+        answered: Ollama's own (so with no providers this is Ollama's listing, unchanged), followed by each provider's
+        line, `; `-joined, when there are providers."""
         names = list(self._catalogs)
         results = await asyncio.gather(*(self.backend_list(n) for n in names), return_exceptions=True)
         models: list[ModelInfo] = []
@@ -165,15 +166,26 @@ class RoutedCatalog:
                 models.extend(result)
         ollama_error = results[0]
         if isinstance(ollama_error, CatalogError) and not answered:
-            raise ollama_error
+            if len(failures) == 1:
+                raise ollama_error
+            raise CatalogError("; ".join([str(ollama_error), *failures[1:]])) from ollama_error  # every provider too
         return models, failures
 
     async def list(self) -> builtins.list[ModelInfo]:
         return (await self.listing())[0]
 
     async def context_length(self, name: str) -> int | None:
+        """Ollama's own time limits apply to an Ollama name; a provider gets `timeout`, and a lookup past it is a
+        `CatalogError` naming the provider (so the user is never told that Ollama was slow)."""
         target = self._route(name)
-        return await self._catalogs[target.backend].context_length(target.wire)
+        catalog = self._catalogs[target.backend]
+        if target.backend == OLLAMA:
+            return await catalog.context_length(target.wire)
+        try:
+            async with asyncio.timeout(self._timeout):
+                return await catalog.context_length(target.wire)
+        except TimeoutError as error:
+            raise CatalogError(f"{target.backend} did not answer within {self._timeout:g} s") from error
 
     async def capabilities(self, name: str) -> tuple[str, ...]:
         target = self._route(name)
