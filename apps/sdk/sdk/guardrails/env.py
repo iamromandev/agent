@@ -11,16 +11,19 @@ MIN_SECRET_LENGTH = 8  # a shorter value is too likely to be an ordinary word to
 
 
 class EnvFilter:
-    def __init__(self, keep: frozenset[str]) -> None:
-        """`keep`: upper-cased names that stay (global `keepEnv`); one ending in `*` is a prefix (`AWS_*`)."""
+    def __init__(self, keep: frozenset[str], extra: frozenset[str] = frozenset()) -> None:
+        """`keep`: upper-cased names that stay (global `keepEnv`); one ending in `*` is a prefix (`AWS_*`).
+        `extra`: names that are secrets whatever they look like (a provider's `apiKeyEnv`), compared case-insensitively."""
         self._keep = frozenset(name for name in keep if not name.endswith("*"))
         self._keep_prefixes = tuple(name[:-1] for name in keep if name.endswith("*"))
+        self._extra = frozenset(name.upper() for name in extra)
 
     def _kept(self, upper: str) -> bool:
         return upper in self._keep or upper in AWS_KEEP or upper.startswith(self._keep_prefixes)
 
     def _removes(self, name: str) -> bool:
-        return SECRET_NAME.search(name) is not None and not self._kept(name.upper())
+        upper = name.upper()
+        return (SECRET_NAME.search(name) is not None or upper in self._extra) and not self._kept(upper)
 
     def filter(self, env: Mapping[str, str]) -> dict[str, str]:
         return {name: value for name, value in env.items() if not self._removes(name)}
@@ -30,5 +33,7 @@ class EnvFilter:
         return sorted(name for name in env if self._removes(name))
 
     def secret_values(self, env: Mapping[str, str]) -> dict[str, str]:
-        """`{name: value}` of the removed variables whose value is long enough to look for in output."""
-        return {name: env[name] for name in self.removed(env) if len(env[name]) >= MIN_SECRET_LENGTH}
+        """`{name: value}` of the variables to redact from output whose value is long enough to look for: the removed
+        ones, plus the `extra` names even when `keepEnv` keeps them (keepEnv decides only what children see)."""
+        names = {*self.removed(env), *(name for name in env if name.upper() in self._extra)}
+        return {name: env[name] for name in sorted(names) if len(env[name]) >= MIN_SECRET_LENGTH}

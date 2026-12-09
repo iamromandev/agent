@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from src.mcp.hub import McpHub
     from src.mcp.setup import McpSetup
     from src.permissions.setup import PermissionSetup
+    from src.provider.config import ProvidersSetup
     from src.provider.vision import VisionCheck
     from src.session import Recorder, SessionStore
     from src.skills.loader import Skills
@@ -103,6 +104,12 @@ class FileSource:
             return None
 
 
+def _no_providers() -> ProvidersSetup:
+    from src.provider.config import ProvidersSetup
+
+    return ProvidersSetup.empty()
+
+
 @dataclass
 class Runtime:
     """Everything a launch builds once. `close` (async, inside the loop that owns the connections) and `kill_all`
@@ -141,6 +148,7 @@ class Runtime:
     plugins: Plugins = field(default_factory=Plugins.empty)  # installed plugins (the app only): rows, tools, warnings
     files: FileSource = field(default_factory=FileSource)  # the app's file list for plugins (`ctx.files`)
     late_warnings: list[str] = field(default_factory=list)  # from plugin hooks at quit: printed on stderr after `kill_all`
+    providers: ProvidersSetup = field(default_factory=_no_providers)  # the global `providers` key, read once at launch
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
@@ -245,6 +253,7 @@ def build_runtime(
     from src.client.clipboard import prune_stale as prune_pastes
     from src.client.mcp import SdkConnector
     from src.client.ollama import OllamaCatalog, OllamaUnreachable
+    from src.client.openai import OpenAIClient
     from src.commands.loader import load_commands
     from src.config.settings import get_settings
     from src.configguard import ConfigGuard, GlobalMarker, HeldGlobal, marker_path
@@ -259,7 +268,11 @@ def build_runtime(
     from src.permissions import setup as permission_setup
     from src.permissions.config import global_settings_path, project_settings_path
     from src.plugins import discover, load_plugins, read_switches, trust_contributions
+    from src.provider.config import OLLAMA, load_providers
+    from src.provider.names import route, unknown_prefix
     from src.provider.ollama import OllamaProvider
+    from src.provider.openai import OpenAICatalog, OpenAIProvider
+    from src.provider.router import RoutedCatalog, RoutedProvider
     from src.provider.vision import VisionCheck
     from src.session import FileRecorder, SessionStore, sessions_root, workspace_dir
     from src.skills.loader import builtin_skills_dir, load_skills
@@ -327,17 +340,45 @@ def build_runtime(
         # Both MCP files are read once, here; the project's servers stay untrusted until the user says yes, and the
         # trust write is refused once the rules were revoked.
         setup = prepare(root, global_config_path(), mcp_store, config_watch.own_write, revoked=lambda: rules.revoked)
+        # OpenAI-compatible providers: the global file only, read once; held (parsed, not loaded) while the marker is
+        # set. Their keys come from this process's environment at each request, never from a file.
+        providers = load_providers(permissions.global_data, permissions.project_data, held=global_held)
+        provider_names = [spec.name for spec in providers.specs]
+        # Without a `providers` key the run is today's: the Ollama provider and catalog themselves, no router (NFR4)
+        routed_run = bool(providers.specs or providers.held)
+
+        def routed_catalog(ollama: ModelCatalog, clients: Mapping[str, OpenAIClient]) -> ModelCatalog:
+            if not routed_run:
+                return ollama
+            return RoutedCatalog(ollama, {name: OpenAICatalog(c) for name, c in clients.items()})
+
         # The model: --model, then AGENT_MODEL, then the project's `model` key (read without trust: it only picks an
         # installed model), then the default. A throwaway client, because this loop is closed before the app's starts.
         model_notices: list[str] = []
 
-        def say_slow(name: str) -> None:  # before anything is drawn: the user is waiting on Ollama
-            print(f"Asking Ollama about {shown_name(name)}…", file=sys.stderr, flush=True)
+        def backend_label(name: str) -> str:
+            backend = route(name, provider_names).backend
+            return "Ollama" if backend == OLLAMA else backend
+
+        def say_slow(name: str) -> None:  # before anything is drawn: the user is waiting on Ollama or a provider
+            print(f"Asking {backend_label(name)} about {shown_name(name)}…", file=sys.stderr, flush=True)
 
         async def pick_model() -> tuple[str, int, list[str], Agents]:
             probe = OllamaClient(settings.ollama_url)
+            probe_clients = {spec.name: OpenAIClient(spec, os.environ) for spec in providers.specs}
             try:
-                found = _ListOnce(catalog if catalog is not None else OllamaCatalog(probe))
+                routed = routed_catalog(catalog if catalog is not None else OllamaCatalog(probe), probe_clients)
+                lists: dict[str, _ListOnce] = {}  # one listing per backend, shared by the launch model and the agents
+
+                def listed(name: str) -> _ListOnce:
+                    # only the backend that decides is listed (NFR7); lookups route by full name
+                    if not isinstance(routed, RoutedCatalog):
+                        return lists.setdefault(OLLAMA, _ListOnce(routed))
+                    return lists.setdefault(routed.backend_of(name), _ListOnce(routed.scoped(name)))
+
+                project = permissions.project_data.get("model") if permissions.project_data is not None else None
+                deciding = project.strip() if isinstance(project, str) and project.strip() else settings.model
+                found = listed(deciding)
                 chosen_model, chosen_window, notes = await launch_model(
                     settings,
                     model,
@@ -347,20 +388,40 @@ def build_runtime(
                     on_slow=say_slow,
                     slow_after=SLOW_AFTER,
                 )
+                explicit = "model" in settings.model_fields_set and settings.model.strip()
+                asked = model or (settings.model.strip() if explicit else None)
+                # only in a routed run: without a `providers` key `mannix/llama3` is an ordinary Ollama namespace
+                if routed_run and asked and (prefix := unknown_prefix(asked, provider_names)) is not None:
+                    notes.append(f"no provider '{prefix}' is configured; asking Ollama for {shown_name(asked)}")
                 installed: list[str] | None = None
-                if agents.needs_models():  # one listing, only when an agent file names a model
+                if agents.needs_models():  # one listing per backend an agent file names, only then
+                    named = {route(a.model, provider_names).backend: a.model for a in agents.by_name.values() if a.model}
                     try:
-                        installed = [m.name for m in await asyncio.wait_for(found.list(), SHOW_TIMEOUT)]
+                        installed = []
+                        for name in named.values():  # one name per backend
+                            installed += [m.name for m in await asyncio.wait_for(listed(name).list(), SHOW_TIMEOUT)]
                     except (CatalogError, TimeoutError, OllamaUnreachable):
                         installed = None  # unknown: the names are taken as written
                 return chosen_model, chosen_window, notes, agents.with_models(installed)
             finally:
                 await probe.aclose()
+                for probe_client in probe_clients.values():
+                    await probe_client.aclose()
 
         model_warnings: list[str] = []
+        clients = {spec.name: OpenAIClient(spec, os.environ) for spec in providers.specs}  # nothing connects yet
         if provider is None:
             chosen, window, model_warnings, agents = asyncio.run(pick_model())
-            provider = OllamaProvider(client, chosen, window)
+            provider = (
+                RoutedProvider(
+                    OllamaProvider(client, settings.model, window),
+                    {name: OpenAIProvider(c, c.spec, "", window) for name, c in clients.items()},
+                    chosen,
+                    window,
+                )
+                if routed_run
+                else OllamaProvider(client, chosen, window)
+            )
         else:
             agents = agents.with_models(None)  # an injected provider: no catalog call
         run_provider = provider
@@ -374,6 +435,7 @@ def build_runtime(
             project_path=project_settings_path(root),
             sessions=sessions,  # accept-edits never writes it
             hold_keep_env=global_held,
+            secret_names=providers.secret_names,  # a provider's key variable, whatever its name
         )
         if global_held:
             permissions.rules.disable_global(until_trusted=True)
@@ -424,7 +486,8 @@ def build_runtime(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
         tasks_store = _tasks_store(root, guard, images if tasks is None else tasks)
-        run_catalog = catalog if catalog is not None else OllamaCatalog(client)
+        # Ollama's catalog (an injected one stays the Ollama side) behind the router: names are full names
+        run_catalog = routed_catalog(catalog if catalog is not None else OllamaCatalog(client), clients)
         vision = VisionCheck(run_catalog)  # the uncached catalog: the check keeps its own answers
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)
         # lives for the whole run; /new and session switches do not touch it
@@ -513,6 +576,9 @@ def build_runtime(
                 finally:
                     try:
                         await client.aclose()
+                        for provider_client in clients.values():
+                            with contextlib.suppress(Exception):
+                                await provider_client.aclose()
                     finally:
                         _last_check(config_watch)  # the hooks, servers and terminals are gone now
 
@@ -542,13 +608,14 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *plugins.warnings, *shadow_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *plugins.warnings, *shadow_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,
             files=file_source,
             plugins=plugins,
             late_warnings=late_warnings,
+            providers=providers,
         )
     except BaseException:
         with contextlib.suppress(Exception):

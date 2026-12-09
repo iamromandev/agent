@@ -1,0 +1,4 @@
+data: {"id":"c9","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"partial"},"finish_reason":null}]}
+
+data: {"id":"c9","choices":[{"index":0,"delta":{"content":
+

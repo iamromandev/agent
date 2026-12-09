@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import contextlib
 import dataclasses
-import json
 from collections.abc import AsyncGenerator, Sequence
 from typing import Any
 from uuid import uuid4
@@ -14,6 +13,7 @@ from sdk.provider import Done, Message, ProviderError, ProviderEvent, TextDelta,
 from sdk.text import escape_display
 
 from src.client.ollama import OllamaClient, OllamaError, OllamaUnreachable
+from src.provider.common import arguments, count
 
 # Whether images on a `tool` message stay on its payload. Tried on Ollama 0.40.16 with qwen2.5vl:7b: a `tool`
 # message with `images` is refused (400 "Failed to tokenize prompt"), while the same image in a user message right
@@ -73,18 +73,6 @@ def _tool_payload(tool: ToolSpec) -> dict[str, Any]:
     }
 
 
-def _arguments(raw: Any) -> dict[str, Any]:
-    if isinstance(raw, dict):
-        return raw
-    if isinstance(raw, str):
-        try:
-            parsed = json.loads(raw) if raw.strip() else {}
-        except ValueError:
-            return {"__invalid__": raw}
-        return parsed if isinstance(parsed, dict) else {"__invalid__": raw}
-    return {} if raw is None else {"__invalid__": str(raw)}
-
-
 def _tool_call(raw: dict[str, Any]) -> ToolCall:
     function = raw.get("function")
     if not isinstance(function, dict):
@@ -94,15 +82,8 @@ def _tool_call(raw: dict[str, Any]) -> ToolCall:
     return ToolCall(
         id=call_id if isinstance(call_id, str) and call_id else f"call_{uuid4().hex[:8]}",
         name=name if isinstance(name, str) else "",
-        arguments=_arguments(function.get("arguments")),
+        arguments=arguments(function.get("arguments")),
     )
-
-
-def _count(value: Any) -> int:
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
 
 
 class OllamaProvider:
@@ -141,7 +122,7 @@ class OllamaProvider:
                         if isinstance(raw, dict):
                             yield ToolCallEvent(_tool_call(raw))
                     if chunk.get("done"):
-                        yield Done(_count(chunk.get("prompt_eval_count")), _count(chunk.get("eval_count")))
+                        yield Done(count(chunk.get("prompt_eval_count")), count(chunk.get("eval_count")))
                         return
         except OllamaError as error:
             yield ProviderError(str(error))
