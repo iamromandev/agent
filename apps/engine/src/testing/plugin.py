@@ -44,6 +44,15 @@ class NetworkAccessError(AssertionError):
     """A test tried to use a real network transport."""
 
 
+# Ports of the test servers this process runs on 127.0.0.1 (the fake OpenAI server): requests to them stay allowed.
+# Any other loopback port stays blocked, so a test never reaches a real Ollama or LM Studio on the developer's machine.
+LOCAL_TEST_PORTS: set[int] = set()
+
+
+def _local_test_server(request: httpx.Request) -> bool:
+    return request.url.host == "127.0.0.1" and request.url.port in LOCAL_TEST_PORTS
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _tmp_is_outside_any_git_repo(tmp_path_factory: pytest.TempPathFactory) -> None:
     """tmp_path must not sit inside a repo: a real AGENTS.md above it would be read as a parent file."""
@@ -69,12 +78,12 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
         return getattr(getattr(transport, "_pool", None), "_uds", None) is not None
 
     async def deny_async(self: Any, request: httpx.Request) -> httpx.Response:
-        if _uds(self):
+        if _uds(self) or _local_test_server(request):
             return await real_async(self, request)
         raise NetworkAccessError(f"real network call blocked: {request.url}")
 
     def deny_sync(self: Any, request: httpx.Request) -> httpx.Response:
-        if _uds(self):
+        if _uds(self) or _local_test_server(request):
             return real_sync(self, request)
         raise NetworkAccessError(f"real network call blocked: {request.url}")
 

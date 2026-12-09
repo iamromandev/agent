@@ -1,0 +1,10 @@
+data: {"id":"c8","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":null,"reasoning_content":"Thinking hard"},"finish_reason":null}]}
+
+data: {"id":"c8","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"reasoning":" still thinking"},"finish_reason":null}]}
+
+data: {"id":"c8","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"content":"Answer"},"finish_reason":null}]}
+
+data: {"id":"c8","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":20,"total_tokens":25}}
+
+data: [DONE]
+

@@ -1,0 +1,237 @@
+"""OpenAI Chat Completions implementation of the provider contract (LM Studio, llama.cpp, vLLM, OpenRouter, ...)."""
+
+from __future__ import annotations
+
+import asyncio
+import builtins
+import contextlib
+import json
+from collections.abc import AsyncGenerator, Callable, Sequence
+from dataclasses import dataclass
+from typing import Any
+from uuid import uuid4
+
+from sdk.guardrails.env import MIN_SECRET_LENGTH
+from sdk.models import SHOW_TIMEOUT, CatalogError, ModelInfo
+from sdk.provider import Done, Message, ProviderError, ProviderEvent, TextDelta, ToolCall, ToolCallEvent, ToolSpec
+from sdk.text import escape
+
+from src.client.openai import OpenAIClient, OpenAIError
+from src.provider.common import arguments, count
+from src.provider.config import ProviderSpec
+
+LENGTH_FIELDS = ("context_length", "context_window", "max_model_len")  # OpenRouter, some gateways, vLLM
+# Phase 3 sends `Message.images`; until then `_message_payload` drops them, so no model may report vision (images
+# would be announced as attached and silently lost). Flip it together with the payload change.
+SENDS_IMAGES = False
+
+
+def _message_payload(message: Message) -> dict[str, Any]:
+    """One wire message. Images are not sent yet (Phase 3)."""
+    if message.role == "tool":
+        return {"role": "tool", "tool_call_id": message.tool_call_id or "", "content": message.content}
+    payload: dict[str, Any] = {"role": message.role, "content": message.content}
+    if message.role == "assistant" and message.tool_calls:
+        payload["content"] = message.content or None  # OpenAI: no content beside tool calls is null, not ""
+        payload["tool_calls"] = [
+            {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments)}}
+            for call in message.tool_calls
+        ]
+    return payload
+
+
+def _tool_payload(tool: ToolSpec) -> dict[str, Any]:
+    return {
+        "type": "function",
+        "function": {"name": tool.name, "description": tool.description, "parameters": tool.parameters},
+    }
+
+
+@dataclass
+class _Partial:
+    """A tool call being assembled from deltas: id and name from the first fragment that has them."""
+
+    id: str = ""
+    name: str = ""
+    args: str = ""
+
+    def add(self, raw: dict[str, Any]) -> None:
+        if not self.id and isinstance(call_id := raw.get("id"), str):
+            self.id = call_id
+        function = raw.get("function")
+        if not isinstance(function, dict):
+            return
+        if not self.name and isinstance(name := function.get("name"), str):
+            self.name = name
+        fragment = function.get("arguments")
+        if isinstance(fragment, str):
+            self.args += fragment
+        elif isinstance(fragment, dict):  # a server that sends the object itself
+            self.args += json.dumps(fragment)
+
+    def call(self, scrub: Callable[[str], str]) -> ToolCall:
+        return ToolCall(self.id or f"call_{uuid4().hex[:8]}", scrub(self.name), arguments(scrub(self.args)))
+
+
+class _Scrubber:
+    """Replaces the provider's own secrets (the key and resolved header values of at least `MIN_SECRET_LENGTH`
+    characters) in reply text with `[redacted:env:<NAME>]`. The loop never redacts assistant text, so a server that
+    echoes the key would otherwise put it into the transcript and the session. Streamed text is held back only while
+    its end could be the start of a secret, so a secret split between two deltas is still caught."""
+
+    def __init__(self, secrets: dict[str, str]) -> None:
+        values = {value: name for name, value in secrets.items() if len(value) >= MIN_SECRET_LENGTH}
+        self._secrets = sorted(values.items(), key=lambda item: len(item[0]), reverse=True)
+        self._held = ""
+
+    def scrub(self, text: str) -> str:
+        for value, name in self._secrets:
+            text = text.replace(value, f"[redacted:env:{name}]")
+        return text
+
+    def _partial(self, text: str) -> int:
+        """How many trailing characters of `text` are the start of a secret."""
+        longest = 0
+        for value, _ in self._secrets:
+            for size in range(min(len(value) - 1, len(text)), longest, -1):
+                if text.endswith(value[:size]):
+                    longest = size
+                    break
+        return longest
+
+    def feed(self, text: str) -> str:
+        """The text that can be shown now; the rest waits for the next delta or `flush`."""
+        buffer = self.scrub(self._held + text)
+        keep = self._partial(buffer)
+        self._held = buffer[len(buffer) - keep :]
+        return buffer[: len(buffer) - keep]
+
+    def flush(self) -> str:
+        """The held text at the end of a reply: a partial secret there is not a secret."""
+        held, self._held = self._held, ""
+        return held
+
+
+def _index(raw: dict[str, Any]) -> int:
+    index = raw.get("index", 0)
+    return index if isinstance(index, int) and not isinstance(index, bool) else 0
+
+
+class OpenAIProvider:
+    def __init__(self, client: OpenAIClient, spec: ProviderSpec, model: str, window: int) -> None:
+        self._client = client
+        self.spec = spec
+        self.model = model  # the id on the wire, without the provider prefix
+        self.context_window = window  # never sent: the server decides its own context
+
+    def pinned(self, model: str) -> OpenAIProvider:
+        """A provider for `model` on the same client and the current window; this one is unchanged."""
+        return OpenAIProvider(self._client, self.spec, model, self.context_window)
+
+    def switch(self, model: str, context_window: int) -> None:
+        self.model = model
+        self.context_window = context_window
+
+    async def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
+        payload: dict[str, Any] = {"model": self.model, "messages": [_message_payload(m) for m in messages]}
+        if tools:
+            payload["tools"] = [_tool_payload(t) for t in tools]
+        payload["stream"] = True
+        payload["stream_options"] = {"include_usage": True}
+        calls: dict[int, _Partial] = {}
+        usage: dict[str, Any] = {}
+        scrubber = _Scrubber(self._client.secret_values())
+        try:
+            async with contextlib.aclosing(self._client.chat(payload)) as chunks:
+                async for chunk in chunks:
+                    if isinstance(chunk.get("usage"), dict):
+                        usage = chunk["usage"]
+                    for choice in chunk.get("choices") or []:
+                        delta = choice.get("delta") if isinstance(choice, dict) else None
+                        if not isinstance(delta, dict):
+                            continue
+                        content = delta.get("content")  # `reasoning_content` / `reasoning` are never read
+                        if content and isinstance(content, str) and (shown := scrubber.feed(content)):
+                            yield TextDelta(shown)
+                        for raw in delta.get("tool_calls") or []:
+                            if isinstance(raw, dict):
+                                calls.setdefault(_index(raw), _Partial()).add(raw)
+        except OpenAIError as error:
+            yield ProviderError(str(error))
+            return
+        except (KeyError, TypeError, ValueError, AttributeError):
+            yield ProviderError(f"{self.spec.name} sent an unexpected response")
+            return
+        if tail := scrubber.flush():
+            yield TextDelta(tail)
+        for index in sorted(calls):
+            yield ToolCallEvent(calls[index].call(scrubber.scrub))
+        yield Done(count(usage.get("prompt_tokens")), count(usage.get("completion_tokens")))
+
+    async def check(self) -> str | None:
+        """None when the provider answers `/models` (a 404 counts as ready) and lists the model (or lists none);
+        else what is wrong, naming the provider."""
+        try:
+            entries = await self._client.models(SHOW_TIMEOUT)
+        except OpenAIError as error:
+            return str(error)
+        ids = {entry["id"] for entry in entries}
+        if not ids or self.model in ids or self.model in self.spec.models:
+            return None
+        return f"{self.spec.name}: model {escape(self.model)} is not listed by {self.spec.shown_url()}"
+
+
+def _length(entry: dict[str, Any]) -> int | None:
+    for key in LENGTH_FIELDS:
+        value = entry.get(key)
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            return value
+    return None
+
+
+def _has_image_input(entry: dict[str, Any]) -> bool:
+    arch = entry.get("architecture")
+    modalities = arch.get("input_modalities") if isinstance(arch, dict) else None
+    return isinstance(modalities, list) and "image" in modalities
+
+
+class OpenAICatalog:
+    """`ModelCatalog` over one provider; names are wire ids (the router adds the prefix). Every failure is a
+    `CatalogError` with escaped text."""
+
+    def __init__(self, client: OpenAIClient, timeout: float = SHOW_TIMEOUT) -> None:
+        self._client = client
+        self._spec = client.spec
+        self._timeout = timeout
+
+    async def _entries(self) -> builtins.list[dict[str, Any]]:
+        try:
+            async with asyncio.timeout(self._timeout):
+                return await self._client.models(self._timeout)
+        except TimeoutError as error:
+            raise CatalogError(f"{self._spec.name} did not answer within {self._timeout:g} s") from error
+        except OpenAIError as error:
+            raise CatalogError(str(error)) from error  # already escaped, never the key
+
+    async def _entry(self, name: str) -> dict[str, Any]:
+        return next((e for e in await self._entries() if e["id"] == name), {})
+
+    async def list(self) -> builtins.list[ModelInfo]:
+        """`/models` in the server's order, then the overrides it does not list (some gateways list nothing)."""
+        ids = [entry["id"] for entry in await self._entries()]
+        ids += [name for name in self._spec.models if name not in ids]
+        return [ModelInfo(name) for name in dict.fromkeys(ids)]
+
+    async def context_length(self, name: str) -> int | None:
+        override = self._spec.models.get(name)
+        if override is not None and override.context is not None:
+            return override.context
+        return _length(await self._entry(name))
+
+    async def capabilities(self, name: str) -> tuple[str, ...]:
+        if not SENDS_IMAGES:
+            return ()
+        override = self._spec.models.get(name)
+        if override is not None and override.vision is not None:
+            return ("vision",) if override.vision else ()
+        return ("vision",) if _has_image_input(await self._entry(name)) else ()
