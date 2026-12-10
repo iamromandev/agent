@@ -12,10 +12,10 @@ from textual.containers import Horizontal
 from textual.message import Message
 from textual.widgets import Static, TextArea
 
+from cli.tui.keymap import DEFAULT, Keymap
 from cli.tui.widgets.command_suggestions import CommandSuggestions
 from cli.tui.widgets.path_suggestions import PathSuggestions
 
-POPUP_KEYS = frozenset({"up", "down", "tab", "enter", "escape"})
 PLACEHOLDER = "ask anything, @ for files, / for commands"
 PROMPT = chr(0x203A) + " "  # the marker: a single right-pointing angle quotation mark
 
@@ -61,9 +61,8 @@ class ChatInput(TextArea):
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("ctrl+j", "newline", "New line", show=False),
-        Binding("shift+enter", "newline", "New line", show=False),
-        Binding("ctrl+v", "paste_image", "Paste", show=False),
+        Binding("ctrl+j,shift+enter", "newline", "New line", show=False, id="input.newline"),
+        Binding("ctrl+v", "paste_image", "Paste", show=False, id="input.paste_image"),
     ]
 
     class Submitted(Message):
@@ -78,12 +77,19 @@ class ChatInput(TextArea):
         super().__init__(text, **kwargs)
         self.suggestions: CommandSuggestions | None = None  # set by the app; its keys are ours while it is open
         self.paths: PathSuggestions | None = None  # same for the `@path` list
+        self.keymap: Keymap = DEFAULT  # set by the app: an open list takes the mode keys (complete) and interrupt keys (close)
 
     @property
     def popup_open(self) -> bool:
         return (self.suggestions is not None and self.suggestions.is_open) or (
             self.paths is not None and self.paths.is_open
         )
+
+    def _complete_keys(self) -> frozenset[str]:
+        return frozenset({"enter", *self.keymap.keys_for("app.mode")})
+
+    def _popup_keys(self) -> frozenset[str]:
+        return frozenset({"up", "down", *self._complete_keys(), *self.keymap.keys_for("app.interrupt")})
 
     def token_before_cursor(self) -> str | None:
         row, col = self.cursor_location
@@ -131,35 +137,33 @@ class ChatInput(TextArea):
 
     async def _on_key(self, event: events.Key) -> None:
         paths = self.paths
-        if paths is not None and paths.is_open and event.key in POPUP_KEYS and not self._typed_file(event.key):
+        if paths is not None and paths.is_open and event.key in self._popup_keys() and not self._typed_file(event.key):
             event.stop()
             event.prevent_default()
-            match event.key:
-                case "up" | "down":
-                    paths.move(-1 if event.key == "up" else 1)
-                case "tab" | "enter":
-                    if (choice := paths.chosen()) is not None:
-                        self.complete_path(choice)
-                    else:
-                        paths.hide()
-                case _:  # escape
+            if event.key in ("up", "down"):
+                paths.move(-1 if event.key == "up" else 1)
+            elif event.key in self._complete_keys():
+                if (choice := paths.chosen()) is not None:
+                    self.complete_path(choice)
+                else:
                     paths.hide()
+            else:  # an interrupt key
+                paths.hide()
             return
         popup = self.suggestions
         if popup is not None and popup.is_open and event.key == "enter" and self.text == f"/{popup.chosen()}":
             popup.hide()  # the whole name is typed: Enter sends it, as it always did
-        elif popup is not None and popup.is_open and event.key in POPUP_KEYS:
+        elif popup is not None and popup.is_open and event.key in self._popup_keys():
             event.stop()
             event.prevent_default()
-            match event.key:
-                case "up" | "down":
-                    popup.move(-1 if event.key == "up" else 1)
-                case "tab" | "enter":
-                    if (name := popup.chosen()) is not None:
-                        self.complete(name)
-                    popup.hide()
-                case _:  # escape
-                    popup.hide()
+            if event.key in ("up", "down"):
+                popup.move(-1 if event.key == "up" else 1)
+            elif event.key in self._complete_keys():
+                if (name := popup.chosen()) is not None:
+                    self.complete(name)
+                popup.hide()
+            else:  # an interrupt key
+                popup.hide()
             return
         if event.key == "enter":  # TextArea would insert a newline
             event.stop()

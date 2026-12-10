@@ -30,7 +30,7 @@ class DiscardTasksScreen(ModalScreen[bool]):
     DiscardTasksScreen Horizontal { height: auto; }
     DiscardTasksScreen Button { margin-right: 2; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "cancel", "Cancel", show=False, id="dialog.close")]
     AUTO_FOCUS = "#cancel"
 
     def __init__(self, count: int) -> None:

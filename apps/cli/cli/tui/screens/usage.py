@@ -15,6 +15,7 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Label, Static
 
+from cli.tui.keymap import DEFAULT, close_label
 from cli.tui.styles import DIM, palette
 
 LABEL_WIDTH = 20
@@ -51,8 +52,8 @@ class UsageScreen(ModalScreen[None]):
     }
     """
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("escape", "dismiss", "Close", show=False),
-        Binding("q", "dismiss", "Close", show=False),
+        Binding("escape", "dismiss", "Close", show=False, id="dialog.close.q"),
+        Binding("q", "dismiss", "Close", show=False, id="dialog.close.q"),
     ]
 
     def __init__(self, summary: UsageSummary) -> None:
@@ -63,4 +64,5 @@ class UsageScreen(ModalScreen[None]):
         with Vertical():
             yield Label(Text("Session usage"))
             yield Static(render(self.summary), id="usage")
-            yield Label(Text("Esc or q close", style=DIM))
+            close = close_label(getattr(self.app, "keymap", DEFAULT), with_q=True)
+            yield Label(Text(f"{close} close" if close else "", style=DIM))

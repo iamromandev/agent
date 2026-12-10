@@ -28,7 +28,7 @@ class DaemonGoneScreen(ModalScreen[bool]):
     }
     DaemonGoneScreen OptionList { height: auto; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "wait", "Keep waiting", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "wait", "Keep waiting", show=False, id="dialog.close")]
     AUTO_FOCUS = "OptionList"
 
     def __init__(self, reason: str) -> None:
