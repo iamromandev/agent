@@ -196,7 +196,7 @@ async def test_pinned_runs_another_model_on_the_same_client_and_window() -> None
 
 async def test_r19_r20_catalog_lists_with_overrides_and_reads_window_and_vision() -> None:
     # Bug caught: an override-only model is not offered, a listed one is offered twice, the override does not win,
-    # or a model is reported as having vision while the provider drops every image (Phase 3 sends them).
+    # or a model is reported as having vision while the provider drops every image.
     models = {
         "data": [
             {"id": "m1", "context_length": 32768},
@@ -222,7 +222,7 @@ async def test_r19_r20_catalog_lists_with_overrides_and_reads_window_and_vision(
         ModelInfo("extra"),
     ]
     assert lengths == [32768, 8000, 2048, None, None]
-    assert caps == [(), (), ()]  # images are not sent until Phase 3, so no model counts as having vision yet
+    assert caps == [(), ("vision",), ("vision",)]  # override wins; else architecture.input_modalities
 
 
 async def test_catalog_reuses_a_recent_listing_but_never_a_failed_one() -> None:

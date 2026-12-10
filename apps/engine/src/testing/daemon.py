@@ -119,13 +119,14 @@ async def serve(data_home: Path, tmp_path: Path) -> AsyncIterator[Callable[..., 
 
     async def start(script: Script | None = None, *, idle: float = 600.0, setup: Callable[[Path], None] | None = None, checkpoints: bool = True,
         connector: Any = None, plugins_found: list[Any] | None = None, plugin_evidence: bool = False,
+        build: Callable[[Path], Any] | None = None,
     ) -> Served:
         ws = tmp_path / "ws"
         ws.mkdir(exist_ok=True)
         if setup is not None:
             setup(ws)
         provider = ScriptedProvider(list(script or []))
-        rt = build_runtime(
+        rt = build(ws) if build is not None else build_runtime(
             ws, BUILTINS, terminals=False, provider=provider, catalog=FakeCatalog(["fake", "other:7b"]), connector=connector if connector is not None else FakeConnector(),
             checkpoints=checkpoints, plugins_found=plugins_found, plugin_evidence=plugin_evidence,
         )

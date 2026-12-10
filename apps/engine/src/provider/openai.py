@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import builtins
 import contextlib
 import json
@@ -14,25 +15,61 @@ from uuid import uuid4
 
 from sdk.guardrails.env import MIN_SECRET_LENGTH
 from sdk.models import SHOW_TIMEOUT, CatalogError, ModelInfo
-from sdk.provider import Done, Message, ProviderError, ProviderEvent, TextDelta, ToolCall, ToolCallEvent, ToolSpec
+from sdk.provider import (
+    Done,
+    Image,
+    Message,
+    ProviderError,
+    ProviderEvent,
+    TextDelta,
+    ToolCall,
+    ToolCallEvent,
+    ToolSpec,
+)
 from sdk.text import escape
 
 from src.client.openai import OpenAIClient, OpenAIError
-from src.provider.common import arguments, count
+from src.provider.common import arguments, count, tool_images_note
 from src.provider.config import ProviderSpec
 
 LENGTH_FIELDS = ("context_length", "context_window", "max_model_len")  # OpenRouter, some gateways, vLLM
 LISTING_KEPT_FOR = 30.0  # seconds a `/models` answer is reused by the catalog's lookups
-# Phase 3 sends `Message.images`; until then `_message_payload` drops them, so no model may report vision (images
-# would be announced as attached and silently lost). Flip it together with the payload change.
-SENDS_IMAGES = False
+
+
+def _image_part(image: Image) -> dict[str, Any]:
+    data = base64.b64encode(image.data).decode("ascii")
+    return {"type": "image_url", "image_url": {"url": f"data:image/{image.format};base64,{data}"}}
+
+
+def _with_images(text: str, images: Sequence[Image]) -> str | list[dict[str, Any]]:
+    """Plain string content without images; a text part and one `image_url` part each with them."""
+    if not images:
+        return text
+    return [{"type": "text", "text": text}, *(_image_part(image) for image in images)]
+
+
+def _messages_payload(messages: Sequence[Message]) -> list[dict[str, Any]]:
+    """The wire messages. Tool images move to one user message after each run of tool messages (the same text and
+    placement as Ollama's: servers refuse images on a `tool` message)."""
+    out: list[dict[str, Any]] = []
+    pending: list[Image] = []
+    for message in messages:
+        if pending and message.role != "tool":
+            out.append({"role": "user", "content": _with_images(tool_images_note(pending), pending)})
+            pending = []
+        if message.role == "tool":
+            pending.extend(message.images)
+        out.append(_message_payload(message))
+    if pending:
+        out.append({"role": "user", "content": _with_images(tool_images_note(pending), pending)})
+    return out
 
 
 def _message_payload(message: Message) -> dict[str, Any]:
-    """One wire message. Images are not sent yet (Phase 3)."""
+    """One wire message; a tool message never carries images (see `_messages_payload`)."""
     if message.role == "tool":
         return {"role": "tool", "tool_call_id": message.tool_call_id or "", "content": message.content}
-    payload: dict[str, Any] = {"role": message.role, "content": message.content}
+    payload: dict[str, Any] = {"role": message.role, "content": _with_images(message.content, message.images)}
     if message.role == "assistant" and message.tool_calls:
         payload["content"] = message.content or None  # OpenAI: no content beside tool calls is null, not ""
         payload["tool_calls"] = [
@@ -135,7 +172,7 @@ class OpenAIProvider:
         self.context_window = context_window
 
     async def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
-        payload: dict[str, Any] = {"model": self.model, "messages": [_message_payload(m) for m in messages]}
+        payload: dict[str, Any] = {"model": self.model, "messages": _messages_payload(messages)}
         if tools:
             payload["tools"] = [_tool_payload(t) for t in tools]
         payload["stream"] = True
@@ -266,8 +303,6 @@ class OpenAICatalog:
         return _length(await self._entry(name))
 
     async def capabilities(self, name: str) -> tuple[str, ...]:
-        if not SENDS_IMAGES:
-            return ()
         override = self._spec.models.get(name)
         if override is not None and override.vision is not None:
             return ("vision",) if override.vision else ()
