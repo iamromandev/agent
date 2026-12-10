@@ -5,6 +5,7 @@ from typing import Any
 import typer
 from typer.core import TyperGroup
 
+from cli.command.export import export_command
 from cli.command.health import app as health_app
 from cli.command.run import PICK, RootOptions, RunCommand, run_command
 
@@ -37,6 +38,7 @@ class _OptionalResumeValue(TyperGroup):
 app = typer.Typer(name="agent", help="Agent command-line client.", no_args_is_help=False, cls=_OptionalResumeValue)
 app.add_typer(health_app, name="health")
 app.command("run", cls=RunCommand)(run_command)
+app.command("export")(export_command)
 
 
 def _version(value: bool) -> None:

@@ -17,6 +17,7 @@ from src.session.store import (
     SessionNotFound,
     SessionStore,
 )
+from src.session.timeline import MessageEntry
 
 STAMP = "2026-11-12T15:03:18Z"
 
@@ -336,3 +337,36 @@ def test_a_fork_that_cannot_be_read_back_leaves_no_session_file(
 
     assert folder_names(root, workspace) == before_names
     assert path.read_bytes() == before_bytes
+
+
+# --- timeline -----------------------------------------------------------------------------------
+
+
+def test_timeline_returns_info_entries_and_the_unrecorded_flag(store: SessionStore, root: Path, workspace: Path) -> None:
+    # Bug caught: timeline() reads another file than load() would, or loses the unrecorded flag.
+    write_session(root, workspace, "01AAAAAAAAAAAAAAAAAAAAAAAA", [user("one"), assistant("two")], title="T")
+    info, timeline, unrecorded = store.timeline("01AAAAAAAAAAAAAAAAAAAAAAAA")
+    assert info.title == "T"
+    assert [e.message.content for e in timeline.entries if isinstance(e, MessageEntry)] == ["one", "two"]
+    assert unrecorded is True  # a hand-written header has no usage marker
+
+
+def test_timeline_fails_like_load_for_an_unknown_or_unsafe_id(store: SessionStore) -> None:
+    # Bug caught: export accepts an id (a path) that load() refuses.
+    for bad in ("01MISSINGMISSINGMISSINGMIS", "../x"):
+        with pytest.raises(SessionNotFound) as expected:
+            store.load(bad)
+        with pytest.raises(SessionNotFound) as got:
+            store.timeline(bad)
+        assert str(got.value) == str(expected.value)
+
+
+def test_timeline_fails_like_load_for_a_wrong_workspace_file(store: SessionStore, root: Path, workspace: Path) -> None:
+    # Bug caught: the header checks are not shared, so a foreign session file can be exported.
+    header = SessionHeader("01BBBBBBBBBBBBBBBBBBBBBBBB", "/elsewhere", STAMP).to_obj()
+    write_session(root, workspace, "01BBBBBBBBBBBBBBBBBBBBBBBB", [user("x")], header=header)
+    with pytest.raises(SessionError) as expected:
+        store.load("01BBBBBBBBBBBBBBBBBBBBBBBB")
+    with pytest.raises(SessionError) as got:
+        store.timeline("01BBBBBBBBBBBBBBBBBBBBBBBB")
+    assert str(got.value) == str(expected.value)
