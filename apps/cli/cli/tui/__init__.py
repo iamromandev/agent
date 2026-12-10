@@ -13,6 +13,18 @@ from src.runtime import NEW, StartChoice, build_runtime
 __all__ = ["NEW", "StartChoice", "installed_command_names", "run"]
 
 
+def _prefs_and_themes(workspace: Path, prefs: Any) -> tuple[Any, list[Any]]:
+    """The custom theme files, and `prefs` with their launch warnings added (they show with the others)."""
+    import dataclasses
+
+    from textual.theme import BUILTIN_THEMES
+
+    from cli.tui.themes import global_themes_dir, load_themes, project_themes_dir
+
+    themes, warnings = load_themes(global_themes_dir(), project_themes_dir(workspace), BUILTIN_THEMES)
+    return dataclasses.replace(prefs, warnings=(*prefs.warnings, *warnings)), themes
+
+
 def installed_command_names(found: Sequence[tuple[Any, Any]] | None = None) -> frozenset[str]:
     """The slash-command names of the installed plugins (`--shared` refuses them: the daemon offers no plugins).
     A broken plugin, one without `commands` or a raising `commands()` is ignored; settings switches are not read."""
@@ -48,7 +60,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
     from cli.tui.prefs import load_prefs
 
     rt = build_runtime(workspace, BUILTINS, model=model, checkpoints=True, images=True)
-    prefs = load_prefs(rt.root)
+    prefs, themes = _prefs_and_themes(rt.root, load_prefs(rt.root))
 
     async def save_theme_here(name: str) -> None:  # the write is the agent's own: the config watch does not react
         await asyncio.to_thread(save_theme, name, watch=rt.config_watch)
@@ -90,6 +102,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             plugins=rt.plugins,
             providers=rt.providers,
             prefs=prefs,
+            themes=themes,
             save_theme=save_theme_here,
         )
     except BaseException:
@@ -126,13 +139,15 @@ def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = No
         return 1
     from cli.tui.prefs import load_prefs
 
+    prefs, themes = _prefs_and_themes(ws, load_prefs(ws, report_unreadable=True))  # read here: no runtime in this mode
     port = RemotePort(socket, ws)
     app = AgentApp(
         port,
         start=start,
         model=model,
         plugin_command_names=installed_command_names(),
-        prefs=load_prefs(ws, report_unreadable=True),  # read here: no runtime in this mode
+        prefs=prefs,
+        themes=themes,
         save_theme=port.save_theme,  # the daemon writes, under its own config watch
     )
     app.run()

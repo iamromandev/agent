@@ -14,6 +14,7 @@ import pytest
 from cli.tui import NEW, StartChoice
 from cli.tui.app import AgentApp
 from cli.tui.prefs import Prefs
+from cli.tui.themes import CustomTheme
 from sdk.guardrails.setup import Guardrails
 from sdk.plugins import PluginContext
 from sdk.provider import Message, ProviderEvent
@@ -75,6 +76,16 @@ class Terminals:
         return manager
 
 
+@pytest.fixture(autouse=True)
+def _ansi_palette():
+    """The palette is process-wide: every test starts and ends on the ANSI one."""
+    from cli.tui import styles
+
+    styles.set_palette(styles.ANSI)
+    yield
+    styles.set_palette(styles.ANSI)
+
+
 @pytest.fixture
 async def terminal_pool(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Terminals]:
     """Managers for the test; each is closed afterwards and every process it started must be gone."""
@@ -132,6 +143,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         plugins: Plugins | None = None,
         providers: ProvidersSetup | None = None,
         prefs: Prefs | None = None,
+        themes: Sequence[CustomTheme] = (),
         save_theme: Callable[[str], Awaitable[None]] | None = None,
     ) -> AgentApp:
         """Wired like `cli.tui.run`: sessions are saved under the test's own sessions folder."""
@@ -201,6 +213,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             plugins=plugins,
             providers=providers,
             prefs=prefs,
+            themes=themes,
             save_theme=save_theme,
         )
 

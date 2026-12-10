@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import ClassVar
 
 from rich.text import Text
@@ -34,18 +34,23 @@ class ThemePicker(ModalScreen[str | None]):
     BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Cancel", show=False)]
     AUTO_FOCUS = "OptionList"
 
-    def __init__(self, names: Sequence[str], current: str) -> None:
+    def __init__(self, names: Sequence[str], current: str, sources: Mapping[str, str] | None = None) -> None:
         super().__init__()
         self.names = list(names)
         self.current = current
+        self.sources = sources or {}  # custom theme name -> "global" or "project"
         self.failed: str | None = None  # why a preview could not be applied (the picker then closes)
 
     def compose(self) -> ComposeResult:
         with Vertical():
             yield Label("Theme (Enter to apply and save, Esc to cancel; * is the current one)")
-            yield OptionList(
-                *(Option(Text(f"{'* ' if name == self.current else '  '}{escape_display(name[:NAME_SHOWN])}"), id=str(n)) for n, name in enumerate(self.names))
-            )
+            yield OptionList(*(Option(self._row(name), id=str(n)) for n, name in enumerate(self.names)))
+
+    def _row(self, name: str) -> Text:
+        row = Text(f"{'* ' if name == self.current else '  '}{escape_display(name[:NAME_SHOWN])}")
+        if name in self.sources:
+            row.append(f" ({escape_display(self.sources[name])})")
+        return row
 
     def on_mount(self) -> None:
         picker = self.query_one(OptionList)

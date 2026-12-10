@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import pytest
+from cli.tui import styles
 from cli.tui.prefs import Prefs, load_prefs
 from cli.tui.screens.themes import ThemePicker
+from cli.tui.themes import CustomTheme
 from cli.tui.widgets.transcript import NoticeEntry
+from rich.style import Style
 from src.testing.daemon import data_home, serve
 from textual.app import App
+from textual.color import Color as TextualColor
 from textual.screen import ModalScreen
+from textual.theme import BUILTIN_THEMES, Theme
+from textual.widgets import OptionList
 
 from tests.tui.conftest import AppFactory, type_and_send, until
 
@@ -256,3 +262,70 @@ async def test_in_shared_mode_the_theme_is_saved_by_the_daemon(serve, tmp_path, 
         await until(pilot, lambda: json.loads(settings.read_text()).get("tui") == {"theme": "dracula"})
         assert app.theme == "dracula"
         assert served.daemon.rt.config_guard.changes == []
+
+
+def _custom(name: str = "acme", source="project") -> CustomTheme:
+    return CustomTheme(Theme(name=name, primary="#112233", warning="#abcdef", error="#fedcba"), source)
+
+
+async def test_a_custom_theme_is_selectable_by_command_and_by_settings(make_app: AppFactory) -> None:
+    # Bug caught: custom themes are not registered before the launch theme is picked (R6, AC9).
+    app = make_app(themes=[_custom()], prefs=_prefs(glob="acme"), save_theme=Saver())
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert app.theme == "acme"
+    saver = Saver()
+    app = make_app(themes=[_custom()], save_theme=saver)
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/theme acme")
+        await until(pilot, lambda: saver.saved == ["acme"])
+        assert app.theme == "acme"
+
+
+async def test_the_picker_marks_custom_themes_with_their_source_as_plain_text(make_app: AppFactory) -> None:
+    # Bug caught: the source label is missing, or a theme name is parsed as markup.
+    app = make_app(themes=[_custom("acme", "global"), _custom("proj", "project")])
+    async with app.run_test() as pilot:
+        await _open(app, pilot)
+        rows = [str(o.prompt) for o in app.screen.query_one(OptionList).options]
+        assert any(r.strip().startswith("acme") and r.endswith("(global)") for r in rows)
+        assert any(r.strip().startswith("proj") and r.endswith("(project)") for r in rows)
+        assert not any(r.endswith(")") for r in rows if "nord" in r)
+
+
+async def test_notices_follow_the_chosen_theme_and_stay_ansi_otherwise(make_app: AppFactory) -> None:
+    # Bug caught: the palette changes without a chosen theme (NFR4), or does not follow /theme (AC12).
+    app = make_app(save_theme=Saver())
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert styles.palette() is styles.ANSI
+        await type_and_send(pilot, "/theme dracula")
+        await until(pilot, lambda: styles.palette() is not styles.ANSI)
+        await type_and_send(pilot, "/theme bogus")
+        await until(pilot, lambda: any("bogus" in n for n in _notices(app)))
+        last = list(app.query(NoticeEntry))[-1]
+        mark = last.gutter_mark
+        assert mark is not None and isinstance(mark.style, Style) and mark.style.color is not None
+        assert mark.style.color.name == TextualColor.parse(BUILTIN_THEMES["dracula"].error).hex6.lower()
+
+
+async def test_escape_in_the_picker_returns_the_palette_to_ansi_when_no_theme_was_chosen(make_app: AppFactory) -> None:
+    # Bug caught: a previewed palette sticks after Esc (NFR4).
+    app = make_app()
+    async with app.run_test() as pilot:
+        await _open(app, pilot)
+        await pilot.press("down")
+        await until(pilot, lambda: styles.palette() is not styles.ANSI)
+        await pilot.press("escape")
+        await until(pilot, lambda: not isinstance(app.screen, ThemePicker))
+        await until(pilot, lambda: styles.palette() is styles.ANSI)
+
+
+async def test_mounting_without_a_chosen_theme_resets_a_stale_palette_to_ansi(make_app: AppFactory) -> None:
+    # Bug caught: a palette left by an earlier app in the process colours a new app that chose no theme (NFR4).
+    styles.set_palette(styles.palette_of(BUILTIN_THEMES["dracula"]))
+    assert styles.palette() is not styles.ANSI
+    app = make_app()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        assert styles.palette() is styles.ANSI

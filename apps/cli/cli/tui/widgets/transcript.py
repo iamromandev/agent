@@ -26,14 +26,13 @@ from textual.widgets import Collapsible, Markdown, Static
 from textual.widgets.markdown import MarkdownStream
 
 from cli.tui.styles import (
-    ACCENT,
     ICONS,
     MARK_USER,
-    NOTICE,
     Outcome,
     ansi_output,
     diff_theme,
     notice_text,
+    palette,
     tool_title,
 )
 
@@ -122,7 +121,7 @@ class AssistantEntry(GutterMark, Markdown):
     def __init__(self, text: str = "") -> None:
         # model text must not open the browser by itself
         super().__init__(text, open_links=False)
-        self.gutter_mark = Text("● ", ACCENT)
+        self.gutter_mark = Text("● ", palette().accent)
         self.text = text
         self._stream: MarkdownStream | None = None
 
@@ -164,7 +163,7 @@ class NoticeEntry(GutterMark, Static):
 
     def __init__(self, level: Literal["info", "warn", "error"], text: str, icon: str | None = None) -> None:
         rendered = notice_text(level, text, icon)
-        style = NOTICE[level]
+        style = palette().notice[level]
         super().__init__(Text(text, style))
         self.gutter_mark = Text(f"{icon or ICONS[level]} ", style)
         self.text = rendered.plain

@@ -125,6 +125,8 @@ from cli.tui.screens.permission_trust import PermissionTrustScreen
 from cli.tui.screens.sessions import SessionPicker
 from cli.tui.screens.themes import ThemePicker
 from cli.tui.screens.usage import UsageScreen
+from cli.tui.styles import ANSI, palette_of, set_palette
+from cli.tui.themes import CustomTheme
 from cli.tui.widgets.attachment_panel import AttachmentPanel
 from cli.tui.widgets.chat_input import PLACEHOLDER, ChatInput, InputRow
 from cli.tui.widgets.command_suggestions import CommandSuggestions
@@ -307,6 +309,7 @@ class AgentApp(App[None]):
         plugin_command_names: frozenset[str] = frozenset(),
         model: str | None = None,
         prefs: Prefs | None = None,
+        themes: Sequence[CustomTheme] = (),
         save_theme: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         super().__init__()
@@ -334,6 +337,8 @@ class AgentApp(App[None]):
         self.prefs = prefs  # the `tui` key of the settings files (None: none were read)
         self._save_theme = save_theme  # None: there is no settings file to save to in this mode
         self._theme_picking = False
+        self._custom_themes = tuple(themes)  # registered at mount, before the launch theme is picked
+        self._theme_chosen = False  # the palette follows the theme only once settings or /theme chose one
         self.commands = commands if commands is not None else Commands({}, ())
         self._shown_command_warnings: set[str] = set()  # the daemon's command warnings already in the transcript
         self.skills = skills if skills is not None else Skills({}, ())
@@ -420,6 +425,10 @@ class AgentApp(App[None]):
         yield StatusBar()
 
     def on_mount(self) -> None:
+        for custom in self._custom_themes:
+            self.register_theme(custom.theme)
+        self.theme_changed_signal.subscribe(self, lambda _theme: self._sync_palette())
+        self._sync_palette()  # ANSI unless a theme is chosen: the palette is process-wide, so reset it first
         self._apply_launch_theme()
         status = self.query_one(StatusBar)
         status.model = escape_display(self.port.model)
@@ -945,6 +954,13 @@ class AgentApp(App[None]):
     def _set_theme(self, name: str) -> None:
         self.theme = name
 
+    def _sync_palette(self) -> None:
+        """ANSI colours until a theme was chosen (or is being previewed); then the theme's own."""
+        if self._theme_chosen or self._theme_picking:
+            set_palette(palette_of(self.current_theme))
+        else:
+            set_palette(ANSI)
+
     def _apply_launch_theme(self) -> None:
         """The theme the settings name (project, then global), before the first paint; with none, Textual's default
         stays. Warnings (a bad name, a bad `tui` key) join the launch warnings."""
@@ -954,8 +970,10 @@ class AgentApp(App[None]):
         self._permission_warnings = (*self._permission_warnings, *self.prefs.warnings, *warnings)
         if chosen is None:
             return
+        self._theme_chosen = True
         try:
             self._set_theme(chosen)
+            self._sync_palette()
         except Exception as error:
             self._permission_warnings = (*self._permission_warnings, f"theme '{escape_display(chosen[:64])}' not applied: {_reason(error)}")
 
@@ -979,7 +997,7 @@ class AgentApp(App[None]):
         transcript = self.query_one(Transcript)
         previous = self.theme
         try:
-            picker = ThemePicker(names, previous)
+            picker = ThemePicker(names, previous, {c.theme.name: c.source for c in self._custom_themes})
             chosen = await self.push_screen_wait(picker)
             if picker.failed is not None:
                 await transcript.add_notice("warn", f"theme not applied: {_reason(picker.failed)}")
@@ -992,6 +1010,7 @@ class AgentApp(App[None]):
             await transcript.add_notice("error", f"Theme switch failed: {_reason(error)}")
         finally:
             self._theme_picking = False
+            self._sync_palette()
 
     async def _apply_theme(self, name: str, previous: str) -> None:
         """Switch to `name` and save it as the user's theme. A theme that cannot be applied is undone with one
@@ -999,6 +1018,8 @@ class AgentApp(App[None]):
         transcript = self.query_one(Transcript)
         try:
             self._set_theme(name)
+            self._theme_chosen = True
+            self._sync_palette()
         except Exception as error:
             with contextlib.suppress(Exception):
                 self._set_theme(previous)
