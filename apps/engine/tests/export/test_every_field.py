@@ -24,6 +24,7 @@ PASSWORD = "hunter2hunter2"
 PAYLOADS = {
     "token": (f"x {TOKEN} y", TOKEN),
     "password": (f"password={PASSWORD}", PASSWORD),
+    "bearer": ("curl -H 'Authorization: Bearer s3cr3t0123456789abcdef'", "s3cr3t0123456789abcdef"),
     "surrogate": ("a\ud800b", "\ud800"),
 }
 

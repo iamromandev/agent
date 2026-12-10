@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sdk.guardrails.setup import prepare as prepare_guard
 from sdk.provider import (
     Done,
     Message,
@@ -18,7 +19,7 @@ from sdk.provider import (
 )
 from sdk.tools.base import Tool, ToolContext
 from src.compaction import message_tokens
-from src.events import AgentEvent, Notice, UsageUpdate
+from src.events import AgentEvent, Notice, ToolFinished, UsageUpdate
 from src.loop import Agent
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools
@@ -155,3 +156,27 @@ async def test_a_reply_that_was_never_recorded_does_not_hide_the_next_message_af
 
 
 # --- colored display copy: the model and the session file only get the plain text ------------
+
+
+# --- redaction of an Authorization header (bearer-redaction AC7) -----------------------------
+
+
+async def test_authorization_credential_is_redacted_in_result_event_and_session(workspace: Path, tmp_path: Path) -> None:
+    # Bug caught: the new pass is not in the pipeline the loop uses, so the credential reaches the model,
+    # the transcript or the session file, or `/guardrails` does not count it.
+    (workspace / "h.txt").write_text("> Authorization: Bearer abcdefgh12345678\n")
+    guard = prepare_guard(workspace, None, None, {}, home=tmp_path / "home")
+    ctx = ToolContext(workspace=workspace, bash_timeout=5.0, guard=guard)
+    agent, _, recorder = make_agent(ctx, [reply(call("read", path="h.txt")), reply(TextDelta("ok"))])
+    events = Events()
+
+    await agent.run_turn("go", events)
+
+    expected = "Authorization: Bearer [redacted:bearer-token]"
+    tool = next(m for m in agent.history if m.role == "tool")
+    assert "abcdefgh12345678" not in tool.content and expected in tool.content
+    (finished,) = events.of(ToolFinished)
+    assert "abcdefgh12345678" not in finished.result.output and expected in finished.result.output
+    saved = next(m for m in recorded(recorder) if m.role == "tool")
+    assert "abcdefgh12345678" not in saved.content and expected in saved.content
+    assert guard.redactions == 1

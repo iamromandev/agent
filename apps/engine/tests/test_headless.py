@@ -175,6 +175,16 @@ async def test_piped_secret_is_redacted_and_attached_as_untrusted_stdin(guard: G
     assert guard.redactions == 1
 
 
+async def test_piped_authorization_header_is_redacted_and_counted(guard: Guardrails) -> None:
+    # Bug caught: the credential of an Authorization header reaches the prompt, or is not counted.
+    piped = io.BytesIO(b"> Authorization: Bearer abcdefgh12345678\n")
+    stdin = read_piped_stdin(piped, is_tty=False, guard=guard)
+    prompt = build_prompt("summarize", stdin, commands(), set())
+    assert "abcdefgh12345678" not in prompt
+    assert "Authorization: Bearer [redacted:bearer-token]" in prompt
+    assert guard.redactions == 1
+
+
 @pytest.mark.parametrize(
     "raw",
     [b"\x00\x01", b"ok\xff\xfe", ("x" * (STDIN_LIMIT + 1)).encode()],
