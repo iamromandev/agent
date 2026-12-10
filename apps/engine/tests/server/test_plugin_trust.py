@@ -63,6 +63,7 @@ async def test_the_daemons_global_trust_notice_says_when_items_return_at_the_nex
     opened = await served.open(client)
     (ask,) = [a for a in opened["snapshot"]["asks"] if a["kind"] == "global_trust"]
     stream = served.stream(client, opened["session_id"])
+    await stream.until(lambda s: bool(s.messages))  # attached before the answer, so the notice streams live
 
     resp = await client.post(f"/v1/asks/{ask['ask_id']}", json={"trust": True})
 
