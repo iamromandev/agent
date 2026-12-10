@@ -8,6 +8,7 @@ import functools
 import logging
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Literal
 
 from sdk.events import ToolProgress
+from sdk.guardrails.paths import strip_firmlink
 from sdk.guardrails.setup import Guardrails, guard_of
 from sdk.images import MAX_IMAGES, ImageError, read_image_fd, size_text, sniff
 from sdk.models import (
@@ -155,6 +157,36 @@ def _help_key(key: str) -> str:
     return key[: -len("backslash")] + "\\" if key.endswith("backslash") else key
 
 
+class ExportFailure(Exception):
+    """A user-facing `/export` refusal whose text is already escaped."""
+
+
+_ESCAPE_TOKEN = re.compile(r"\\\\|\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\U[0-9a-fA-F]{8}|.", re.DOTALL)
+
+
+def _cut_escaped(text: str, limit: int) -> str:
+    """The longest prefix of already escaped `text` with at most `limit` characters that never ends inside a
+    `\\xNN`, `\\uNNNN` or `\\UNNNNNNNN` escape."""
+    out = 0
+    for match in _ESCAPE_TOKEN.finditer(text):
+        if match.end() > limit:
+            break
+        out = match.end()
+    return text[:out]
+
+
+def _export_inside(parent: Path, root: Path) -> Path | None:
+    """`parent` relative to `root` when it lies inside, compared as the guardrails compare paths (no macOS
+    `/System/Volumes/Data` prefix, case-insensitive on macOS); None when outside."""
+    a, b = strip_firmlink(str(parent)), strip_firmlink(str(root))
+    if sys.platform == "darwin":
+        a, b = a.lower(), b.lower()
+    b = b.rstrip("/")
+    if a != b and not a.startswith(b + "/"):
+        return None
+    return Path(strip_firmlink(str(parent))[len(strip_firmlink(str(root)).rstrip("/")) :].lstrip("/"))
+
+
 def help_text(keymap: Keymap) -> str:
     """The key and command help; every key named is the one the action has in `keymap`."""
 
@@ -168,7 +200,7 @@ def help_text(keymap: Keymap) -> str:
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
         "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
         "/mcp MCP servers and their tools · /permissions saved permission rules · "
-        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
     )
 
 
@@ -1148,6 +1180,79 @@ class AgentApp(App[None]):
         for level, text in self._local().rename(rest):
             await transcript.add_notice(level, text)
 
+    async def _export_command(self, rest: str) -> None:
+        """`/export [md|json] [path]`: write the saved session as redacted Markdown or JSON into the workspace. Allowed
+        while busy (it only reads the session file); it touches no history, undo log or recorder."""
+        transcript = self.query_one(Transcript)
+        usage = "usage: /export [md|json] [path]"
+        try:
+            tokens = shlex.split(rest)
+        except ValueError:
+            await transcript.add_notice("warn", usage)
+            return
+        explicit: str | None = None
+        if tokens and tokens[0].lower() in ("md", "json"):
+            explicit = tokens.pop(0).lower()
+        if len(tokens) > 1:
+            await transcript.add_notice("warn", usage)
+            return
+        suffix = Path(tokens[0]).suffix.lower() if tokens else ""
+        by_extension = {".md": "md", ".json": "json"}.get(suffix)
+        if explicit is not None and by_extension not in (None, explicit):
+            shown = escape_display(tokens[0][:100])
+            await transcript.add_notice("warn", f"/export: {shown} does not match the format {explicit}")
+            return
+        fmt = explicit or by_extension or "md"
+        host = self.host
+        session_id = host.session_id
+        if not session_id or host.store is None:
+            await transcript.add_notice("warn", "/export: nothing to export yet")
+            return
+        root = host.workspace.resolve()
+        guard = host.guard
+        store = host.store
+        try:
+            text, count = await asyncio.to_thread(self._export_session, store, session_id, root, guard, fmt, tokens)
+        except Exception as error:
+            if not isinstance(error, ExportFailure):
+                logging.getLogger(__name__).exception("unexpected error while exporting")
+            # An ExportFailure text is already escaped by the engine (its paths); anything else is escaped here.
+            shown = _cut_escaped(str(error), 300) if isinstance(error, ExportFailure) else escape(str(error)[:200])
+            await transcript.add_notice("warn", f"/export: {shown}")
+            return
+        await transcript.add_notice(
+            "info", f"exported session {session_id[:8]} to {escape_display(text)} ({'JSON' if fmt == 'json' else 'Markdown'}, {count} messages)"
+        )
+
+    @staticmethod
+    def _export_session(
+        store: SessionStore, session_id: str, root: Path, guard: Guardrails, fmt: str, tokens: list[str]
+    ) -> tuple[str, int]:
+        """The `/export` worker: build, render and write; returns (path shown, message count). Raises on any refusal."""
+        from src.export.document import RedactionFailed, build_document, guard_redact
+        from src.export.jsonfmt import render_json
+        from src.export.markdown import render_markdown
+        from src.export.write import ExportWriteError, write_export
+        from src.session import SessionError
+        from src.session.timeline import MessageEntry
+
+        raw = Path(tokens[0]).expanduser() if tokens else Path(f"session-{session_id[:8]}.{fmt}")
+        candidate = raw if raw.is_absolute() else root / raw
+        parent = candidate.parent.resolve(strict=False)
+        inside = _export_inside(parent, root)
+        if inside is None:
+            raise ExportFailure(f"{escape_display(str(raw)[:60])} is outside the workspace")
+        target = parent / candidate.name
+        try:
+            info, timeline, unrecorded = store.timeline(session_id)
+            count = sum(isinstance(entry, MessageEntry) for entry in timeline.entries)
+            doc = build_document(info, timeline, unrecorded, guard_redact(guard), str(root))
+            rendered = render_json(doc) if fmt == "json" else render_markdown(doc)
+            write_export(target, rendered, force=None, is_protected=guard.paths.is_protected)
+        except (SessionError, RedactionFailed, ExportWriteError) as error:
+            raise ExportFailure(str(error)) from None
+        return str(inside / candidate.name), count
+
     async def _fork_command(self, rest: str) -> None:
         """`/fork`: take the switch claim and fork in a worker (which releases the claim)."""
         transcript = self.query_one(Transcript)
@@ -1739,6 +1844,10 @@ class AgentApp(App[None]):
                 await self._diff_command(rest)
             case "/usage":
                 await self._usage_command(rest)
+            case "/export" if self.shared:
+                await self._refuse_shared()
+            case "/export":
+                await self._export_command(rest)
             case "/tasks" if self.shared:
                 await self._refuse_shared()
             case "/tasks":
