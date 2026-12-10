@@ -47,6 +47,7 @@ EDIT_REFUSALS = [
     ("bin.dat", "abc", "y", "bin.dat is binary or not UTF-8", "binary"),
     ("a.txt", "", "x", "old_string must not be empty", "empty old_string"),
     ("a.txt", "one", "[redacted:env:TOKEN]", PLACEHOLDER_REFUSAL, "redaction placeholder"),
+    ("a.txt", "one", "[redacted:bearer-token]", PLACEHOLDER_REFUSAL, "redaction placeholder"),
     ("a.txt", "one", "\ud800", "new_string is not valid UTF-8 text", "invalid text"),
     ("a.txt", "zzz", "x", "old_string not found in a.txt", "not found"),
     ("dup.txt", "x", "y", "old_string occurs 2 times in dup.txt; add context or set replace_all", "ambiguous"),

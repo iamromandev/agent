@@ -191,6 +191,8 @@ def _password_is_no_secret(text: str, key: int, bare: re.Match[str]) -> bool:
     `password` starts."""
     value = bare.group()
     lowered = value.lower()
+    if PLACEHOLDER in value:  # a value an earlier pass cut into (`name[redacted:env:X](`): the first run saw it whole
+        return True
     if all(part in _NOT_SECRETS for part in lowered.split("|")):
         return True
     if value[0] in "{[(<" or value.startswith("%("):  # a structure, a placeholder `<redacted>`, `%(pw)s`
@@ -237,8 +239,11 @@ _OPENING = re.compile(r"(\\*+)([\"']?)")  # at the start of a value: backslashes
 # A bare value is read up to `_BARE_CHECK` characters for the checks that can reject it, and to its end only when it
 # is a secret: a text of many keys without a space in between must not read to its end from each of them.
 _BARE_CHECK = 256
-_BARE = re.compile(rf"[^\s\"',;)\]}}>]{{1,{_BARE_CHECK}}}")
-_BARE_REST = re.compile(r"[^\s\"',;)\]}>]*+")
+# A bare password value ends at whitespace, a quote, `,;)]}>` and a backslash (an escaped line end `\\r\\n` or quote
+# `\\"` in a repr); leading backslashes belong to it. `&` and `|` stay inside: a password may hold one, so the rest of a
+# query is hidden too rather than a password's tail leaking (and `str|None` is read whole).
+_BARE = re.compile(rf"\\*+[^\s\"',;)\]}}>\\]{{1,{_BARE_CHECK}}}")
+_BARE_REST = re.compile(r"[^\s\"',;)\]}>\\]*+")
 _QUOTE_RUN = {
     '"': re.compile(r'(?<!\\)(\\*+)"|\n'),
     "'": re.compile(r"(?<!\\)(\\*+)'|\n"),
@@ -320,6 +325,116 @@ def _password_pass() -> _Pass:
     return _Pass("password", scan)
 
 
+# The header name, then the key's closing quote (`Authorization"`, any escaping) and `:`, `=`, or, only after a quoted
+# key, `,` and `=>` (`setHeader("Authorization", "Bearer ..."`, `"Authorization" => "Bearer ..."`, a Python tuple), or a
+# bare `:`/`=`. Then an optional `[` or `(` (Go prints `map[Authorization:[Bearer x]]`), the value's opening quote (a
+# `b` prefix before it is Python bytes) and the scheme.
+_AUTH_HEAD = re.compile(
+    r"(?:proxy-)?authorization(?:\\*+[\"'][ \t]*(?:=>|[=:,])|\\*+[ \t]*[=:])[ \t]*(?:[\[(][ \t]*)?"
+    r"(?P<open>(?:b(?=\\*+[\"']))?\\*+[\"']?)"
+    r"(?P<scheme>bearer|basic|token)[ \t]+",
+    re.IGNORECASE,
+)
+_AUTH_MIN = MIN_SECRET_LENGTH
+# An unquoted credential ends where a header, a parameter or an escape follows: `\r\n` or `\"` in a repr, `&`, `|`.
+_AUTH_STOP = r"\s\"',;)\]}>\\&|"
+_AUTH_BARE = re.compile(rf"[^{_AUTH_STOP}]{{1,{_BARE_CHECK}}}")
+_AUTH_REST = re.compile(rf"[^{_AUTH_STOP}]*+")
+# A name with an underscore in capitals (`YOUR_TOKEN`) or a bare word is a placeholder, not a credential; so is a
+# hyphenated one with a placeholder word (`YOUR-TOKEN-HERE`, `OAUTH-TOKEN`: base32 groups `ABCD-EFGH` are not), a
+# lower-case phrase of placeholder words (`your_token_here`) and a run of one character (`xxxxxxxx`, `********`).
+_CAPS_NAME = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|TOKEN|KEY|SECRET|APIKEY|PASSWORD|CREDENTIALS?")
+_NAME_WORDS = frozenset(
+    {"your", "my", "the", "token", "key", "secret", "here", "xxx", "api", "apikey", "access", "auth", "oauth"}
+    | {"bearer", "password", "credential", "credentials", "placeholder", "example", "value", "insert", "replace"}
+    | {"jwt", "id"}
+)
+_WORD_NAME = re.compile(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+")
+_ONE_CHAR = re.compile(r"(.)\1*", re.DOTALL)
+
+
+def _is_placeholder_name(value: str) -> bool:
+    if _CAPS_NAME.fullmatch(value) or _ONE_CHAR.fullmatch(value):
+        return True
+    if _WORD_NAME.fullmatch(value) is None:
+        return False
+    words = re.split(r"[-_]", value.lower())
+    if value.isupper():  # one placeholder word is enough: `YOUR-TOKEN-HERE`, `OAUTH-TOKEN`
+        return any(word in _NAME_WORDS for word in words)
+    # lower case only: every word must be one (`your_token_here`); a mixed-case value is a token
+    return value == value.lower() and all(word in _NAME_WORDS for word in words)
+
+
+def _auth_value(text: str, head: re.Match[str]) -> tuple[int, int] | None:
+    """The span of the credential after an auth header head, or None when it is not a secret."""
+    position = head.end()
+    if position >= len(text):
+        return None
+    opening = head.group("open")
+    quote = opening[-1] if opening[-1:] in ("'", '"') else ""
+    backslashes = opening[: len(opening) - len(quote)].removeprefix("b")
+    if (backslashes and not quote) or (quote == "'" and backslashes):
+        return None
+    inner = ""  # the credential's own quotes after the scheme (`Bearer "abc"`), when the header's value has none
+    if not quote and text[position] in "'\"":
+        inner = text[position]
+        position += 1
+        if position >= len(text):
+            return None
+    first = text[position]
+    if (
+        text.startswith(PLACEHOLDER, position)
+        or first in "${<[("
+        or text.startswith(("%(", "#{", "\\("), position)
+        or first.isspace()
+    ):
+        return None
+    if quote:
+        if first == quote:
+            return None
+        end = _closing_quote(text, position, quote, len(backslashes))
+        checked = text[position : min(end, position + _BARE_CHECK)]
+    else:
+        bare = _AUTH_BARE.match(text, position)
+        if bare is None:
+            return None
+        rest = _AUTH_REST.match(text, bare.end())
+        assert rest is not None
+        end = rest.end()
+        checked = bare.group()
+        if inner and (not first.isalnum() or text[end : end + 1] != inner):
+            return None  # `"Bearer "+token+"`: a quote that closes the header's own string, not a credential's
+    if end - position < _AUTH_MIN or (end - position <= _BARE_CHECK and _is_placeholder_name(checked)):
+        return None
+    return position, end
+
+
+def _auth_header_pass() -> _Pass:
+    """The credential of an `Authorization` / `Proxy-Authorization` header (Bearer, token, Basic), replaced."""
+    bearer, basic = _placeholder("bearer-token"), _placeholder("basic-auth")
+
+    def scan(text: str, counter: list[int]) -> str:
+        out: list[str] = []
+        done = 0
+        position = 0
+        while (head := _AUTH_HEAD.search(text, position)) is not None:
+            position = head.end()
+            span = _auth_value(text, head)
+            if span is None:
+                continue
+            start, end = span
+            out.append(text[done:start])
+            out.append(basic if head.group("scheme").lower() == "basic" else bearer)
+            counter[0] += 1
+            done = position = end
+        if not out:
+            return text
+        out.append(text[done:])
+        return "".join(out)
+
+    return _Pass("authorization", scan)
+
+
 # Order matters: the PEM block goes first (its body may hold anything), `sk-ant-` before the general `sk-`.
 # Only `sk-` keeps a check on what comes before it (`task-<20 letters>` is no key): a lookbehind after the literal,
 # so the search still skips ahead to the next `sk-`, and a rejected one never hides a real key behind it
@@ -347,6 +462,7 @@ _PASSES: tuple[_Pass, ...] = (
         ("v",),
         re.IGNORECASE,
     ),
+    _auth_header_pass(),  # after the token passes, so a GitHub token or JWT keeps its own kind
     _password_pass(),
 )
 
