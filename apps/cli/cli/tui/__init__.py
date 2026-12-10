@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -41,10 +42,17 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
     from src.host.port import LocalPort
     from src.host.session import SessionHost
     from src.mentions_index import FileIndex
+    from src.preferences import save_theme
 
     from cli.tui.app import BUILTINS, AgentApp
+    from cli.tui.prefs import load_prefs
 
     rt = build_runtime(workspace, BUILTINS, model=model, checkpoints=True, images=True)
+    prefs = load_prefs(rt.root)
+
+    async def save_theme_here(name: str) -> None:  # the write is the agent's own: the config watch does not react
+        await asyncio.to_thread(save_theme, name, watch=rt.config_watch)
+
     try:
         # The live session; the app drives it through the in-process port.
         host = SessionHost(
@@ -81,6 +89,8 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             held=rt.held,
             plugins=rt.plugins,
             providers=rt.providers,
+            prefs=prefs,
+            save_theme=save_theme_here,
         )
     except BaseException:
         rt.abort()  # the app could not be built, so it can never close them
@@ -114,6 +124,16 @@ def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = No
     except (RunDirError, OSError, TimeoutError) as exc:
         print(f"agent --shared: {exc}", file=sys.stderr)
         return 1
-    app = AgentApp(RemotePort(socket, ws), start=start, model=model, plugin_command_names=installed_command_names())
+    from cli.tui.prefs import load_prefs
+
+    port = RemotePort(socket, ws)
+    app = AgentApp(
+        port,
+        start=start,
+        model=model,
+        plugin_command_names=installed_command_names(),
+        prefs=load_prefs(ws, report_unreadable=True),  # read here: no runtime in this mode
+        save_theme=port.save_theme,  # the daemon writes, under its own config watch
+    )
     app.run()
     return app.return_code or 0

@@ -22,6 +22,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from src import preferences
 from src.compaction import turn_starts
 from src.host.asks import answer_from_wire
 from src.host.events import TurnOutcome
@@ -63,6 +64,10 @@ class MessageBody(_Body):
 
 class ModeBody(_Body):
     mode: Mode
+
+
+class ThemeBody(_Body):
+    theme: str
 
 
 class ModelBody(_Body):
@@ -469,6 +474,21 @@ def build_app(daemon: Daemon) -> ASGIApp:
             case _:
                 raise ApiError(404, "unknown ask")
 
+    async def save_theme_route(request: Request) -> Response:
+        """Save `tui.theme` in the global settings file under the daemon's own config watch (R18): a client's own
+        write would be a background change to the daemon's guard."""
+        client_of(request)
+        named: ThemeBody = await body(request, ThemeBody)
+        # A reason names a path from the environment: cut, then escaped here, so the wire carries no control
+        # characters. Escaped text is printable ASCII, so the app's own escape leaves it as it is.
+        try:
+            await asyncio.to_thread(preferences.save_theme, named.theme, watch=daemon.rt.config_watch)
+        except ValueError as exc:
+            raise ApiError(400, escape(str(exc)[:200])) from None
+        except OSError as exc:
+            raise ApiError(500, escape(str(exc)[:200])) from None
+        return Response(status_code=204)
+
     async def stop(request: Request) -> Response:
         asyncio.get_running_loop().call_soon(daemon.request_stop)  # after this response is on its way
         return JSONResponse({"stopping": True}, status_code=202)
@@ -491,6 +511,7 @@ def build_app(daemon: Daemon) -> ASGIApp:
         Route("/v1/models", handler(models), methods=["GET"]),
         Route("/v1/model-length", handler(model_length), methods=["GET"]),
         Route("/v1/files/suggest", handler(suggest), methods=["GET"]),
+        Route("/v1/preferences/theme", handler(save_theme_route), methods=["POST"]),
         Route("/v1/asks/{ask_id}", handler(answer), methods=["POST"]),
         Route("/v1/stop", handler(stop), methods=["POST"]),
     ]

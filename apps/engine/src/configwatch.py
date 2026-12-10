@@ -10,6 +10,8 @@ also holds its target's state, and a linked folder is walked, within the same bo
 Inside a walk, `.git` folders and `node_modules` folders below the top level are skipped: the loaders never read them.
 A trust store counts only by this workspace's entry, so another folder's trust decisions are not a change.
 The workspace `.env` is not watched: it is not a trust input (no setting it holds can trust anything).
+The two settings files are hashed without their top-level `tui` key (display preferences, nothing to trust), so a
+`/theme` save by another agent process is not a change here; a file that is not a JSON object is hashed as bytes.
 The reaction to a change lives in `configguard.py`."""
 
 from __future__ import annotations
@@ -75,6 +77,7 @@ class Entry:
     detail: str = ""  # a link's target, an errno name, an overflow count and hash
     ctime_ns: int = 0
     target: Entry | None = None  # a followed link (global and trust areas): its target's state
+    canonical: bool = False  # `digest` is a settings file's canonical hash (`tui` left out), so the size may differ
 
     def same(self, other: Entry) -> bool:
         """Is `other` the same state? A touch that leaves the bytes alone is not a change."""
@@ -82,7 +85,8 @@ class Entry:
             return False
         if self.kind == "file":
             if self.digest is not None and other.digest is not None:
-                return self.digest == other.digest and self.size == other.size
+                # a canonical digest and a raw one never match (`_hash` prefixes the canonical form)
+                return self.digest == other.digest and (self.canonical or self.size == other.size)
             return self._stamp() == other._stamp() and self.digest == other.digest
         if self.kind == "store":  # a trust store: only this workspace's entry counts (`detail` is its state)
             return self.digest == other.digest
@@ -175,10 +179,26 @@ class _Budget:
         self.left = MAX_CHECK_HASH_BYTES
 
 
-def _hash(path: Path, size: int, follow: bool, budget: _Budget) -> str | None:
-    """sha256 of a regular file. None for a file over the cap or past the check's budget (then compared by stat)."""
-    if size > MAX_HASH_BYTES or size > budget.left:
+def _canonical(raw: bytes) -> str | None:
+    """A settings file's sha256 without its top-level `tui` key (display preferences, nothing to trust: a `/theme`
+    save in another agent process must not look like a config change here), or None when it is not a JSON object
+    (then its bytes are hashed). Prefixed, so it never equals a raw digest."""
+    try:
+        data = parse_json(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            return None
+        data.pop("tui", None)
+        text = json.dumps(data, sort_keys=True, separators=(",", ":"))  # ASCII: lone surrogates are written out
+    except (ValueError, RecursionError):
         return None
+    return hashlib.sha256(b"settings\0" + text.encode("ascii")).hexdigest()
+
+
+def _hash(path: Path, size: int, follow: bool, budget: _Budget, canonical: bool = False) -> tuple[str | None, bool]:
+    """sha256 of a regular file (with `canonical`, of a settings file's `_canonical` form when it parses), and
+    whether it is that form. None for a file over the cap or past the check's budget (then compared by stat)."""
+    if size > MAX_HASH_BYTES or size > budget.left:
+        return None, False
     flags = os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW)
     fd = os.open(path, flags)
     try:
@@ -186,17 +206,24 @@ def _hash(path: Path, size: int, follow: bool, budget: _Budget) -> str | None:
         if not stat.S_ISREG(info.st_mode):
             raise OSError(errno.EINVAL, "not a regular file")
         digest = hashlib.sha256()
+        chunks: list[bytes] = []
         remaining = MAX_HASH_BYTES + 1
         while remaining > 0 and (chunk := os.read(fd, min(65536, remaining))):
             digest.update(chunk)
+            if canonical:
+                chunks.append(chunk)
             remaining -= len(chunk)
         budget.left -= MAX_HASH_BYTES + 1 - remaining
-        return digest.hexdigest()
+        if canonical and remaining > 0 and (shape := _canonical(b"".join(chunks))) is not None:
+            return shape, True
+        return digest.hexdigest(), False
     finally:
         os.close(fd)
 
 
-def _node(path: Path, info: os.stat_result, cached: Entry | None, follow: bool, budget: _Budget) -> Entry:
+def _node(
+    path: Path, info: os.stat_result, cached: Entry | None, follow: bool, budget: _Budget, canonical: bool = False
+) -> Entry:
     """A file, a folder or something else, from its stat (of the path itself, or of a followed link's target)."""
     mode = info.st_mode
     if stat.S_ISDIR(mode):
@@ -209,10 +236,10 @@ def _node(path: Path, info: os.stat_result, cached: Entry | None, follow: bool, 
         ):
             return cached  # stat-first: nothing moved, nothing is read
         try:
-            digest = _hash(path, info.st_size, follow, budget)
+            digest, shaped = _hash(path, info.st_size, follow, budget, canonical)
         except OSError as exc:
             return _error(exc, info=info)
-        return Entry("file", info.st_size, info.st_mtime_ns, info.st_ino, digest, ctime_ns=info.st_ctime_ns)
+        return Entry("file", info.st_size, info.st_mtime_ns, info.st_ino, digest, ctime_ns=info.st_ctime_ns, canonical=shaped)
     # a fifo, a socket, a device: never opened
     return Entry("error", info.st_size, info.st_mtime_ns, info.st_ino, detail="NOTREGULAR", ctime_ns=info.st_ctime_ns)
 
@@ -220,8 +247,11 @@ def _node(path: Path, info: os.stat_result, cached: Entry | None, follow: bool, 
 DirId = tuple[int, int]
 
 
-def _stat(path: Path, cache: Mapping[Path, Entry], follow: bool, budget: _Budget) -> tuple[Entry, DirId | None]:
-    """The entry of one path, and the id of the folder it is (or, followed, points to), if it is one."""
+def _stat(
+    path: Path, cache: Mapping[Path, Entry], follow: bool, budget: _Budget, canonical: bool = False
+) -> tuple[Entry, DirId | None]:
+    """The entry of one path, and the id of the folder it is (or, followed, points to), if it is one. `canonical`:
+    a settings file, hashed without its `tui` key (`_canonical`)."""
     try:
         info = os.lstat(path)
     except FileNotFoundError:
@@ -230,7 +260,7 @@ def _stat(path: Path, cache: Mapping[Path, Entry], follow: bool, budget: _Budget
         return _error(exc, path), None
     cached = cache.get(path)
     if not stat.S_ISLNK(info.st_mode):
-        entry = _node(path, info, cached, False, budget)
+        entry = _node(path, info, cached, False, budget, canonical)
         return entry, ((info.st_dev, info.st_ino) if entry.kind == "dir" else None)
     try:
         dest = os.readlink(path)
@@ -245,7 +275,7 @@ def _stat(path: Path, cache: Mapping[Path, Entry], follow: bool, budget: _Budget
     except OSError as exc:  # a loop (ELOOP) or an unreadable folder on the way
         return _error(exc, path, info), None
     previous = cached.target if cached is not None and cached.kind == "link" else None
-    target = _node(path, target_info, previous, True, budget)
+    target = _node(path, target_info, previous, True, budget, canonical)
     folder = (target_info.st_dev, target_info.st_ino) if target.kind == "dir" else None
     return Entry("link", detail=dest, target=target), folder
 
@@ -391,7 +421,8 @@ def fingerprint(watched: WatchedSet, cache: Mapping[Path, Entry]) -> dict[Path, 
             elif walk:
                 _walk(root, cache, out, follow, budget)
             else:
-                out[root] = _stat(root, cache, follow, budget)[0]
+                settings = area in ("project", "global") and root.name == "settings.json"
+                out[root] = _stat(root, cache, follow, budget, settings)[0]
         except Exception as exc:  # a bug or an odd file system: the path counts as unreadable, the check goes on
             out[root] = _error(exc)
     return out
