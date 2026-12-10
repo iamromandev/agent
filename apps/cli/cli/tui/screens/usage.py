@@ -15,24 +15,25 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Label, Static
 
-from cli.tui.styles import ACCENT, DIM, MODIFIED
+from cli.tui.styles import DIM, palette
 
 LABEL_WIDTH = 20
 
 
 def render(summary: UsageSummary) -> Text:
     text = Text(no_wrap=False, overflow="fold")
+    colours = palette()
     for label, value in summary.lines:
-        text.append(f"{label:<{LABEL_WIDTH}}", ACCENT)
+        text.append(f"{label:<{LABEL_WIDTH}}", colours.accent)
         text.append(f"{value}\n")
     if summary.empty:
         text.append(f"\n{EMPTY_TEXT}\n", DIM)
     if summary.models:
-        text.append("\nBy model\n", ACCENT)
+        text.append("\nBy model\n", colours.accent)
         for name, tokens_in, tokens_out, calls in summary.models:
             text.append(f"  {name}  in {tokens_in} · out {tokens_out} · {calls} calls\n")
     if summary.note:
-        text.append(f"\n{summary.note}\n", MODIFIED)
+        text.append(f"\n{summary.note}\n", colours.modified)
     return text
 
 

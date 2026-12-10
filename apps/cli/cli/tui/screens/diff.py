@@ -22,11 +22,21 @@ from textual.screen import Screen
 from textual.widgets import Label, OptionList, Static
 from textual.widgets.option_list import Option
 
-from cli.tui.styles import DIM, ERROR, MODIFIED, OK, PLAIN, TYPE_CHANGED
+from cli.tui.styles import DIM, PLAIN, palette
 
 Loader = Callable[[TurnDiff, DiffItem], Awaitable[FileDiff]]
-STYLES: dict[LineKind, Style] = {"add": OK, "del": ERROR, "hunk": DIM, "meta": DIM, "ctx": PLAIN}
-STATUS_STYLES = {"A": OK, "D": ERROR, "M": MODIFIED, "T": TYPE_CHANGED}
+
+
+def line_styles() -> dict[LineKind, Style]:
+    p = palette()
+    return {"add": p.ok, "del": p.error, "hunk": DIM, "meta": DIM, "ctx": PLAIN}
+
+
+def status_styles() -> dict[str, Style]:
+    p = palette()
+    return {"A": p.ok, "D": p.error, "M": p.modified, "T": p.type_changed}
+
+
 MORE_ID = "more"
 ALSO_BY_OTHER = "also changed by another session"
 MINUS = "\u2212"  # the minus sign, not a hyphen: the counts line up with `+`
@@ -37,7 +47,7 @@ def describe(item: DiffItem) -> Text:
     """One list row: status letter, escaped path, the counts that are not zero (`?` when git could not count and
     nothing else says why) and the note."""
     row = Text()
-    row.append(item.status, STATUS_STYLES[item.status])
+    row.append(item.status, status_styles()[item.status])
     row.append(f" {escape_display(item.path)}")
     counts = []
     if item.added:
@@ -58,8 +68,9 @@ def describe(item: DiffItem) -> Text:
 def body(file_diff: FileDiff) -> Text:
     """The diff pane's text."""
     text = Text(no_wrap=False, overflow="fold")
+    styles = line_styles()
     for line in render_lines(file_diff):
-        text.append(line.text + "\n", STYLES[line.kind])
+        text.append(line.text + "\n", styles[line.kind])
     if not text.plain:
         text.append("(no content changes)", DIM)
     return text
@@ -118,7 +129,7 @@ class DiffScreen(Screen[None]):
             # Up to 5,000 lines of up to 2,000 characters: turned into text away from the event loop when it is big.
             content = await asyncio.to_thread(body, loaded) if len(loaded.lines) > OFF_LOOP_LINES else body(loaded)
         except Exception as error:  # git failed, the store is gone: shown in the pane, never raised into the app
-            content = Text(f"Could not load this file: {escape(str(error)[:200])}", style=ERROR)
+            content = Text(f"Could not load this file: {escape(str(error)[:200])}", style=palette().error)
         self._show(content)
 
     def _show(self, content: Text) -> None:

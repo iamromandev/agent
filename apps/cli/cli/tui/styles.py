@@ -7,6 +7,8 @@ parsed as markup. Colors are ANSI names, so they follow the terminal palette in 
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Literal
 
@@ -14,29 +16,81 @@ from rich.cells import cell_len, set_cell_size
 from rich.color import Color
 from rich.style import Style
 from rich.text import Text
+from textual.color import Color as TextualColor
+from textual.theme import Theme
+
+Level = Literal["info", "warn", "error"]
+Outcome = Literal["ok", "error", "ended", "replayed"] | None
+
+
+@dataclass(frozen=True)
+class Palette:
+    """The colours the transcript, `/diff` and `/usage` draw with: ANSI names until a theme is chosen."""
+
+    accent: Style
+    ok: Style
+    error: Style
+    modified: Style
+    type_changed: Style
+    notice: Mapping[Level, Style]
+
 
 TOOL_NAME = Style(bold=True)
-ACCENT = Style(color="cyan")
 DIM = Style(dim=True)
-OK = Style(color="green")
-ERROR = Style(color="red")
-MODIFIED = Style(color="yellow")  # /diff: the status letters and the added/removed lines reuse OK and ERROR
-TYPE_CHANGED = Style(color="magenta")
 PLAIN = Style()
-NOTICE = {
-    "info": Style(dim=True),
-    "warn": Style(color="yellow"),
-    "error": Style(color="red", bold=True),
-}
+ANSI = Palette(
+    accent=Style(color="cyan"),
+    ok=Style(color="green"),
+    error=Style(color="red"),
+    modified=Style(color="yellow"),  # /diff: the status letters and the added/removed lines reuse ok and error
+    type_changed=Style(color="magenta"),
+    notice={"info": Style(dim=True), "warn": Style(color="yellow"), "error": Style(color="red", bold=True)},
+)
+# Aliases of ANSI for importers that do not follow the theme; drawing code reads `palette()` instead.
+ACCENT, OK, ERROR, MODIFIED, TYPE_CHANGED, NOTICE = ANSI.accent, ANSI.ok, ANSI.error, ANSI.modified, ANSI.type_changed, ANSI.notice
 ICONS = {"info": "ℹ", "warn": "⚠", "error": "✗"}  # noqa: RUF001 - the info sign is the intended glyph
 MARK_OK, MARK_ERROR, MARK_ENDED = "✓", "✗", "⏹"
 MARK_RUNNING = "⋯"
 MARK_REPLAYED = "·"  # a replayed call: the session does not keep its outcome
 MARK_USER = "› "  # noqa: RUF001 - the prompt marker is the intended glyph
 
-Level = Literal["info", "warn", "error"]
-Outcome = Literal["ok", "error", "ended", "replayed"] | None
-_MARKS = {"ok": (MARK_OK, OK), "error": (MARK_ERROR, ERROR), "ended": (MARK_ENDED, DIM), "replayed": (MARK_REPLAYED, DIM)}
+_current = ANSI
+
+
+def palette() -> Palette:
+    return _current
+
+
+def set_palette(p: Palette) -> None:
+    global _current
+    _current = p
+
+
+def _style(colour: str, *, bold: bool = False) -> Style:
+    return Style(color=TextualColor.parse(colour).hex6, bold=bold or None)
+
+
+def palette_of(theme: Theme) -> Palette:
+    """The roles' colours from the theme's generated colour system, so a theme that leaves out `success`, `error`,
+    `warning`, `secondary` or `accent` gets Textual's derived ones."""
+    derived = theme.to_color_system().generate()
+
+    def c(role: str) -> str:  # the theme's own colour as written (generate() rounds it), else the derived one
+        return getattr(theme, role, None) or derived[role]
+
+    return Palette(
+        accent=_style(c("accent")),
+        ok=_style(c("success")),
+        error=_style(c("error")),
+        modified=_style(c("warning")),
+        type_changed=_style(c("secondary")),
+        notice={"info": Style(dim=True), "warn": _style(c("warning")), "error": _style(c("error"), bold=True)},
+    )
+
+
+def _marks() -> dict[str, tuple[str, Style]]:
+    p = palette()
+    return {"ok": (MARK_OK, p.ok), "error": (MARK_ERROR, p.error), "ended": (MARK_ENDED, DIM), "replayed": (MARK_REPLAYED, DIM)}
 
 
 def tool_title(label: str, summary: str, outcome: Outcome) -> Text:
@@ -46,14 +100,14 @@ def tool_title(label: str, summary: str, outcome: Outcome) -> Text:
         text.append(MARK_RUNNING, DIM)
         text.append(" ")
     else:
-        mark, style = _MARKS[outcome]
+        mark, style = _marks()[outcome]
         text.append(mark, style)
         text.append(" ")
     name, space, rest = label.partition(" ")
     text.append(name, TOOL_NAME)
     if space:
         text.append(" ")
-        text.append(rest, ACCENT)
+        text.append(rest, palette().accent)
     if summary:
         text.append(" · ", DIM)
         text.append(summary, DIM)
@@ -61,7 +115,7 @@ def tool_title(label: str, summary: str, outcome: Outcome) -> Text:
 
 
 def notice_text(level: Level, text: str, icon: str | None = None) -> Text:
-    return Text(f"{icon or ICONS[level]} {text}", style=NOTICE[level])
+    return Text(f"{icon or ICONS[level]} {text}", style=palette().notice[level])
 
 
 def session_row(title: str, when: str, count: int, title_width: int) -> Text:
