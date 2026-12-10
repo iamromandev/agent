@@ -38,7 +38,7 @@ class GlobalTrustScreen(ModalScreen[bool]):
     GlobalTrustScreen #items:focus { border-left: thick $accent; }
     GlobalTrustScreen OptionList { height: auto; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "decline", "Don't trust", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "decline", "Don't trust", show=False, id="dialog.close")]
     AUTO_FOCUS = "OptionList"
 
     def __init__(

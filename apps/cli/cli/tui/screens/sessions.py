@@ -16,6 +16,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
+from cli.tui.keymap import DEFAULT, close_label
 from cli.tui.styles import session_row
 
 TITLE_WIDTH = 40
@@ -65,7 +66,7 @@ class SessionPicker(ModalScreen[str | None]):
     }
     SessionPicker OptionList { height: auto; max-height: 20; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Cancel", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Cancel", show=False, id="dialog.close")]
     AUTO_FOCUS = "OptionList"
 
     def __init__(self, infos: Sequence[SessionInfo]) -> None:
@@ -74,7 +75,8 @@ class SessionPicker(ModalScreen[str | None]):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label("Resume a session (Enter to resume, Esc to cancel)")
+            close = close_label(getattr(self.app, "keymap", DEFAULT), with_q=False)
+            yield Label(f"Resume a session (Enter to resume{f', {close} to cancel' if close else ''})")
             yield OptionList(*(Option(describe(info), id=info.id) for info in self.infos))
 
     def on_mount(self) -> None:

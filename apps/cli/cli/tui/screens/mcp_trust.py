@@ -47,7 +47,7 @@ class McpTrustScreen(ModalScreen[bool]):
     McpTrustScreen #servers:focus { border-left: thick $accent; }
     McpTrustScreen OptionList { height: auto; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "decline", "Don't trust", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "decline", "Don't trust", show=False, id="dialog.close")]
     AUTO_FOCUS = "OptionList"
 
     def __init__(self, servers: Sequence[ServerConfig]) -> None:

@@ -104,6 +104,7 @@ from textual import events
 from textual.app import App, ComposeResult, ScreenStackError
 from textual.binding import Binding, BindingType
 from textual.css.query import NoMatches
+from textual.dom import DOMNode
 from textual.message import Message
 from textual.theme import BUILTIN_THEMES
 from textual.widgets import OptionList, Tabs, TextArea
@@ -111,6 +112,9 @@ from textual.worker import Worker
 
 from cli.tui import NEW, StartChoice
 from cli.tui.hints import MIN_ROWS, hint_text
+from cli.tui.keymap import ACTIONS, TEXTUAL_QUIT, Keymap
+from cli.tui.keymap import DEFAULT as DEFAULT_KEYMAP
+from cli.tui.keymap import describe as describe_keys
 from cli.tui.prefs import Prefs, pick_theme
 from cli.tui.remote import NOT_SHARED, DaemonGone, Reconnected, RemotePort
 from cli.tui.screens.apply_tasks import ApplyTasksScreen
@@ -142,15 +146,33 @@ DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScree
 KEY_GUARD = 0.5  # seconds an approval dialog that opens over a terminal ignores keys: they were meant for it
 
 
-HELP = (
-    "Enter send · ctrl+j / shift+enter new line · ctrl+v paste an image (macOS) · Esc on an empty input clears pasted images · Tab switch BUILD/PLAN · Enter during a turn queues the message (sent when it ends; Esc puts it back) · Esc interrupt · "
-    "ctrl+c interrupt (quit when idle) · ctrl+t terminal pane (show, hide, back to chat) · "
-    "ctrl+\\ back to chat · ctrl+pageup / ctrl+pagedown switch terminal tab (these four work inside a terminal too) · "
-    "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
-    "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
-    "/mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
-)
+_HELP_NAMES = {"escape": "Esc", "tab": "Tab"}
+
+
+def _help_key(key: str) -> str:
+    """A key as the help has always written it: `Esc`, `Tab`, `ctrl+\\`."""
+    key = _HELP_NAMES.get(key, key)
+    return key[: -len("backslash")] + "\\" if key.endswith("backslash") else key
+
+
+def help_text(keymap: Keymap) -> str:
+    """The key and command help; every key named is the one the action has in `keymap`."""
+
+    def keys(action: str) -> str:
+        return " / ".join(_help_key(k) for k in keymap.keys_for(action)) or "(no key)"
+
+    return (
+        f"Enter send · {keys('input.newline')} new line · {keys('input.paste_image')} paste an image (macOS) · {keys('app.interrupt')} on an empty input clears pasted images · {keys('app.mode')} switch BUILD/PLAN · Enter during a turn queues the message (sent when it ends; {keys('app.interrupt')} puts it back) · {keys('app.interrupt')} interrupt · "
+        f"{keys('app.quit')} interrupt (quit when idle) · {keys('app.terminal')} terminal pane (show, hide, back to chat) · "
+        f"{keys('app.focus_chat')} back to chat · {keys('terminal.prev_tab')} / {keys('terminal.next_tab')} switch terminal tab (these four work inside a terminal too) · "
+        f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
+        "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
+        "/mcp MCP servers and their tools · /permissions saved permission rules · "
+        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+    )
+
+
+HELP = help_text(DEFAULT_KEYMAP)
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
 
@@ -274,14 +296,14 @@ class AgentApp(App[None]):
     """
     ENABLE_COMMAND_PALETTE = False  # it would open over a pending approval dialog
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("tab", "toggle_mode", "Mode", priority=True),
-        Binding("escape", "interrupt_turn", "Interrupt", priority=True),
-        Binding("ctrl+c", "interrupt_or_quit", "Interrupt / quit", priority=True, show=False),
-        Binding("ctrl+t", "toggle_terminal", "Terminal", priority=True),
-        Binding("ctrl+backslash", "focus_input", "Chat", priority=True, show=False),
-        Binding("ctrl+pageup", "terminal_tab(-1)", "Previous terminal", priority=True, show=False),
-        Binding("ctrl+pagedown", "terminal_tab(1)", "Next terminal", priority=True, show=False),
-        Binding("ctrl+w", "close_terminal_tab", "Close terminal tab", priority=True, show=False),
+        Binding("tab", "toggle_mode", "Mode", priority=True, id="app.mode"),
+        Binding("escape", "interrupt_turn", "Interrupt", priority=True, id="app.interrupt"),
+        Binding("ctrl+c", "interrupt_or_quit", "Interrupt / quit", priority=True, show=False, id="app.quit"),
+        Binding("ctrl+t", "toggle_terminal", "Terminal", priority=True, id="app.terminal"),
+        Binding("ctrl+backslash", "focus_input", "Chat", priority=True, show=False, id="app.focus_chat"),
+        Binding("ctrl+pageup", "terminal_tab(-1)", "Previous terminal", priority=True, show=False, id="terminal.prev_tab"),
+        Binding("ctrl+pagedown", "terminal_tab(1)", "Next terminal", priority=True, show=False, id="terminal.next_tab"),
+        Binding("ctrl+w", "close_terminal_tab", "Close terminal tab", priority=True, show=False, id="terminal.close_tab"),
     ]
     # Tab, Esc and Ctrl+C are the app's, except while a terminal has focus: they belong to its process then.
     TERMINAL_KEYS: ClassVar[frozenset[str]] = frozenset({"toggle_mode", "interrupt_turn", "interrupt_or_quit"})
@@ -311,8 +333,10 @@ class AgentApp(App[None]):
         prefs: Prefs | None = None,
         themes: Sequence[CustomTheme] = (),
         save_theme: Callable[[str], Awaitable[None]] | None = None,
+        keymap: Keymap | None = None,
     ) -> None:
         super().__init__()
+        self.keymap = keymap if keymap is not None else DEFAULT_KEYMAP
         # The live session: its turn pipeline, claims and queue are the host's; this app draws them and keeps the
         # input box, the pasted images, the terminals and the image pull.
         self.port = port
@@ -333,7 +357,7 @@ class AgentApp(App[None]):
         self.terminals = terminals
         self.mcp = mcp
         self._mcp_trust = mcp_trust  # remembers that the user trusted the project's servers
-        self._permission_warnings = tuple(permission_warnings)
+        self._permission_warnings = (*permission_warnings, *self.keymap.warnings)  # the key warnings show with the rest
         self.prefs = prefs  # the `tui` key of the settings files (None: none were read)
         self._save_theme = save_theme  # None: there is no settings file to save to in this mode
         self._theme_picking = False
@@ -424,7 +448,12 @@ class AgentApp(App[None]):
         yield KeyHints(id="hints")
         yield StatusBar()
 
+    def handle_bindings_clash(self, clashed_bindings: set[Binding], node: DOMNode) -> None:
+        """Clashes are warned about once at launch (`build_keymap`), not on every key press."""
+
     def on_mount(self) -> None:
+        self.set_keymap(self.keymap.textual())
+        self.query_one(ChatInput).keymap = self.keymap
         for custom in self._custom_themes:
             self.register_theme(custom.theme)
         self.theme_changed_signal.subscribe(self, lambda _theme: self._sync_palette())
@@ -470,6 +499,7 @@ class AgentApp(App[None]):
                 popup_open=chat.popup_open,
                 terminal_focused=isinstance(self.focused, TerminalView),
                 has_terminals=self.terminals is not None,
+                keymap=self.keymap,
             )
         )
 
@@ -1214,7 +1244,7 @@ class AgentApp(App[None]):
         if (
             isinstance(event, events.Key)
             and not event.is_forwarded
-            and event.key != "ctrl+c"  # it interrupts: it never approves
+            and event.key not in self.keymap.keys_for("app.quit")  # it interrupts: it never approves
             and time.monotonic() < self._keys_ignored_until
             and isinstance(next(iter(reversed(self.screen_stack)), None), ApprovalScreen | ApplyTasksScreen | DiscardTasksScreen | McpTrustScreen | PermissionTrustScreen | GlobalTrustScreen)  # empty on shutdown
         ):
@@ -1287,7 +1317,7 @@ class AgentApp(App[None]):
 
     async def on_terminal_pane_started_hidden(self, message: TerminalPane.StartedHidden) -> None:
         with contextlib.suppress(NoMatches):  # gone when the app is shutting down
-            await self.query_one(Transcript).add_notice("info", f"terminal {message.name} started · ctrl+t to show")
+            await self.query_one(Transcript).add_notice("info", f"terminal {message.name} started" + (f" · {keys[0]} to show" if (keys := self.keymap.keys_for("app.terminal")) else ""))
 
     def action_toggle_mode(self) -> None:
         self.port.set_mode(self.port.mode.next())
@@ -1365,6 +1395,8 @@ class AgentApp(App[None]):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         stack = self.screen_stack  # empty while shutting down; `self.screen` would raise then
+        if action == "quit":  # Textual's own ctrl+q: it yields once the keymap uses that key for an action
+            return not any(TEXTUAL_QUIT in self.keymap.keys_for(a.id) for a in ACTIONS)
         if action == "toggle_terminal" and self.shared:  # said, not silently ignored
             return not any(isinstance(s, DIALOGS) for s in stack)
         if action in ("toggle_terminal", "focus_input"):
@@ -1713,6 +1745,11 @@ class AgentApp(App[None]):
                 await self._tasks_command(rest)
             case "/theme":
                 await self._theme_command(rest.strip())
+            case "/keys":
+                if rest.strip():
+                    await transcript.add_notice("warn", "usage: /keys (it takes no arguments)")
+                else:
+                    await transcript.add_notice("info", describe_keys(self.keymap))
             case "/model":
                 if not rest.strip():
                     if (reason := self.port.refusal("/model")) is not None:
@@ -1846,7 +1883,7 @@ class AgentApp(App[None]):
 
     def _help(self) -> str:
         """The key and command help, plus the custom commands (names, descriptions and paths come from files: escaped)."""
-        text = HELP
+        text = help_text(self.keymap)
         if self.commands.by_name:
             lines = [
                 f"/{escape(c.name)}" + (f"  {escape(c.description)}" if c.description else "") + f" ({c.source})"

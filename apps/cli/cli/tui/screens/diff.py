@@ -22,6 +22,7 @@ from textual.screen import Screen
 from textual.widgets import Label, OptionList, Static
 from textual.widgets.option_list import Option
 
+from cli.tui.keymap import DEFAULT, close_label, key_label
 from cli.tui.styles import DIM, PLAIN, palette
 
 Loader = Callable[[TurnDiff, DiffItem], Awaitable[FileDiff]]
@@ -86,10 +87,10 @@ class DiffScreen(Screen[None]):
     DiffScreen #pane { width: 60%; padding: 0 1; }
     """
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("escape", "dismiss", "Close", show=False),
-        Binding("q", "dismiss", "Close", show=False),
-        Binding("pageup", "scroll_diff(-1)", "Scroll up", show=False, priority=True),
-        Binding("pagedown", "scroll_diff(1)", "Scroll down", show=False, priority=True),
+        Binding("escape", "dismiss", "Close", show=False, id="dialog.close.q"),
+        Binding("q", "dismiss", "Close", show=False, id="dialog.close.q"),
+        Binding("pageup", "scroll_diff(-1)", "Scroll up", show=False, priority=True, id="viewer.page_up"),
+        Binding("pagedown", "scroll_diff(1)", "Scroll down", show=False, priority=True, id="viewer.page_down"),
     ]
     AUTO_FOCUS = "#files"
 
@@ -108,7 +109,13 @@ class DiffScreen(Screen[None]):
             yield OptionList(*options, id="files")
             with VerticalScroll(id="pane"):
                 yield Static(Text(""), id="diff")
-        yield Label(Text("Up/Down file · PageUp/PageDown scroll · Tab switch focus · Esc or q close"), id="hint")
+        yield Label(Text(self._hint()), id="hint")
+
+    def _hint(self) -> str:
+        keymap = getattr(self.app, "keymap", DEFAULT)
+        scroll = "/".join(key_label(k) for k in (*keymap.keys_for("viewer.page_up"), *keymap.keys_for("viewer.page_down")))
+        parts = ["Up/Down file", f"{scroll} scroll" if scroll else "", "Tab switch focus", f"{close_label(keymap, with_q=True)} close" if keymap.keys_for("dialog.close") else ""]
+        return " · ".join(p for p in parts if p)
 
     def on_mount(self) -> None:
         self.query_one(OptionList).highlighted = 0 if self.diff.items else None

@@ -57,6 +57,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
     from src.preferences import save_theme
 
     from cli.tui.app import BUILTINS, AgentApp
+    from cli.tui.keymap import build_keymap
     from cli.tui.prefs import load_prefs
 
     rt = build_runtime(workspace, BUILTINS, model=model, checkpoints=True, images=True)
@@ -104,6 +105,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             prefs=prefs,
             themes=themes,
             save_theme=save_theme_here,
+            keymap=build_keymap(prefs.global_keys, prefs.project_keys),
         )
     except BaseException:
         rt.abort()  # the app could not be built, so it can never close them
@@ -137,6 +139,7 @@ def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = No
     except (RunDirError, OSError, TimeoutError) as exc:
         print(f"agent --shared: {exc}", file=sys.stderr)
         return 1
+    from cli.tui.keymap import build_keymap
     from cli.tui.prefs import load_prefs
 
     prefs, themes = _prefs_and_themes(ws, load_prefs(ws, report_unreadable=True))  # read here: no runtime in this mode
@@ -149,6 +152,7 @@ def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = No
         prefs=prefs,
         themes=themes,
         save_theme=port.save_theme,  # the daemon writes, under its own config watch
+        keymap=build_keymap(prefs.global_keys, prefs.project_keys),
     )
     app.run()
     return app.return_code or 0

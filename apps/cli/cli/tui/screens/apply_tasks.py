@@ -51,7 +51,7 @@ class ApplyTasksScreen(ModalScreen[tuple[str, ...]]):
     ApplyTasksScreen Horizontal { height: auto; }
     ApplyTasksScreen Button { margin-right: 2; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "skip", "Skip", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "skip", "Skip", show=False, id="dialog.close")]
     AUTO_FOCUS = "Checkbox"
 
     def __init__(self, request: ApplyRequest) -> None:

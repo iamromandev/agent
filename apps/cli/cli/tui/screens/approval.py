@@ -50,7 +50,7 @@ class ApprovalScreen(ModalScreen[Decision | None]):
     ApprovalScreen Input { display: none; }
     ApprovalScreen Input.-visible { display: block; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Deny and interrupt", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Deny and interrupt", show=False, id="dialog.close")]
     AUTO_FOCUS = "OptionList"
 
     def __init__(self, request: ApprovalRequest) -> None:

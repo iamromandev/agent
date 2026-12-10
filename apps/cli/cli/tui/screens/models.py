@@ -16,6 +16,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
+from cli.tui.keymap import DEFAULT, close_label
+
 GIB = 1024**3
 NAME_WIDTH = 40
 PARAMS_SHOWN = 12
@@ -49,7 +51,7 @@ class ModelPicker(ModalScreen[str | None]):
     }
     ModelPicker OptionList { height: auto; max-height: 20; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Cancel", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Cancel", show=False, id="dialog.close")]
     AUTO_FOCUS = "OptionList"
 
     def __init__(self, infos: Sequence[ModelInfo], current: str | None) -> None:
@@ -57,9 +59,13 @@ class ModelPicker(ModalScreen[str | None]):
         self.infos = list(infos)
         self.current = current
 
+    def _cancel(self) -> str:
+        close = close_label(getattr(self.app, "keymap", DEFAULT), with_q=False)
+        return f", {close} to cancel" if close else ""
+
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label("Switch model (Enter to switch, Esc to cancel; * is the current one)")
+            yield Label(f"Switch model (Enter to switch{self._cancel()}; * is the current one)")
             yield OptionList(*(Option(describe(i, i.name == self.current), id=str(n)) for n, i in enumerate(self.infos)))
 
     def on_mount(self) -> None:

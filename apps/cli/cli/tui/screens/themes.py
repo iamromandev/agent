@@ -15,6 +15,8 @@ from textual.screen import ModalScreen
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
+from cli.tui.keymap import DEFAULT, close_label
+
 NAME_SHOWN = 64
 
 
@@ -31,7 +33,7 @@ class ThemePicker(ModalScreen[str | None]):
     }
     ThemePicker OptionList { height: auto; max-height: 20; }
     """
-    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Cancel", show=False)]
+    BINDINGS: ClassVar[list[BindingType]] = [Binding("escape", "dismiss_none", "Cancel", show=False, id="dialog.close")]
     AUTO_FOCUS = "OptionList"
 
     def __init__(self, names: Sequence[str], current: str, sources: Mapping[str, str] | None = None) -> None:
@@ -41,9 +43,13 @@ class ThemePicker(ModalScreen[str | None]):
         self.sources = sources or {}  # custom theme name -> "global" or "project"
         self.failed: str | None = None  # why a preview could not be applied (the picker then closes)
 
+    def _cancel(self) -> str:
+        close = close_label(getattr(self.app, "keymap", DEFAULT), with_q=False)
+        return f", {close} to cancel" if close else ""
+
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Label("Theme (Enter to apply and save, Esc to cancel; * is the current one)")
+            yield Label(f"Theme (Enter to apply and save{self._cancel()}; * is the current one)")
             yield OptionList(*(Option(self._row(name), id=str(n)) for n, name in enumerate(self.names)))
 
     def _row(self, name: str) -> Text:

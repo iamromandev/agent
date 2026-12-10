@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 from cli.tui import NEW, StartChoice
 from cli.tui.app import AgentApp
+from cli.tui.keymap import Keymap
 from cli.tui.prefs import Prefs
 from cli.tui.themes import CustomTheme
 from sdk.guardrails.setup import Guardrails
@@ -145,6 +146,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         prefs: Prefs | None = None,
         themes: Sequence[CustomTheme] = (),
         save_theme: Callable[[str], Awaitable[None]] | None = None,
+        keymap: Keymap | None = None,
     ) -> AgentApp:
         """Wired like `cli.tui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -215,6 +217,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             prefs=prefs,
             themes=themes,
             save_theme=save_theme,
+            keymap=keymap,
         )
 
     return build
