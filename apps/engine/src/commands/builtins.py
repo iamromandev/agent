@@ -26,6 +26,7 @@ BUILTINS: dict[str, str] = {
     "undo": "undo the last turn",
     "diff": "show what the last turn changed",
     "usage": "show the session's token totals",
+    "export": "export this session as Markdown or JSON (/export [md|json] [path])",
     "tasks": "kept task copies: list, apply, discard",
     "quit": "exit",
 }
