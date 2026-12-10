@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 from cli.tui import NEW, StartChoice
 from cli.tui.app import AgentApp
+from cli.tui.prefs import Prefs
 from sdk.guardrails.setup import Guardrails
 from sdk.plugins import PluginContext
 from sdk.provider import Message, ProviderEvent
@@ -130,6 +131,8 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         tasks: WorktreeStore | None = None,
         plugins: Plugins | None = None,
         providers: ProvidersSetup | None = None,
+        prefs: Prefs | None = None,
+        save_theme: Callable[[str], Awaitable[None]] | None = None,
     ) -> AgentApp:
         """Wired like `cli.tui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -197,6 +200,8 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             tasks=tasks,
             plugins=plugins,
             providers=providers,
+            prefs=prefs,
+            save_theme=save_theme,
         )
 
     return build

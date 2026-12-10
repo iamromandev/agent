@@ -130,6 +130,15 @@ class DaemonClient:
     async def switch_model(self, session_id: str, name: str) -> dict[str, Any]:
         return await self._object("POST", f"/v1/sessions/{session_id}/model", json={"name": name})
 
+    async def save_theme(self, name: str) -> None:
+        """Ask the daemon to save `tui.theme` (it owns the config watch). `OSError` with the reason on failure."""
+        try:
+            await self._call("POST", "/v1/preferences/theme", json={"theme": name}, ok=(204,))
+        except DaemonError as exc:
+            if exc.status == 404:
+                raise OSError("this agent daemon cannot save the theme; run agent stop") from exc
+            raise OSError(exc.text) from exc
+
     async def info(self, session_id: str, name: str) -> dict[str, Any]:
         return await self._object("GET", f"/v1/sessions/{session_id}/info/{name}")
 

@@ -612,6 +612,13 @@ class RemotePort:
         except (DaemonError, DaemonUnavailable) as exc:
             raise CatalogError(str(exc)) from exc
 
+    async def save_theme(self, name: str) -> None:
+        """Ask the daemon to save `tui.theme` (it owns the config watch); `OSError` with the reason on failure."""
+        try:
+            await self._http().save_theme(name)
+        except DaemonUnavailable as exc:
+            raise OSError(str(exc)) from exc
+
     async def list_sessions(self) -> list[SessionInfo]:
         """The folder's sessions as the daemon sees them; `DaemonError` or `DaemonUnavailable` (the app says why)."""
         data = await self._http().list_sessions()

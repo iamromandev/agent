@@ -172,6 +172,54 @@ def add_allow(path: Path, rule_text: str) -> tuple[bytes | None, bytes]:
     return raw, _write_atomic(path, data, mode)
 
 
+def set_global_key(path: Path, keys: tuple[str, ...], value: object) -> bytes:
+    """Set the nested `keys` of the global settings file at `path` to `value`; returns the new bytes.
+
+    Unlike the project writers this follows a symlinked file to its target (dotfile setups link the global file)
+    and writes the target atomically, so the link stays. A missing file is created 0o600, and every folder this
+    call makes on the way 0o700. Raises `OSError` for a dangling link (the file or any folder above it: nothing is
+    made at a link's target), a non-regular, oversized or read-only target, and `ValueError` when the file or an
+    intermediate key is not a JSON object: the user's file is never overwritten.
+
+    The file is replaced (a temporary file renamed over it), not written in place: its mode is kept, but its owner,
+    group, ACLs and extended attributes are the new file's, and other hard links to it keep the old content. There
+    is no lock: two saves at the same time (two agent processes) can lose one of the updates."""
+    for place in (path, *path.parents):
+        if os.path.lexists(place) and not os.path.exists(place):
+            raise OSError(f"{place} is a dangling symlink; not writing through it")
+    target = Path(os.path.realpath(path))
+    data: dict[str, object] = {}
+    mode = 0o600
+    try:
+        raw = read_regular(target)
+        mode = stat.S_IMODE(target.stat().st_mode)
+    except FileNotFoundError:
+        raw = None
+    if raw is not None:
+        if not os.access(target, os.W_OK):
+            raise OSError(f"{target} is not writable; not changing it")
+        try:
+            loaded = parse_json(raw.decode("utf-8"))
+        except ValueError as exc:
+            raise ValueError(f"{target} is not valid JSON ({exc}); not changing it") from exc
+        if not isinstance(loaded, dict):
+            raise ValueError(f"{target} is not a JSON object; not changing it")
+        data = loaded
+    node = data
+    for name in keys[:-1]:
+        child = node.setdefault(name, {})
+        if not isinstance(child, dict):
+            raise ValueError(f'"{name}" in {target} is not an object; not changing it')
+        node = child
+    node[keys[-1]] = value
+    if raw is None:
+        missing = [p for p in (target.parent, *target.parent.parents) if not os.path.lexists(p)]
+        for folder in reversed(missing):  # top down, each one private (`mkdir(parents=True)` makes only the leaf so)
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(folder, 0o700)
+    return _write_atomic(target, data, mode)
+
+
 def set_top_key(path: Path, key: str, value: str) -> tuple[bytes | None, bytes]:
     """Set the top-level string `key` of the settings file at `path`; returns `(bytes read, new bytes)` like
     `add_allow`, with the same guards and the same atomic write. Every other key is kept; when the key already

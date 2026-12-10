@@ -105,11 +105,13 @@ from textual.app import App, ComposeResult, ScreenStackError
 from textual.binding import Binding, BindingType
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.theme import BUILTIN_THEMES
 from textual.widgets import OptionList, Tabs, TextArea
 from textual.worker import Worker
 
 from cli.tui import NEW, StartChoice
 from cli.tui.hints import MIN_ROWS, hint_text
+from cli.tui.prefs import Prefs, pick_theme
 from cli.tui.remote import NOT_SHARED, DaemonGone, Reconnected, RemotePort
 from cli.tui.screens.apply_tasks import ApplyTasksScreen
 from cli.tui.screens.approval import ApprovalScreen
@@ -121,6 +123,7 @@ from cli.tui.screens.mcp_trust import McpTrustScreen
 from cli.tui.screens.models import ModelPicker
 from cli.tui.screens.permission_trust import PermissionTrustScreen
 from cli.tui.screens.sessions import SessionPicker
+from cli.tui.screens.themes import ThemePicker
 from cli.tui.screens.usage import UsageScreen
 from cli.tui.widgets.attachment_panel import AttachmentPanel
 from cli.tui.widgets.chat_input import PLACEHOLDER, ChatInput, InputRow
@@ -133,7 +136,7 @@ from cli.tui.widgets.terminal import TerminalPane, TerminalView
 from cli.tui.widgets.todo_panel import TodoPanel
 from cli.tui.widgets.transcript import Transcript
 
-DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
+DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, ThemePicker)  # modal screens (and the diff viewer): the app's own keys leave them alone
 KEY_GUARD = 0.5  # seconds an approval dialog that opens over a terminal ignores keys: they were meant for it
 
 
@@ -144,7 +147,7 @@ HELP = (
     "ctrl+w close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
     "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
     "/mcp MCP servers and their tools · /permissions saved permission rules · "
-    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+    "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
 )
 
 MCP_USAGE = "usage: /mcp [login <name> | logout <name>]"
@@ -177,6 +180,12 @@ _COMMAND = re.compile(r"/(\S+)(\s.*)?\Z", re.DOTALL)
 def _help_line(text: str) -> str:
     """A plugin's one-line help, cut and escaped (it comes from code we did not write)."""
     return escape(" ".join(text.split())[:200])
+
+
+def _reason(error: BaseException | str) -> str:
+    """An error's text for one notice: cut first, then escaped, so the cut never splits an escape. Text the daemon
+    already escaped is printable ASCII, which `escape` leaves as it is."""
+    return escape(str(error)[:FAILED_SHOWN])
 
 
 NOTICE_LIMIT = 4000  # characters of a plugin notice
@@ -297,6 +306,8 @@ class AgentApp(App[None]):
         providers: ProvidersSetup | None = None,
         plugin_command_names: frozenset[str] = frozenset(),
         model: str | None = None,
+        prefs: Prefs | None = None,
+        save_theme: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         super().__init__()
         # The live session: its turn pipeline, claims and queue are the host's; this app draws them and keeps the
@@ -320,6 +331,9 @@ class AgentApp(App[None]):
         self.mcp = mcp
         self._mcp_trust = mcp_trust  # remembers that the user trusted the project's servers
         self._permission_warnings = tuple(permission_warnings)
+        self.prefs = prefs  # the `tui` key of the settings files (None: none were read)
+        self._save_theme = save_theme  # None: there is no settings file to save to in this mode
+        self._theme_picking = False
         self.commands = commands if commands is not None else Commands({}, ())
         self._shown_command_warnings: set[str] = set()  # the daemon's command warnings already in the transcript
         self.skills = skills if skills is not None else Skills({}, ())
@@ -406,6 +420,7 @@ class AgentApp(App[None]):
         yield StatusBar()
 
     def on_mount(self) -> None:
+        self._apply_launch_theme()
         status = self.query_one(StatusBar)
         status.model = escape_display(self.port.model)
         status.window = self.port.window
@@ -922,6 +937,84 @@ class AgentApp(App[None]):
             isinstance(screen, ModelPicker) for screen in self.screen_stack
         )
 
+    def _theme_names(self) -> list[str]:
+        """Every available theme: Textual's own in its order, then the others."""
+        available = self.available_themes
+        return [*(n for n in BUILTIN_THEMES if n in available), *(n for n in available if n not in BUILTIN_THEMES)]
+
+    def _set_theme(self, name: str) -> None:
+        self.theme = name
+
+    def _apply_launch_theme(self) -> None:
+        """The theme the settings name (project, then global), before the first paint; with none, Textual's default
+        stays. Warnings (a bad name, a bad `tui` key) join the launch warnings."""
+        if self.prefs is None:
+            return
+        chosen, warnings = pick_theme(self.prefs, self._theme_names(), self.theme)
+        self._permission_warnings = (*self._permission_warnings, *self.prefs.warnings, *warnings)
+        if chosen is None:
+            return
+        try:
+            self._set_theme(chosen)
+        except Exception as error:
+            self._permission_warnings = (*self._permission_warnings, f"theme '{escape_display(chosen[:64])}' not applied: {_reason(error)}")
+
+    async def _theme_command(self, rest: str) -> None:
+        transcript = self.query_one(Transcript)
+        names = self._theme_names()
+        if not rest:
+            if self._theme_picking or self._picking() or len(self.screen_stack) > 1:
+                await transcript.add_notice("warn", "Another dialog is open; run /theme again after closing it")
+                return
+            self._theme_picking = True
+            self.run_worker(self._pick_theme(names), group="theme-pick", exit_on_error=False)
+            return
+        if rest not in names:
+            listed = ", ".join(escape_display(n) for n in names)
+            await transcript.add_notice("error", f"unknown theme '{escape_display(rest[:64])}'; available: {listed}")
+            return
+        await self._apply_theme(rest, self.theme)
+
+    async def _pick_theme(self, names: list[str]) -> None:
+        transcript = self.query_one(Transcript)
+        previous = self.theme
+        try:
+            picker = ThemePicker(names, previous)
+            chosen = await self.push_screen_wait(picker)
+            if picker.failed is not None:
+                await transcript.add_notice("warn", f"theme not applied: {_reason(picker.failed)}")
+            if chosen is None:
+                with contextlib.suppress(Exception):
+                    self._set_theme(previous)
+                return
+            await self._apply_theme(chosen, previous)
+        except Exception as error:  # a bug must not kill the app
+            await transcript.add_notice("error", f"Theme switch failed: {_reason(error)}")
+        finally:
+            self._theme_picking = False
+
+    async def _apply_theme(self, name: str, previous: str) -> None:
+        """Switch to `name` and save it as the user's theme. A theme that cannot be applied is undone with one
+        warning; a save that fails is a warning and the theme holds for this run."""
+        transcript = self.query_one(Transcript)
+        try:
+            self._set_theme(name)
+        except Exception as error:
+            with contextlib.suppress(Exception):
+                self._set_theme(previous)
+            await transcript.add_notice("warn", f"theme not applied: {_reason(error)}")
+            return
+        if self._save_theme is None:
+            await transcript.add_notice("warn", "theme not saved: no settings file in this mode; it holds for this run")
+        else:
+            try:
+                await self._save_theme(name)
+            except (OSError, ValueError) as error:
+                await transcript.add_notice("warn", f"theme not saved: {_reason(error)}; it holds for this run")
+        project = self.prefs.project_theme if self.prefs is not None else None
+        if project is not None and project != name and project in self._theme_names():  # an unknown one never wins
+            await transcript.add_notice("info", f"the project sets theme '{escape_display(project[:64])}'; it will win at the next launch")
+
     async def _pick_model(self) -> None:
         """The bare `/model` worker: list, read the lengths, pick, then switch. The input stays usable until the
         switch itself, which takes the claim."""
@@ -960,7 +1053,7 @@ class AgentApp(App[None]):
             if (reason := self.port.refusal("/model")) is not None:
                 await transcript.add_notice("warn", reason)
                 return
-            if len(self.screen_stack) > 1:  # another dialog came up while the list loaded
+            if len(self.screen_stack) > 1 or self._theme_picking:  # another dialog came up while the list loaded
                 await transcript.add_notice("warn", "Another dialog is open; run /model again after closing it")
                 return
             current = installed_name(self.port.model, [i.name for i in infos])
@@ -1597,6 +1690,8 @@ class AgentApp(App[None]):
                 await self._refuse_shared()
             case "/tasks":
                 await self._tasks_command(rest)
+            case "/theme":
+                await self._theme_command(rest.strip())
             case "/model":
                 if not rest.strip():
                     if (reason := self.port.refusal("/model")) is not None:
@@ -1604,6 +1699,9 @@ class AgentApp(App[None]):
                         return
                     if self._picking():
                         await transcript.add_notice("warn", "The model list is already open or loading")
+                        return
+                    if self._theme_picking:  # the theme picker is open or about to open
+                        await transcript.add_notice("warn", "Another dialog is open; run /model again after closing it")
                         return
                     self.run_worker(self._pick_model, group="model-pick", exit_on_error=False)
                     return

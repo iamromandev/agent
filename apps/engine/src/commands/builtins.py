@@ -20,6 +20,7 @@ BUILTINS: dict[str, str] = {
     "agents": "loaded subagents",
     "compact": "shrink the context",
     "model": "switch model (/model <name>)",
+    "theme": "pick a theme (/theme <name>)",
     "init": "write AGENTS.md",
     "undo": "undo the last turn",
     "diff": "show what the last turn changed",
