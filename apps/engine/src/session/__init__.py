@@ -20,4 +20,10 @@ from .store import SessionInfo as SessionInfo
 from .store import SessionNotFound as SessionNotFound
 from .store import SessionStore as SessionStore
 from .store import TranscriptItem as TranscriptItem
+from .timeline import CompactionEntry as CompactionEntry
+from .timeline import Entry as Entry
+from .timeline import MessageEntry as MessageEntry
+from .timeline import ModelEntry as ModelEntry
+from .timeline import Timeline as Timeline
+from .timeline import replay_timeline as replay_timeline
 from .ulid import new_ulid as new_ulid

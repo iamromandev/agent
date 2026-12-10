@@ -34,6 +34,7 @@ from src.session.records import (
     message_from_obj,
     model_notice,
 )
+from src.session.timeline import Timeline, replay_timeline
 from src.session.ulid import new_ulid
 from src.todo import TodoItem, current_todos
 from src.usage import UsageAccumulator, UsageTotals, usage_from_obj
@@ -131,6 +132,17 @@ class SessionStore:
         return matches[0]
 
     def load(self, session_id: str) -> LoadedSession:
+        info, header, data = self._open_session(session_id)
+        return self._replay(info, data, header.tracks_usage)
+
+    def timeline(self, session_id: str) -> tuple[SessionInfo, Timeline, bool]:
+        """The session's whole conversation for an export (see `replay_timeline`), with its info and whether some of
+        it has no usage records. Reads the file only; fails like `load`."""
+        info, header, data = self._open_session(session_id)
+        timeline = replay_timeline(data)
+        return info, timeline, info.message_count > 0 and not header.tracks_usage
+
+    def _open_session(self, session_id: str) -> tuple[SessionInfo, SessionHeader, bytes]:
         if not _SAFE_ID.fullmatch(session_id):
             raise SessionNotFound(f'No saved session "{session_id}" for this folder')
         path = self._directory / f"{session_id}.jsonl"
@@ -140,8 +152,7 @@ class SessionStore:
             raise SessionNotFound(f'No saved session "{session_id}" for this folder') from error
         except OSError as error:
             raise SessionError(f"Could not read session {session_id}: {error.strerror or error}") from error
-        info = self._info(path, header, data, mtime)
-        return self._replay(info, data, header.tracks_usage)
+        return self._info(path, header, data, mtime), header, data
 
     def fork(self, session_id: str) -> SessionInfo | None:
         """A new session that holds a copy of every complete record of `session_id`, under a new id, titled like the
