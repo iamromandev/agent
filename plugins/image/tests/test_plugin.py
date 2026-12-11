@@ -193,14 +193,14 @@ def test_loading_is_fast_and_imports_no_mflux_pillow_or_numpy(workspace: Path) -
     code = """
 import json, sys, time
 from pathlib import Path
-start = time.monotonic()
+start = time.process_time()  # CPU time: a wall clock counts the other suites of `make test`
 from sdk.plugins import PluginContext
 from sdk.testing.tools import make_guard
 from image.plugin import plugin
 root = Path(sys.argv[1])
 plugin.tool_types()
 plugin.tools(PluginContext(None, make_guard(root), root))
-print(json.dumps({"seconds": time.monotonic() - start, "loaded": [m for m in ("mflux", "PIL", "numpy") if m in sys.modules]}))
+print(json.dumps({"seconds": time.process_time() - start, "loaded": [m for m in ("mflux", "PIL", "numpy") if m in sys.modules]}))
 """
     done = subprocess.run([sys.executable, "-I", "-c", code, str(workspace)], capture_output=True, text=True, check=True)
     result = json.loads(done.stdout.strip().splitlines()[-1])

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+import sys
 import time
 from pathlib import Path
 
@@ -461,9 +462,11 @@ def test_password_in_a_query_keeps_the_password_rule() -> None:
 
 
 def _seconds(text: str) -> float:
-    start = time.perf_counter()
+    # CPU time of this process: the redactor is single-threaded, and a wall clock would count the time other
+    # processes (the parallel suites of `make test`) hold the CPU.
+    start = time.process_time()
     NONE.redact(text)
-    return time.perf_counter() - start
+    return time.process_time() - start
 
 
 ADVERSARIAL = [
@@ -496,6 +499,21 @@ ADVERSARIAL = [
     '"name": "Cookie", "value": "' * 40_000,
     "Cookie: a=" + "]" * 1_000_000,
 ]
+
+
+def test_timing_counts_only_time_on_the_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Bug caught: a wall clock counts the time other processes hold the CPU, so the linearity checks failed under the
+    # parallel `make test` (case 24 took 0.21 s alone and over 0.5 s with every core busy).
+    class Sleeper:
+        def redact(self, text: str) -> tuple[str, int]:
+            time.sleep(0.3)
+            return text, 0
+
+    from tests.guardrails import test_redact_auth
+
+    for module in (sys.modules[__name__], test_redact_auth):
+        monkeypatch.setattr(module, "NONE", Sleeper())
+        assert module._seconds("x") < 0.1, module.__name__
 
 
 @pytest.mark.parametrize("text", ADVERSARIAL, ids=range(len(ADVERSARIAL)))

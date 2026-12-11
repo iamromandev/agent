@@ -170,9 +170,10 @@ def test_adds_placeholder_refuses_new_auth_placeholders() -> None:
 
 
 def _seconds(text: str) -> float:
-    start = time.perf_counter()
+    # CPU time, not a wall clock: see `_seconds` in test_redact_more.py.
+    start = time.process_time()
     NONE.redact(text)
-    return time.perf_counter() - start
+    return time.process_time() - start
 
 
 ADVERSARIAL = [

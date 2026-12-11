@@ -53,8 +53,8 @@ def test_parse_drops_and_counts_outside_protected_and_non_file(workspace: Path, 
 def test_locate_and_render_a_ten_thousand_line_file_is_fast(workspace: Path, guard: Guardrails) -> None:
     body = "".join(f"line {n} value\n" for n in range(10_000)) + "target = 1\n"
     (workspace / "big.py").write_text(body)
-    start = time.perf_counter()
+    start = time.process_time()  # CPU time: a wall clock counts the other suites of `make test`
     found = locate_symbol(body, "target", None, "big.py")
     assert isinstance(found, tuple)
     render("ty", [Loc(workspace / "big.py", n, 0) for n in range(50)], 0, [], workspace, guard)
-    assert time.perf_counter() - start < 0.05
+    assert time.process_time() - start < 0.05
