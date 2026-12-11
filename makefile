@@ -94,8 +94,8 @@ api-clean-volumes: # Remove the project's volumes (db)
 api-clean-host: # Prune all unused Docker data on the host
 	$(MOON) run api:clean-host
 
-## sdk — delegates to apps/sdk/moon.yml
-sdk-sync: # Install the SDK dependencies into apps/sdk/.venv
+## sdk — delegates to packages/py/sdk/moon.yml
+sdk-sync: # Install the SDK dependencies into packages/py/sdk/.venv
 	$(MOON) run sdk:sync
 
 sdk-check: # Lint + typecheck the SDK

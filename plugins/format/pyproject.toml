@@ -11,7 +11,7 @@ dependencies = [
 format = "format_plugin.plugin:plugin"
 
 [tool.uv.sources]
-agent-sdk = { path = "../../apps/sdk", editable = true }
+agent-sdk = { path = "../../packages/py/sdk", editable = true }
 
 [dependency-groups]
 dev = [

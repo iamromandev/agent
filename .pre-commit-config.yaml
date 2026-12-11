@@ -44,10 +44,10 @@ repos:
 
       - id: ty-sdk
         name: ty (sdk type check)
-        entry: uv run --directory apps/sdk ty check
+        entry: uv run --directory packages/py/sdk ty check
         language: system
         pass_filenames: false
-        files: ^apps/sdk/.*\.py$
+        files: ^packages/py/sdk/.*\.py$
         types: [python]
 
       - id: ty-engine

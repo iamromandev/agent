@@ -2,6 +2,7 @@
 projects:
   globs:
     - "apps/*"
+    - "packages/py/*"
     - "plugins/*"
 
 # Configures the version control system (VCS).

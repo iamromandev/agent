@@ -17,7 +17,7 @@ dependencies = [
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 
 [tool.uv.sources]
-agent-sdk = { path = "../sdk", editable = true }
+agent-sdk = { path = "../../packages/py/sdk", editable = true }
 
 [dependency-groups]
 dev = [
