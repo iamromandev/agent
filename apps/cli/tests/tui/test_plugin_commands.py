@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from engine.plugins import LoadedCommand, PluginRow, Plugins
+from engine.testing.daemon import data_home, serve
 from sdk.plugins import CommandHost, PluginCommand
-from src.plugins import LoadedCommand, PluginRow, Plugins
-from src.testing.daemon import data_home, serve
 from workflows_plugin.testing import reel_data, workflow
 
 from cli.tui.app import AgentApp

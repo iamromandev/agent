@@ -1,11 +1,11 @@
-"""The queue panel's lines (the queue itself is `src.host.queue`)."""
+"""The queue panel's lines (the queue itself is `engine.host.queue`)."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
+from engine.host.queue import Queued
 from sdk.text import escape_display
-from src.host.queue import Queued
 
 SHOWN_LINES = 5
 SHOWN_CHARS = 80

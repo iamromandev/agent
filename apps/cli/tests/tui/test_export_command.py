@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from engine.testing.daemon import data_home, serve
 from sdk.provider import Done, TextDelta
-from src.testing.daemon import data_home, serve
 
 from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.provider.config import ProviderSpec, load_providers
+from engine.provider.config import ProviderSpec, load_providers
 
 OK = {"baseURL": "http://127.0.0.1:1234/v1/"}
 

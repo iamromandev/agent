@@ -5,8 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from engine.config.settings import Settings
 from evals.runner import Options, run_all
-from src.config.settings import Settings
 
 
 def _settings() -> Settings:
@@ -41,8 +41,8 @@ async def test_an_interrupted_run_is_kept_in_the_given_list() -> None:
 
 def test_the_rename_policy_approves_file_edits_as_write_and_edit_and_refuses_bash() -> None:
     # Bug caught: the rename task refusing multi_edit, so a model that picks the new tool cannot finish the task.
+    from engine.approval import ApprovalRequest
     from evals.tasks import _edits_only
-    from src.approval import ApprovalRequest
 
     def approves(tool: str) -> bool:
         return _edits_only(ApprovalRequest(tool, tool, None, True))

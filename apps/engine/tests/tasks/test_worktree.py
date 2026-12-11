@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 from sdk.guardrails.setup import Guardrails
-from src.checkpoints.git import find_git
-from src.checkpoints.setup import STALE_AFTER, prune_stale
-from src.tasks.worktree import WorktreeStore
+
+from engine.checkpoints.git import find_git
+from engine.checkpoints.setup import STALE_AFTER, prune_stale
+from engine.tasks.worktree import WorktreeStore
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

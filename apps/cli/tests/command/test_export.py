@@ -8,12 +8,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from engine.export import document
+from engine.export.document import RedactionFailed
+from engine.session.paths import sessions_root, workspace_dir
+from engine.session.recorder import FileRecorder
+from engine.session.records import ToolMeta
 from sdk.provider import Message, ToolCall
-from src.export import document
-from src.export.document import RedactionFailed
-from src.session.paths import sessions_root, workspace_dir
-from src.session.recorder import FileRecorder
-from src.session.records import ToolMeta
 from typer.testing import CliRunner
 
 from cli.main import app
@@ -33,7 +33,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def session(workspace: Path, *texts: str, title: str | None = None, mtime: float | None = None) -> Path:
     """A saved session of `workspace` with one user message per text, written by the real recorder."""
-    from src.config import get_settings
+    from engine.config import get_settings
 
     directory = workspace_dir(sessions_root(get_settings().sessions_dir), workspace)
     directory.mkdir(parents=True, exist_ok=True)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, Literal, cast
 
+from engine.session import TranscriptItem
 from rich.cells import cell_len
 from rich.color import Color as RichColor
 from rich.color import ColorType
@@ -15,7 +16,6 @@ from rich.terminal_theme import TerminalTheme
 from rich.text import Text
 from sdk.text import escape
 from sdk.tools.base import Preview, ToolResult
-from src.session import TranscriptItem
 from textual.color import Color
 from textual.containers import VerticalScroll
 from textual.content import Content

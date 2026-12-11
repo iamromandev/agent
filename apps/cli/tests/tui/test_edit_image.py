@@ -5,10 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from engine.client import clipboard
+from engine.loop import PASTED_NOTE
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from sdk.testing.image_fakes import png
-from src.client import clipboard
-from src.loop import PASTED_NOTE
 
 from cli.tui.widgets.attachment_panel import AttachmentPanel
 from tests.tui.conftest import AppFactory, ImagePluginFactory, settled, type_and_send, until
@@ -50,7 +50,7 @@ def _user_contents(app) -> list[str]:
 async def test_a_merged_queue_turn_labels_the_images_that_turn_took(
     make_app: AppFactory, image_plugins: ImagePluginFactory, clip: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.testing.fakes import Gate
+    from engine.testing.fakes import Gate
 
     from tests.tui.conftest import reached
 

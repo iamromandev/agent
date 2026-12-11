@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from engine.testing.fakes import FakeCatalog
 from sdk.provider import Done, TextDelta
-from src.testing.fakes import FakeCatalog
 
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.transcript import NoticeEntry
@@ -24,7 +24,7 @@ def _notices(app) -> list[str]:
 
 
 import pytest  # noqa: E402
-from src.client import clipboard  # noqa: E402
+from engine.client import clipboard  # noqa: E402
 
 from cli.tui.widgets.attachment_panel import AttachmentPanel  # noqa: E402
 
@@ -86,6 +86,6 @@ async def test_a_message_that_never_sends_keeps_the_chips(
 
 
 async def _block(text, emit):
-    from src.hooks.setup import HookDecision
+    from engine.hooks.setup import HookDecision
 
     return HookDecision(True, "no", [], [])

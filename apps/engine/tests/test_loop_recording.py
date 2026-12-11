@@ -18,10 +18,11 @@ from sdk.provider import (
     ToolCallEvent,
 )
 from sdk.tools.base import Tool, ToolContext
-from src.events import AgentEvent, ToolFinished
-from src.loop import Agent
-from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools
+
+from engine.events import AgentEvent, ToolFinished
+from engine.loop import Agent
+from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools
 
 TODAY = date(2026, 11, 12)
 

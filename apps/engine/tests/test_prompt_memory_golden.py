@@ -10,11 +10,11 @@ from typing import Any
 import pytest
 from sdk.plugins import PluginContext
 from sdk.tools.base import ToolContext
-from src.instructions import Instructions
-from src.loop import Agent
-from src.mode import Mode
-from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
 
+from engine.instructions import Instructions
+from engine.loop import Agent
+from engine.mode import Mode
+from engine.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
 from tests.test_plugins import ep, load
 
 GOLDEN = (
@@ -49,7 +49,7 @@ class FakeMemory:
 
 
 def test_main_prompt_with_two_memories_is_byte_identical(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("src.loop.platform.system", lambda: "TestOS")
+    monkeypatch.setattr("engine.loop.platform.system", lambda: "TestOS")
     ws = tmp_path / "work"
     ws.mkdir()
     plugins = load(tmp_path, [ep("memory", FakeMemory())])

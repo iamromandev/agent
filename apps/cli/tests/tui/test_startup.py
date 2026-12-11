@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from engine.testing.fakes import Gate
 from sdk.provider import Done, TextDelta
-from src.testing.fakes import Gate
 
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.status import StatusBar

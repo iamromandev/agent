@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.mcp.trust import TrustStore
+from engine.mcp.trust import TrustStore
 
 CONTENT = b'{"servers": {"db": {"command": "x"}}}'
 

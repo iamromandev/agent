@@ -7,10 +7,10 @@ import asyncio
 from typing import Any
 
 import pytest
+from engine import Notice
+from engine.testing.daemon import data_home, serve
 from sdk.provider import Done, TextDelta
 from sdk.testing.helpers import wait_until
-from src import Notice
-from src.testing.daemon import data_home, serve
 
 import cli.tui.remote as remote
 from cli.tui.remote import UNSAVED_LOST, DaemonGone, Reconnected, RemotePort

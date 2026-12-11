@@ -7,12 +7,12 @@ import time
 from pathlib import Path
 
 import pytest
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.permissions.config import RuleFile, project_settings_path
+from engine.permissions.rules import parse_rule
+from engine.permissions.setup import PermissionSetup, Rules, prepare
+from engine.testing.fakes import Gate
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from src.mcp.trust import TrustStore, trust_store_path
-from src.permissions.config import RuleFile, project_settings_path
-from src.permissions.rules import parse_rule
-from src.permissions.setup import PermissionSetup, Rules, prepare
-from src.testing.fakes import Gate
 from textual.widgets import OptionList
 
 from cli.tui.app import AgentApp

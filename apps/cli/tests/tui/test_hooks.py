@@ -7,13 +7,13 @@ import time
 from pathlib import Path
 
 import pytest
+from engine.hooks.setup import Hooks
+from engine.hooks.setup import prepare as prepare_hooks
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.permissions.config import project_settings_path
+from engine.permissions.setup import PermissionSetup, plugin_trust_bytes, prepare
+from engine.testing.fakes import FakeRunner, Gate, exit_run
 from sdk.provider import Done, ProviderEvent, TextDelta
-from src.hooks.setup import Hooks
-from src.hooks.setup import prepare as prepare_hooks
-from src.mcp.trust import TrustStore, trust_store_path
-from src.permissions.config import project_settings_path
-from src.permissions.setup import PermissionSetup, plugin_trust_bytes, prepare
-from src.testing.fakes import FakeRunner, Gate, exit_run
 from textual.widgets import Label, OptionList
 
 from cli.tui.app import AgentApp
@@ -90,10 +90,10 @@ def _labels(app: AgentApp) -> list[str]:
 
 
 async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_plugin_run_it(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
+    from engine.plugins import Plugins, trust_contributions
     from format_plugin.plugin import FormatPlugin
     from sdk.guardrails.setup import Guardrails
     from sdk.plugins import PluginContext
-    from src.plugins import Plugins, trust_contributions
 
     empty = launch.workspace.parent / "emptybin"
     empty.mkdir()
@@ -129,9 +129,9 @@ async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_plugin_ru
 
 
 def _widget_plugins(count: int = 1):
+    from engine.plugins import Plugins
     from sdk.plugins import TrustItems, TrustNeeds
     from sdk.text import visible
-    from src.plugins import Plugins
 
     items = TrustItems((visible("widget a  b"),) * count, ("widget", "widgets"), "widgets", "WIDGET HEADER", "WIDGET FOOTER")
     contributions = [("w", TrustNeeds(items, None, b"EV"))]

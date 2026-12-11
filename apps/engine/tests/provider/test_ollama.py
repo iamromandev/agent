@@ -11,8 +11,9 @@ from sdk.provider import (
     ToolCall,
     ToolCallEvent,
 )
-from src.client import OllamaClient
-from src.provider.ollama import OllamaProvider
+
+from engine.client import OllamaClient
+from engine.provider.ollama import OllamaProvider
 
 URL = "http://ollama.test"
 

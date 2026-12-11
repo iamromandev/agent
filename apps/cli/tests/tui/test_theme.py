@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.testing.daemon import data_home, serve
+from engine.testing.daemon import data_home, serve
 from textual.app import App
 
 from cli.tui import styles
@@ -70,7 +70,7 @@ async def test_an_error_is_cut_before_it_is_escaped(make_app: AppFactory) -> Non
 
 async def test_theme_is_refused_while_the_model_list_loads(make_app: AppFactory) -> None:
     # Bug caught: the theme picker opens while /model is loading, and the model picker then stacks on it.
-    from src.testing.fakes import FakeCatalog
+    from engine.testing.fakes import FakeCatalog
 
     app = make_app(catalog=FakeCatalog(["m"], delay=2.0))
     async with app.run_test() as pilot:

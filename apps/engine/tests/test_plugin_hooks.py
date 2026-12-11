@@ -10,11 +10,11 @@ from typing import Any
 from sdk.plugins import AfterWrite, WatchReply
 from sdk.provider import Done, TextDelta
 from sdk.tools.base import ToolContext
-from src.events import Notice
-from src.loop import Agent
-from src.plugins import Plugins
-from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
 
+from engine.events import Notice
+from engine.loop import Agent
+from engine.plugins import Plugins
+from engine.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
 from tests.test_plugins import Fake, ep, load
 
 
@@ -88,9 +88,10 @@ def _writes(tmp_path: Path, plugins: Plugins | None, name: str = "a.txt", **opti
     from datetime import date
 
     from sdk.provider import ProviderEvent, ToolCall, ToolCallEvent
-    from src.approval import Choice, Decision
-    from src.testing.fakes import Gate
-    from src.tools import default_tools
+
+    from engine.approval import Choice, Decision
+    from engine.testing.fakes import Gate
+    from engine.tools import default_tools
 
     (tmp_path / "a.txt").write_text("hello\n")
     (tmp_path / ".agent").mkdir(exist_ok=True)
@@ -147,7 +148,7 @@ async def test_a_block_goes_after_a_blank_line_escaped_per_line_and_warnings_are
 
 
 async def _free(tmp_path: Path) -> int:
-    from src.loop import TOOL_OUTPUT_LIMIT
+    from engine.loop import TOOL_OUTPUT_LIMIT
 
     probe = _writes(tmp_path, _load(tmp_path, Answers("a", None)))
     await probe.run_turn("go", [].append)
@@ -182,8 +183,8 @@ async def test_warnings_are_capped_and_secrets_in_them_are_redacted(tmp_path: Pa
 async def test_a_diagnostics_block_of_a_multi_file_call_names_its_file(tmp_path: Path) -> None:
     # Bug caught: a diagnostics block from several files arriving with no file name, so the model cannot tell which file.
     from sdk.provider import ToolCall, ToolCallEvent
-    from src.approval import Choice, Decision
 
+    from engine.approval import Choice, Decision
     from tests.test_loop_accept_edits import TwoFiles
 
     (tmp_path / "a.txt").write_text("old\n")

@@ -9,11 +9,11 @@ import time
 from pathlib import Path
 
 import pytest
+from engine.configguard import GlobalMarker, marker_path
+from engine.configwatch import Cause
+from engine.runtime import Runtime, build_runtime
+from engine.testing.fakes import FakeCatalog, FakeConnection, FakeConnector, Gate, ScriptedProvider
 from sdk.provider import ProviderEvent
-from src.configguard import GlobalMarker, marker_path
-from src.configwatch import Cause
-from src.runtime import Runtime, build_runtime
-from src.testing.fakes import FakeCatalog, FakeConnection, FakeConnector, Gate, ScriptedProvider
 from textual.widgets import OptionList
 
 from cli.tui.app import AgentApp
@@ -177,7 +177,7 @@ class _Widgets:
 async def test_the_global_prompt_lists_a_plugins_global_items_and_a_marker_alone_triggers_it(launch: Launch) -> None:
     from types import SimpleNamespace
 
-    from src.plugins import discover
+    from engine.plugins import discover
 
     GlobalMarker(marker_path()).write(["~/.config/agent/settings.json"])  # no global rule, hook or server at all
     found = discover([SimpleNamespace(name="widgets", load=lambda: _Widgets(), dist=SimpleNamespace(name="x"))])
@@ -223,7 +223,7 @@ async def test_without_a_marker_there_is_no_global_dialog(launch: Launch) -> Non
 
 async def test_a_held_provider_is_a_row_in_the_global_prompt_with_its_next_launch_note(launch: Launch) -> None:
     # Bug caught (R6, AC6): a provider held by the marker is silent, so trusting looks like it turns it on now.
-    from src.configguard import NEXT_LAUNCH
+    from engine.configguard import NEXT_LAUNCH
 
     _config().mkdir(parents=True, exist_ok=True)
     (_config() / "settings.json").write_text(

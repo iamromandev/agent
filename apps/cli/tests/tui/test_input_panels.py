@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import pytest
-from src.host.queue import Queued
-from src.todo import TodoItem
+from engine.host.queue import Queued
+from engine.todo import TodoItem
 from textual.color import Color
 from textual.widget import Widget
 

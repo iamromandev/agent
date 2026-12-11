@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-from src.configwatch import (
+
+from engine.configwatch import (
     Cause,
     Change,
     ConfigWatch,

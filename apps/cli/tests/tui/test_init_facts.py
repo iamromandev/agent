@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from engine.testing.facts_fixtures import CI_YML, ROOT_MAKEFILE
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
-from src.testing.facts_fixtures import CI_YML, ROOT_MAKEFILE
 
 from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send

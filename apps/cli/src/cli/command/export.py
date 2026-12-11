@@ -1,5 +1,5 @@
 """`agent export`: one saved session of this folder as Markdown or JSON, on stdout or in a file. Everything is
-redacted again on the way out; the work is the engine's (`src.export`), this module only wires the arguments."""
+redacted again on the way out; the work is the engine's (`engine.export`), this module only wires the arguments."""
 
 from __future__ import annotations
 
@@ -30,14 +30,14 @@ def export_command(
     if force and output is None:
         raise typer.BadParameter("--force needs -o", param_hint="--force")
 
-    from src.config import get_settings
-    from src.export import document
-    from src.export.jsonfmt import render_json
-    from src.export.markdown import render_markdown
-    from src.export.setup import export_guard
-    from src.export.write import ExportWriteError, write_export
-    from src.session import SessionError, SessionStore, sessions_root
-    from src.session.timeline import MessageEntry
+    from engine.config import get_settings
+    from engine.export import document
+    from engine.export.jsonfmt import render_json
+    from engine.export.markdown import render_markdown
+    from engine.export.setup import export_guard
+    from engine.export.write import ExportWriteError, write_export
+    from engine.session import SessionError, SessionStore, sessions_root
+    from engine.session.timeline import MessageEntry
 
     root = Path.cwd()
     store = SessionStore(sessions_root(get_settings().sessions_dir), root)

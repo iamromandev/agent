@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from src.client import OllamaClient, OllamaError, OllamaUnreachable
+
+from engine.client import OllamaClient, OllamaError, OllamaUnreachable
 
 URL = "http://ollama.test"
 

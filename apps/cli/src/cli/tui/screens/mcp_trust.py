@@ -5,10 +5,10 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import ClassVar
 
+from engine.mcp.config import ServerConfig
+from engine.trust import command_line, env_note, trust_lines
 from rich.text import Text
 from sdk.text import escape
-from src.mcp.config import ServerConfig
-from src.trust import command_line, env_note, trust_lines
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

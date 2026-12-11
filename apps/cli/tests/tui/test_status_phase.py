@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.events import Phase
+from engine.events import Phase
 from textual.app import App, ComposeResult
 
 from cli.tui.widgets.status import StatusBar, format_phase

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from src.testing.daemon import data_home, serve
+from engine.testing.daemon import data_home, serve
 from workflows_plugin.testing import (
     AssembleVideo,
     Gate,

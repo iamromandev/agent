@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import ClassVar
 
+from engine.hooks.config import HookEntry
+from engine.permissions.rules import Rule
+from engine.trust import TrustAsk, sort_rules, trust_lines
 from rich.text import Text
 from sdk.plugins import TrustItems
-from src.hooks.config import HookEntry
-from src.permissions.rules import Rule
-from src.trust import TrustAsk, sort_rules, trust_lines
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

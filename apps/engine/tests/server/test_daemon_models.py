@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from src.client.openai import OpenAIClient
-from src.provider.config import ProviderSpec
-from src.provider.openai import OpenAICatalog
-from src.provider.router import RoutedCatalog
-from src.testing.fakes import FakeCatalog
-
+from engine.client.openai import OpenAIClient
+from engine.provider.config import ProviderSpec
+from engine.provider.openai import OpenAICatalog
+from engine.provider.router import RoutedCatalog
+from engine.testing.fakes import FakeCatalog
 from tests.fixtures.openai_server import refused_url, serve_openai
 
 

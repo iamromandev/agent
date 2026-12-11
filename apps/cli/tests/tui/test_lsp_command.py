@@ -7,13 +7,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from engine.commands.builtins import BUILTINS
+from engine.plugins import Plugins, discover, load_plugins
+from engine.testing.daemon import data_home, serve
 from lsp_plugin.plugin import LspPlugin
 from lsp_plugin.testing import fake_lsp
 from sdk.guardrails.setup import Guardrails
 from sdk.plugins import PluginContext
-from src.commands.builtins import BUILTINS
-from src.plugins import Plugins, discover, load_plugins
-from src.testing.daemon import data_home, serve
 
 from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED, RemotePort

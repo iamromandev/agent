@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from src.runtime import NEW, StartChoice, build_runtime
+from engine.runtime import NEW, StartChoice, build_runtime
 
 __all__ = ["NEW", "StartChoice", "installed_command_names", "run"]
 
@@ -28,8 +28,8 @@ def _prefs_and_themes(workspace: Path, prefs: Any) -> tuple[Any, list[Any]]:
 def installed_command_names(found: Sequence[tuple[Any, Any]] | None = None) -> frozenset[str]:
     """The slash-command names of the installed plugins (`--shared` refuses them: the daemon offers no plugins).
     A broken plugin, one without `commands` or a raising `commands()` is ignored; settings switches are not read."""
+    from engine.plugins import discover
     from sdk.plugins import PluginCommand
-    from src.plugins import discover
 
     names: set[str] = set()
     for _, plugin in discover() if found is None else found:
@@ -51,10 +51,10 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
     `--shared` client of the folder; plain `agent` never touches the daemon."""
     if shared:
         return run_shared(workspace, start, model)
-    from src.host.port import LocalPort
-    from src.host.session import SessionHost
-    from src.mentions_index import FileIndex
-    from src.preferences import save_theme
+    from engine.host.port import LocalPort
+    from engine.host.session import SessionHost
+    from engine.mentions_index import FileIndex
+    from engine.preferences import save_theme
 
     from cli.tui.app import BUILTINS, AgentApp
     from cli.tui.keymap import build_keymap
@@ -127,8 +127,8 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
 def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = None) -> int:
     """`agent --shared`: make sure the folder's daemon runs, then open the app on a `RemotePort` to it. No runtime is
     built here: terminals, image tools and pasted images are refused in this mode."""
-    from src.server.paths import RunDirError
-    from src.server.serve import ensure_daemon
+    from engine.server.paths import RunDirError
+    from engine.server.serve import ensure_daemon
 
     from cli.tui.app import AgentApp
     from cli.tui.remote import RemotePort

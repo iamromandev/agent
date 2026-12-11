@@ -9,14 +9,15 @@ from pathlib import Path
 import pytest
 from sdk.provider import Done, ProviderEvent, TextDelta
 from sdk.tools.base import ToolContext
-from src import Agent
-from src.approval import Approver
-from src.events import Notice
-from src.host.events import TurnOutcome
-from src.host.session import SessionHost
-from src.session import FileRecorder, SessionStore, sessions_root, workspace_dir
-from src.testing.fakes import FakeCatalog, Gate, ScriptedProvider
-from src.tools import default_tools
+
+from engine import Agent
+from engine.approval import Approver
+from engine.events import Notice
+from engine.host.events import TurnOutcome
+from engine.host.session import SessionHost
+from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
+from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider
+from engine.tools import default_tools
 
 REPLY = [TextDelta("ok"), Done(1, 1)]
 

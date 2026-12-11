@@ -6,9 +6,9 @@ import os
 from pathlib import Path
 
 import pytest
+from engine.events import TaskProgress
 from sdk.events import ToolProgress
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
-from src.events import TaskProgress
 
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import Transcript

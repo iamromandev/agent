@@ -6,9 +6,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from engine.terminal.manager import Terminal, TerminalManager
+from engine.testing.helpers import wait_for_pids
 from sdk.testing.helpers import assert_all_gone
-from src.terminal.manager import Terminal, TerminalManager
-from src.testing.helpers import wait_for_pids
 from textual.pilot import Pilot
 
 from cli.tui.app import AgentApp

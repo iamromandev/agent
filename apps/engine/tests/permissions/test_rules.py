@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from src.permissions.rules import RuleError, name_matcher, parse_rule
+
+from engine.permissions.rules import RuleError, name_matcher, parse_rule
 
 
 def _match(rule: str, tool: str, args: dict[str, object], key: str | None = None) -> bool:

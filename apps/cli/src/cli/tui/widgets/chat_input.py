@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from src.mentions_index import Suggestion, current_token
+from engine.mentions_index import Suggestion, current_token
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

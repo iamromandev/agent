@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
-from src.client.mcp import SdkConnector
-from src.mcp.config import ServerConfig
-from src.mcp.hub import McpHub
-from src.mcp.oauth import OAuthStore
 
+from engine.client.mcp import SdkConnector
+from engine.mcp.config import ServerConfig
+from engine.mcp.hub import McpHub
+from engine.mcp.oauth import OAuthStore
 from tests.fixtures.http_mcp import OAuthState, oauth_intercept, serve_mcp
 
 

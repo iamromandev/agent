@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from engine.plugins import Plugins
+from engine.testing.daemon import data_home, serve
 from format_plugin.testing import fake_formatter
-from src.plugins import Plugins
-from src.testing.daemon import data_home, serve
 
 from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED, RemotePort

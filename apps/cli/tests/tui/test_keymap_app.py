@@ -8,12 +8,12 @@ import shutil
 from pathlib import Path
 
 import pytest
+from engine.checkpoints.store import CheckpointStore
+from engine.terminal.manager import TerminalManager
+from engine.testing.daemon import data_home, serve
+from engine.testing.fakes import Gate
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
-from src.checkpoints.store import CheckpointStore
-from src.terminal.manager import TerminalManager
-from src.testing.daemon import data_home, serve
-from src.testing.fakes import Gate
 from textual.widgets import Label
 
 from cli.tui.app import AgentApp

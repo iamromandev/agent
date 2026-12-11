@@ -9,8 +9,9 @@ from typing import Any, ClassVar
 from sdk.guardrails.setup import Guardrails
 from sdk.plugins import PluginCommand, PluginContext
 from sdk.tools.base import Tool
-from src.config.settings import Settings
-from src.plugins import Plugins, discover, load_plugins, read_switches
+
+from engine.config.settings import Settings
+from engine.plugins import Plugins, discover, load_plugins, read_switches
 
 
 def make_tool(tool_name: str) -> type[Tool]:

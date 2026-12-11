@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 from sdk.plugins import PluginContext, TrustItems, TrustNeeds
-from src.mcp.trust import TrustStore, trust_store_path
-from src.permissions.config import project_settings_path
-from src.plugins import discover, trust_contributions
-from src.runtime import Runtime, build_runtime
-from src.testing.fakes import FakeCatalog, ScriptedProvider
 
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.permissions.config import project_settings_path
+from engine.plugins import discover, trust_contributions
+from engine.runtime import Runtime, build_runtime
+from engine.testing.fakes import FakeCatalog, ScriptedProvider
 from tests.permissions.test_plugin_trust_setup import _rec
 from tests.test_plugins import Fake, ep, load
 
@@ -136,7 +136,7 @@ def test_trust_withdraw_from_another_thread_reaches_the_plugin() -> None:
 def _env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
-    from src.config.settings import get_settings
+    from engine.config.settings import get_settings
 
     get_settings.cache_clear()
 

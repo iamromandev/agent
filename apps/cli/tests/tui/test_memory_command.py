@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from src.plugins import Plugins
+from engine.plugins import Plugins
 
 from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until
@@ -16,8 +16,8 @@ def _notices(app) -> list[str]:
 
 
 async def test_memory_is_a_plugin_command_in_help_and_not_a_builtin(make_app: AppFactory, memory_plugins: Callable[..., Plugins], tmp_path: Path) -> None:
+    from engine.commands.builtins import BUILTINS
     from evals.tasks import RESERVED
-    from src.commands.builtins import BUILTINS
 
     assert "memory" not in RESERVED and "memory" not in BUILTINS
     app = make_app(plugins=memory_plugins())

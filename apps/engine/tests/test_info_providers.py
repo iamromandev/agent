@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from src.info import providers_summary
-from src.provider.config import load_providers
+from engine.info import providers_summary
+from engine.provider.config import load_providers
 
 SECRET = "s3cretvalue123"
 

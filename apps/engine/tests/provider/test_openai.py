@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 
 from sdk.provider import Done, Message, ProviderError, TextDelta, ToolCall, ToolCallEvent
-from src.client.openai import OpenAIClient
-from src.provider.config import ProviderSpec
-from src.provider.openai import OpenAIProvider
 
+from engine.client.openai import OpenAIClient
+from engine.provider.config import ProviderSpec
+from engine.provider.openai import OpenAIProvider
 from tests.fixtures.openai_server import Reply, serve_openai, sse
 
 

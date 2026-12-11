@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from engine.approval import ApprovalRequest, Choice, Decision
 from rich.syntax import Syntax
 from rich.text import Text
 from sdk.text import escape
-from src.approval import ApprovalRequest, Choice, Decision
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

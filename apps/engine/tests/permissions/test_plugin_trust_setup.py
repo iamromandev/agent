@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 from sdk.plugins import TrustItems, TrustNeeds
-from src.mcp.trust import TrustStore
-from src.permissions.config import project_settings_path
-from src.permissions.setup import prepare
 
+from engine.mcp.trust import TrustStore
+from engine.permissions.config import project_settings_path
+from engine.permissions.setup import prepare
 from tests.test_trust_golden import RecordingStore
 
 ITEMS = TrustItems(("widget a",), ("widget", "widgets"), "widgets")

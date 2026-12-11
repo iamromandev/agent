@@ -8,15 +8,16 @@ from typing import Any, ClassVar
 
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult
-from src.agents.loader import AgentDef, Agents
-from src.approval import Choice, Decision
-from src.events import AgentEvent
-from src.loop import Agent
-from src.permissions.config import RuleFile
-from src.permissions.rules import parse_rule
-from src.permissions.setup import Rules
-from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools, read_only_tools
+
+from engine.agents.loader import AgentDef, Agents
+from engine.approval import Choice, Decision
+from engine.events import AgentEvent
+from engine.loop import Agent
+from engine.permissions.config import RuleFile
+from engine.permissions.rules import parse_rule
+from engine.permissions.setup import Rules
+from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools, read_only_tools
 
 Script = list[list[ProviderEvent | Gate]]
 

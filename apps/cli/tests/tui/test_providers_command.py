@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from src.provider.config import load_providers
+from engine.provider.config import load_providers
 
 from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until

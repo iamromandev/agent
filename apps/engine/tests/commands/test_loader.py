@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from src.commands.loader import (
+
+from engine.commands.loader import (
     load_commands,
 )
 

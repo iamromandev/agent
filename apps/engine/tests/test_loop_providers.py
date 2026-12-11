@@ -10,13 +10,13 @@ import os
 from pathlib import Path
 
 import pytest
-from src.approval import NonInteractiveApprover
-from src.config.settings import get_settings
-from src.events import AgentEvent, Notice
-from src.permissions.config import global_settings_path
-from src.runtime import build_runtime
-from src.testing.fakes import FakeCatalog
 
+from engine.approval import NonInteractiveApprover
+from engine.config.settings import get_settings
+from engine.events import AgentEvent, Notice
+from engine.permissions.config import global_settings_path
+from engine.runtime import build_runtime
+from engine.testing.fakes import FakeCatalog
 from tests.fixtures.openai_server import FakeOpenAI, serve_openai, status
 
 KEY = "sk-loop-test-9876543210"

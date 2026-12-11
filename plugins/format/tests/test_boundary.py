@@ -1,4 +1,4 @@
-"""The format plugin depends only on the SDK: no file under it imports the engine (`src`), the CLI or another plugin."""
+"""The format plugin depends only on the SDK: no file under it imports the engine (`engine`), the CLI or another plugin."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FORBIDDEN = {"src", "cli", "media", "image", "web", "memory", "lsp_plugin", "workflows_plugin"}
+FORBIDDEN = {"engine", "cli", "media", "image", "web", "memory", "lsp_plugin", "workflows_plugin"}
 
 
 def _forbidden_imports(tree: ast.AST) -> list[str]:
@@ -30,5 +30,5 @@ def test_no_format_file_imports_the_engine_cli_or_another_plugin() -> None:
 
 
 def test_scan_catches_nested_imports() -> None:
-    tree = ast.parse("def f():\n    from src.loop import Agent\nimport cli.x\nimport media\nimport image\nimport web\nimport memory\n")
-    assert sorted(_forbidden_imports(tree)) == ["cli.x", "image", "media", "memory", "src.loop", "web"]
+    tree = ast.parse("def f():\n    from engine.loop import Agent\nimport cli.x\nimport media\nimport image\nimport web\nimport memory\n")
+    assert sorted(_forbidden_imports(tree)) == ["cli.x", "engine.loop", "image", "media", "memory", "web"]

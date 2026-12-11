@@ -1,8 +1,8 @@
-"""The queue panel's lines (no app); the queue itself is tested in `apps/src/tests/host/test_queue.py`."""
+"""The queue panel's lines (no app); the queue itself is tested in `apps/engine/tests/host/test_queue.py`."""
 
 from __future__ import annotations
 
-from src.host.queue import Queued
+from engine.host.queue import Queued
 
 from cli.tui.queue import panel_lines
 

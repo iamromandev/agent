@@ -546,7 +546,7 @@ CORPUS_CHANGES: dict[str, str] = {}
 def _corpus() -> list[Path]:
     root = Path(__file__).resolve().parents[4]
     files = [root / "AGENTS.md"]
-    folders = ["apps/engine/src", "apps/sdk/src/sdk", "apps/cli/src/cli", "apps/api/src"]
+    folders = ["apps/engine/src/engine", "apps/sdk/src/sdk", "apps/cli/src/cli", "apps/api/src"]
     folders += sorted(str(p.parent.relative_to(root)) for p in root.glob("plugins/*/src/*/__init__.py"))
     for folder in folders:
         files += sorted(p for p in (root / folder).rglob("*.py") if "tests" not in p.relative_to(root).parts)

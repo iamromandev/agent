@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from engine.approval import ApplyJob, ApplyRequest
 from rich.text import Text
 from sdk.text import escape_display
-from src.approval import ApplyJob, ApplyRequest
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

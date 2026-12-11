@@ -3,8 +3,8 @@ the rest still list, and picking one switches the run to it (AC7, AC8, R18)."""
 
 from __future__ import annotations
 
+from engine.testing.fakes import FakeCatalog
 from sdk.models import ModelInfo
-from src.testing.fakes import FakeCatalog
 from textual.widgets import OptionList
 
 from cli.tui.screens.models import ModelPicker

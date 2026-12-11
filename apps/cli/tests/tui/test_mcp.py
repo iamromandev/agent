@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.mcp.config import ServerConfig
-from src.mcp.contract import ToolInfo
-from src.mcp.hub import McpHub
-from src.testing.fakes import FakeConnection, FakeConnector
+from engine.mcp.config import ServerConfig
+from engine.mcp.contract import ToolInfo
+from engine.mcp.hub import McpHub
+from engine.testing.fakes import FakeConnection, FakeConnector
 
 from cli.tui.app import AgentApp
 from cli.tui.widgets.transcript import NoticeEntry

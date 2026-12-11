@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from sdk.plugins import TrustItems
-from src.trust import trust_lines
+
+from engine.trust import trust_lines
 
 
 def test_extra_items_keep_their_order_with_their_own_noun_and_plural() -> None:

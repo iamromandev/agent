@@ -7,9 +7,9 @@ import shutil
 from pathlib import Path
 
 import pytest
+from engine.checkpoints.store import CheckpointStore
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, TextDelta
-from src.checkpoints.store import CheckpointStore
 
 from cli.tui.screens.diff import DiffScreen
 from cli.tui.widgets.transcript import NoticeEntry

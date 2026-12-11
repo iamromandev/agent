@@ -7,8 +7,8 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from engine.permissions.config import RuleFile, global_settings_path, project_settings_path, read_rules
 from sdk.text import escape_display
-from src.permissions.config import RuleFile, global_settings_path, project_settings_path, read_rules
 
 GLOBAL_FILE = "settings.json"
 PROJECT_FILE = ".agent/settings.json"

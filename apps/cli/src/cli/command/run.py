@@ -1,4 +1,4 @@
-"""`agent run`: one non-interactive turn. The engine (`src.headless`) decides the turn; this module renders its events:
+"""`agent run`: one non-interactive turn. The engine (`engine.headless`) decides the turn; this module renders its events:
 `--format text` prints the reply on stdout and the tool and notice lines on stderr, `--format json` prints one JSON
 object per event on stdout."""
 
@@ -11,9 +11,9 @@ from pathlib import Path
 from typing import Any, TextIO
 
 import typer
+from engine.events import AssistantText, Notice, TaskProgress, ToolFinished, ToolStarted, UsageUpdate
+from engine.mode import Mode
 from sdk.text import escape_display
-from src.events import AssistantText, Notice, TaskProgress, ToolFinished, ToolStarted, UsageUpdate
-from src.mode import Mode
 from typer.core import TyperCommand
 
 PICK = "__pick__"  # `--resume` with no value: the user picks from a list (the app's picker; refused here)
@@ -189,7 +189,7 @@ def run_command(
 ) -> None:
     """Run one turn of the agent without the full-screen app. Tool calls are approved only by an allow rule or
     `--mode edits`; anything else is denied. Exit 0 when the turn is done, 1 on error or a blocked prompt, 130 on Ctrl+C."""
-    from src.headless import HeadlessCallbacks, HeadlessInputError, HeadlessOptions, run_headless
+    from engine.headless import HeadlessCallbacks, HeadlessInputError, HeadlessOptions, run_headless
 
     root = ctx.obj if isinstance(ctx.obj, RootOptions) else RootOptions()
     if root.shared:

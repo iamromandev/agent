@@ -10,7 +10,8 @@ from typing import Any
 
 import pytest
 from sdk.guardrails.setup import Guardrails
-from src.checkpoints.store import FILE_CAP, CheckpointStore
+
+from engine.checkpoints.store import FILE_CAP, CheckpointStore
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

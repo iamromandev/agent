@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+from engine.commands.loader import Command, Commands
+from engine.mode import Mode
+from engine.testing.fakes import Gate
 from sdk.provider import Done, TextDelta
-from src.commands.loader import Command, Commands
-from src.mode import Mode
-from src.testing.fakes import Gate
 from textual.app import App, ComposeResult
 
 from cli.tui.widgets.chat_input import ChatInput

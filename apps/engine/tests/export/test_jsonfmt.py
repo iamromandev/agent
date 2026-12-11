@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 
-from src.export.document import ExportCall, ExportDocument, ExportMessage
-from src.export.jsonfmt import render_json
+from engine.export.document import ExportCall, ExportDocument, ExportMessage
+from engine.export.jsonfmt import render_json
 
 
 def test_controls_bidi_line_separators_and_lone_surrogates_are_escaped_in_the_text() -> None:

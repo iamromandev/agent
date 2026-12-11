@@ -11,11 +11,12 @@ import pytest
 from sdk.guardrails.redact import Redactor
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Image, Message, Role, ToolCall
-from src.export.document import RedactionFailed, build_document, guard_redact
-from src.session.records import ToolMeta
-from src.session.store import SessionInfo
-from src.session.timeline import CompactionEntry, Entry, MessageEntry, ModelEntry, Timeline
-from src.usage import UsageTotals
+
+from engine.export.document import RedactionFailed, build_document, guard_redact
+from engine.session.records import ToolMeta
+from engine.session.store import SessionInfo
+from engine.session.timeline import CompactionEntry, Entry, MessageEntry, ModelEntry, Timeline
+from engine.usage import UsageTotals
 
 TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 ENV_SECRET = "Zx9-env-secret-value-1234"

@@ -8,11 +8,12 @@ from pathlib import Path
 import pytest
 from sdk.provider import ToolCall
 from sdk.tools.base import ToolContext
-from src.approval import Choice, Decision
-from src.events import AgentEvent
-from src.loop import Agent
-from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools
+
+from engine.approval import Choice, Decision
+from engine.events import AgentEvent
+from engine.loop import Agent
+from engine.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools
 
 DENY = Decision(Choice.DENY)
 

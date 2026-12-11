@@ -8,11 +8,11 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from engine.checkpoints.store import CheckpointStore
+from engine.turn_diff import DiffItem
 from rich.text import Text
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
-from src.checkpoints.store import CheckpointStore
-from src.turn_diff import DiffItem
 from textual.widgets import OptionList, Static
 
 from cli.tui.screens.diff import DiffScreen, describe

@@ -10,11 +10,11 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from src.config.settings import get_settings
-from src.permissions.config import global_settings_path
-from src.runtime import Runtime, build_runtime
-from src.testing.fakes import FakeCatalog
 
+from engine.config.settings import get_settings
+from engine.permissions.config import global_settings_path
+from engine.runtime import Runtime, build_runtime
+from engine.testing.fakes import FakeCatalog
 from tests.fixtures.openai_server import FakeOpenAI, serve_openai
 
 DEFAULT = "qwen2.5:7b-instruct"

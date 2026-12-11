@@ -8,10 +8,11 @@ from typing import Any
 
 import pytest
 from sdk.provider import Message, ToolCall
-from src.session.paths import workspace_dir
-from src.session.records import SessionHeader, ToolMeta, dumps, message_to_obj
-from src.session.store import SessionError, SessionStore
-from src.session.timeline import MessageEntry
+
+from engine.session.paths import workspace_dir
+from engine.session.records import SessionHeader, ToolMeta, dumps, message_to_obj
+from engine.session.store import SessionError, SessionStore
+from engine.session.timeline import MessageEntry
 
 STAMP = "2026-11-12T15:03:18Z"
 

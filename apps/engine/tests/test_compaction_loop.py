@@ -11,11 +11,12 @@ from typing import Any
 import pytest
 from sdk.provider import Done, Message, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import Tool, ToolContext
-from src.compaction import SUMMARY_PREFIX, SUMMARY_TRUNCATED, cap_summary
-from src.events import AgentEvent, Notice
-from src.loop import Agent
-from src.session import ToolMeta
-from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+
+from engine.compaction import SUMMARY_PREFIX, SUMMARY_TRUNCATED, cap_summary
+from engine.events import AgentEvent, Notice
+from engine.loop import Agent
+from engine.session import ToolMeta
+from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 
 TODAY = date(2026, 11, 12)
 WINDOW = 1000  # limit 800; the system prompt alone is about 140 tokens, the default tool specs about 780 more

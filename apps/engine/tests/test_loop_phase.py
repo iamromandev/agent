@@ -6,13 +6,14 @@ from datetime import date
 
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import ToolContext
-from src.approval import Decision
-from src.events import AgentEvent, Phase
-from src.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
-from src.hooks.setup import Hooks
-from src.loop import Agent
-from src.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools, read_only_tools
+
+from engine.approval import Decision
+from engine.events import AgentEvent, Phase
+from engine.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
+from engine.hooks.setup import Hooks
+from engine.loop import Agent
+from engine.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools, read_only_tools
 
 Script = list[list[ProviderEvent | Gate]]
 

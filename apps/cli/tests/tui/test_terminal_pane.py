@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.terminal.manager import TerminalManager
+from engine.terminal.manager import TerminalManager
 from textual import events
 from textual.app import App, ComposeResult
 from textual.pilot import Pilot

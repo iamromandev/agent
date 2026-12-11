@@ -10,16 +10,17 @@ import pytest
 from sdk.guardrails.setup import prepare as prepare_guard
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import ToolContext
-from src.approval import Decision
-from src.events import AgentEvent, TurnEnded
-from src.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
-from src.hooks.runner import HookRun
-from src.hooks.setup import Hooks
-from src.loop import Agent
-from src.permissions.rules import Source
-from src.session import Recorder
-from src.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools, read_only_tools
+
+from engine.approval import Decision
+from engine.events import AgentEvent, TurnEnded
+from engine.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
+from engine.hooks.runner import HookRun
+from engine.hooks.setup import Hooks
+from engine.loop import Agent
+from engine.permissions.rules import Source
+from engine.session import Recorder
+from engine.testing.fakes import FakeRunner, Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools, read_only_tools
 
 Script = list[list[ProviderEvent | Gate]]
 GITHUB = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"

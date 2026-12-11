@@ -62,7 +62,7 @@ def root(
     if ctx.invoked_subcommand is not None:  # `run` and the other subcommands read the root options from here
         ctx.obj = RootOptions(continue_=continue_, resume=resume, model=model, shared=shared)
     if ctx.invoked_subcommand is None:
-        from src.runtime import StartChoice  # UI-free: Textual is not needed for `health` or `--help`
+        from engine.runtime import StartChoice  # UI-free: Textual is not needed for `health` or `--help`
 
         if model is not None and not model.strip():
             raise typer.BadParameter("give a model name", param_hint="--model")
@@ -88,7 +88,7 @@ def serve_command(
     workspace: Path | None = typer.Option(None, "--workspace", help="The folder to serve (default: this one)"),
 ) -> None:
     """Run the shared-session daemon for this folder in the foreground (logs to stderr)."""
-    import src.server.serve as served
+    import engine.server.serve as served
 
     if code := served.serve(workspace if workspace is not None else Path.cwd()):
         raise typer.Exit(code)
@@ -97,8 +97,8 @@ def serve_command(
 @app.command("stop")
 def stop_command() -> None:
     """Stop the shared-session daemon of this folder."""
-    import src.server.serve as served
-    from src.server.paths import RunDirError
+    import engine.server.serve as served
+    from engine.server.paths import RunDirError
 
     try:
         running = served.stop(Path.cwd())

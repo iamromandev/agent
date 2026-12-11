@@ -11,7 +11,8 @@ import json
 from pathlib import Path
 
 from sdk.plugins import TrustItems, TrustNeeds
-from src.permissions.setup import prepare
+
+from engine.permissions.setup import prepare
 
 SPEC_LINE = "format my\\x1bfmt: '/opt/bin/fmt p' --write 'a\u2420\u00d75b'  (env: K)"
 FORMAT_HEADER = ".agent/settings.json in this folder wants to run these formatters on files the agent writes:"

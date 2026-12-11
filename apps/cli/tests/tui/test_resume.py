@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from src.session import SessionStore, sessions_root
+from engine.session import SessionStore, sessions_root
 
 from cli.tui import StartChoice
 from cli.tui.styles import ICONS

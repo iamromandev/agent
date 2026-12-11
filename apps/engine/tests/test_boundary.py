@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[1] / "src"
+PACKAGE = Path(__file__).resolve().parents[1] / "src" / "engine"
 CLI_PACKAGE = Path(__file__).resolve().parents[2] / "cli" / "src" / "cli"
 
 
@@ -46,5 +46,5 @@ def test_no_module_in_the_cli_package_imports_a_plugin() -> None:
 
 
 def test_boundary_rejects_plugin_imports() -> None:
-    tree = ast.parse("import media\nfrom media.core import x\nimport src.media\nimport image.gen\nfrom image import tools\nimport web.plugin")
+    tree = ast.parse("import media\nfrom media.core import x\nimport engine.media\nimport image.gen\nfrom image import tools\nimport web.plugin")
     assert _imports_cli(tree) == ["media", "media.core", "image.gen", "image", "web.plugin"]

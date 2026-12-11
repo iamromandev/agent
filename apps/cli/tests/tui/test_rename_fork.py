@@ -8,10 +8,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from engine.session import SessionStore, sessions_root
+from engine.testing.daemon import data_home, serve
+from engine.testing.fakes import Gate
 from sdk.provider import Done, TextDelta
-from src.session import SessionStore, sessions_root
-from src.testing.daemon import data_home, serve
-from src.testing.fakes import Gate
 
 from cli.tui import StartChoice
 from cli.tui.app import AgentApp

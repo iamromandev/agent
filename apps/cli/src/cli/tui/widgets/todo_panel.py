@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from engine.todo import MARK, TodoItem, active
 from rich.text import Text
 from sdk.text import escape
-from src.todo import MARK, TodoItem, active
 from textual.widgets import Static
 
 

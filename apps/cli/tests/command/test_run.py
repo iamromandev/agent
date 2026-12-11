@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from engine import headless
+from engine.events import AssistantText, Notice, TaskProgress, ToolFinished, ToolStarted, UsageUpdate
+from engine.testing.fakes import FakeCatalog, FakeConnector, ScriptedProvider
 from sdk.provider import Done, TextDelta
 from sdk.tools.base import ToolResult
-from src import headless
-from src.events import AssistantText, Notice, TaskProgress, ToolFinished, ToolStarted, UsageUpdate
-from src.testing.fakes import FakeCatalog, FakeConnector, ScriptedProvider
 from typer.testing import CliRunner
 
 from cli.command.run import JsonRenderer, TextRenderer

@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
-from src.testing.plugin import LOCAL_TEST_PORTS
 from starlette.types import Receive, Scope, Send
+
+from engine.testing.plugin import LOCAL_TEST_PORTS
 
 FIXTURES = Path(__file__).parent / "openai"
 

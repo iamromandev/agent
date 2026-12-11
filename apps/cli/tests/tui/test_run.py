@@ -5,10 +5,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from src.client import OllamaClient
-from src.config.settings import get_settings
-from src.terminal import manager as terminal_manager
-from src.terminal.manager import TerminalManager
+from engine.client import OllamaClient
+from engine.config.settings import get_settings
+from engine.terminal import manager as terminal_manager
+from engine.terminal.manager import TerminalManager
 
 import cli.tui
 import cli.tui.app as tui_app

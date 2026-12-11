@@ -11,10 +11,11 @@ from pathlib import Path
 
 import pytest
 from sdk.guardrails.setup import Guardrails
-from src.checkpoints.git import find_git
-from src.checkpoints.store import folder_name
-from src.tasks.apply import ChosenJob, apply_jobs
-from src.tasks.worktree import (
+
+from engine.checkpoints.git import find_git
+from engine.checkpoints.store import folder_name
+from engine.tasks.apply import ChosenJob, apply_jobs
+from engine.tasks.worktree import (
     Worktree,
     WorktreeStore,
 )

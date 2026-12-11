@@ -7,12 +7,12 @@ import time
 from pathlib import Path
 
 import pytest
-from src.mcp.config import ServerConfig
-from src.mcp.contract import ToolInfo
-from src.mcp.hub import McpHub
-from src.mcp.setup import McpSetup, prepare
-from src.mcp.trust import TrustStore, trust_store_path
-from src.testing.fakes import FakeConnection, FakeConnector
+from engine.mcp.config import ServerConfig
+from engine.mcp.contract import ToolInfo
+from engine.mcp.hub import McpHub
+from engine.mcp.setup import McpSetup, prepare
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.testing.fakes import FakeConnection, FakeConnector
 from textual.widgets import OptionList
 
 from cli.tui.app import AgentApp

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from engine.testing.fakes import Gate
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from src.testing.fakes import Gate
 
 Reply = list[ProviderEvent | Gate]
 

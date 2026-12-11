@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from engine.approval import ApplyJob, ApplyRequest
 from rich.text import Text
-from src.approval import ApplyJob, ApplyRequest
 from textual.app import App, ComposeResult
 from textual.widgets import Checkbox, Static
 

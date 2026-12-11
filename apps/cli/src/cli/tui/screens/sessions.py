@@ -6,8 +6,8 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import ClassVar
 
+from engine.session import SessionInfo
 from rich.text import Text
-from src.session import SessionInfo
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

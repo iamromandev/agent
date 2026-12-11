@@ -9,12 +9,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
-from src.configguard import ConfigGuard, GlobalMarker
-from src.configwatch import Cause, ConfigWatch, WatchedSet
-from src.mcp.trust import TrustStore
-from src.permissions.config import project_settings_path
-from src.permissions.setup import Rules, prepare
-from src.plugins import Plugins
+
+from engine.configguard import ConfigGuard, GlobalMarker
+from engine.configwatch import Cause, ConfigWatch, WatchedSet
+from engine.mcp.trust import TrustStore
+from engine.permissions.config import project_settings_path
+from engine.permissions.setup import Rules, prepare
+from engine.plugins import Plugins
 
 
 class FakeMcp:

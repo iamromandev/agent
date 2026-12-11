@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+from engine.usage import EMPTY_TEXT, UsageSummary
 from rich.text import Text
-from src.usage import EMPTY_TEXT, UsageSummary
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical

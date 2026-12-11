@@ -9,10 +9,10 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from typing import ClassVar
 
+from engine.turn_diff import BANNER, DiffItem, FileDiff, LineKind, TurnDiff, render_lines
 from rich.style import Style
 from rich.text import Text
 from sdk.text import escape, escape_display
-from src.turn_diff import BANNER, DiffItem, FileDiff, LineKind, TurnDiff, render_lines
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType

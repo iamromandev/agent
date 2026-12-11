@@ -7,12 +7,12 @@ import asyncio
 import json
 
 import pytest
-from src.commands.builtins import BUILTINS
-from src.config.settings import get_settings
-from src.permissions.config import global_settings_path
-from src.runtime import build_runtime
-from src.testing.fakes import FakeCatalog, FakeConnector
 
+from engine.commands.builtins import BUILTINS
+from engine.config.settings import get_settings
+from engine.permissions.config import global_settings_path
+from engine.runtime import build_runtime
+from engine.testing.fakes import FakeCatalog, FakeConnector
 from tests.fixtures.openai_server import serve_openai, sse
 
 KEY = "sk-daemon-key-9876543210"

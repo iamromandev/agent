@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from sdk.testing.helpers import wait_until
-from src.mcp.config import ServerConfig
-from src.mcp.contract import McpNeedsLogin, ToolInfo
-from src.mcp.hub import HubEvent, McpHub
-from src.testing.fakes import FakeConnection, FakeConnector
+
+from engine.mcp.config import ServerConfig
+from engine.mcp.contract import McpNeedsLogin, ToolInfo
+from engine.mcp.hub import HubEvent, McpHub
+from engine.testing.fakes import FakeConnection, FakeConnector
 
 SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
 

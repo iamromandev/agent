@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from engine.host.session import SessionHost
 from sdk.provider import Done, TextDelta
-from src.host.session import SessionHost
 
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.queue_panel import QueuePanel
@@ -39,7 +39,7 @@ async def test_ac21_escape_after_done_while_init_checks_the_file_restores_the_qu
 
     monkeypatch.setattr(SessionHost, "_check_init", slow_check)
     prints = iter(range(100))
-    monkeypatch.setattr("src.host.session.fingerprint", lambda _path: next(prints))  # AGENTS.md "changed": the check runs
+    monkeypatch.setattr("engine.host.session.fingerprint", lambda _path: next(prints))  # AGENTS.md "changed": the check runs
     app = make_app([REPLY, REPLY])
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/init")

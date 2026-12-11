@@ -19,23 +19,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar, Literal
 
-from sdk.events import ToolProgress
-from sdk.guardrails.paths import strip_firmlink
-from sdk.guardrails.setup import Guardrails, guard_of
-from sdk.images import MAX_IMAGES, ImageError, read_image_fd, size_text, sniff
-from sdk.models import (
-    SHOW_TIMEOUT,
-    CatalogError,
-    ModelCatalog,
-    ModelInfo,
-    installed_name,
-)
-from sdk.operations import Operation
-from sdk.plugins import Level as PluginLevel
-from sdk.plugins import TrustItems
-from sdk.provider import Image, SwitchableProvider
-from sdk.text import escape, escape_display, one_line
-from src import (
+from engine import (
     Agent,
     AgentBusy,
     AgentEvent,
@@ -52,20 +36,20 @@ from src import (
     UsageUpdate,
     info,
 )
-from src.agents.loader import Agents
-from src.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Choice, Decision
-from src.client import clipboard
-from src.client.clipboard import ClipboardError, ClipboardUnsupported, PasteFolder
-from src.client.daemon import DaemonError, DaemonUnavailable, ProtocolMismatch
-from src.commands.builtins import BUILTINS
-from src.commands.loader import Command, Commands
-from src.compaction import turn_starts
-from src.configguard import ConfigGuard, HeldGlobal
-from src.configwatch import Cause
-from src.events import OperationLine, OperationStatus
-from src.hooks.setup import Hooks
-from src.host.asks import AnswerResult, AskEvent, AskResolved
-from src.host.events import (
+from engine.agents.loader import Agents
+from engine.approval import ApplyDecision, ApplyJob, ApplyRequest, ApprovalRequest, Choice, Decision
+from engine.client import clipboard
+from engine.client.clipboard import ClipboardError, ClipboardUnsupported, PasteFolder
+from engine.client.daemon import DaemonError, DaemonUnavailable, ProtocolMismatch
+from engine.commands.builtins import BUILTINS
+from engine.commands.loader import Command, Commands
+from engine.compaction import turn_starts
+from engine.configguard import ConfigGuard, HeldGlobal
+from engine.configwatch import Cause
+from engine.events import OperationLine, OperationStatus
+from engine.hooks.setup import Hooks
+from engine.host.asks import AnswerResult, AskEvent, AskResolved
+from engine.host.events import (
     Delivering,
     EntryEnd,
     JobEventsDone,
@@ -77,31 +61,47 @@ from src.host.events import (
     TurnUndone,
     UserEntry,
 )
-from src.host.port import LocalPort
-from src.host.session import TASKS_APPLY_RUNNING, SendResult, SessionHost, uninterrupted
-from src.mcp.hub import HubEvent, McpHub
-from src.mentions_index import FileIndex
-from src.mode import Mode
-from src.operations import AgentOperation
-from src.permissions.setup import Rules
-from src.plugins import LoadedCommand, Plugins
-from src.provider.config import ProvidersSetup
-from src.session import (
+from engine.host.port import LocalPort
+from engine.host.session import TASKS_APPLY_RUNNING, SendResult, SessionHost, uninterrupted
+from engine.mcp.hub import HubEvent, McpHub
+from engine.mentions_index import FileIndex
+from engine.mode import Mode
+from engine.operations import AgentOperation
+from engine.permissions.setup import Rules
+from engine.plugins import LoadedCommand, Plugins
+from engine.provider.config import ProvidersSetup
+from engine.session import (
     LoadedSession,
     SessionError,
     SessionInfo,
     SessionStore,
 )
-from src.skills.loader import Skills
-from src.tasks.apply import ChosenJob, apply_jobs
-from src.tasks.manage import NO_COPIES, format_copy, match_copies, render_applied, summarize
-from src.tasks.runner import format_item
-from src.tasks.worktree import KeptCopy, WorktreeError, WorktreeStore
-from src.terminal.manager import TerminalError, TerminalManager
-from src.trust import TrustAsk, TrustOutcome, apply_trust
-from src.turn_diff import BANNER, NO_FILES, NOTHING
-from src.usage import summary
-from src.wire import models as wm
+from engine.skills.loader import Skills
+from engine.tasks.apply import ChosenJob, apply_jobs
+from engine.tasks.manage import NO_COPIES, format_copy, match_copies, render_applied, summarize
+from engine.tasks.runner import format_item
+from engine.tasks.worktree import KeptCopy, WorktreeError, WorktreeStore
+from engine.terminal.manager import TerminalError, TerminalManager
+from engine.trust import TrustAsk, TrustOutcome, apply_trust
+from engine.turn_diff import BANNER, NO_FILES, NOTHING
+from engine.usage import summary
+from engine.wire import models as wm
+from sdk.events import ToolProgress
+from sdk.guardrails.paths import strip_firmlink
+from sdk.guardrails.setup import Guardrails, guard_of
+from sdk.images import MAX_IMAGES, ImageError, read_image_fd, size_text, sniff
+from sdk.models import (
+    SHOW_TIMEOUT,
+    CatalogError,
+    ModelCatalog,
+    ModelInfo,
+    installed_name,
+)
+from sdk.operations import Operation
+from sdk.plugins import Level as PluginLevel
+from sdk.plugins import TrustItems
+from sdk.provider import Image, SwitchableProvider
+from sdk.text import escape, escape_display, one_line
 from textual import events
 from textual.app import App, ComposeResult, ScreenStackError
 from textual.binding import Binding, BindingType
@@ -1229,12 +1229,12 @@ class AgentApp(App[None]):
         store: SessionStore, session_id: str, root: Path, guard: Guardrails, fmt: str, tokens: list[str]
     ) -> tuple[str, int]:
         """The `/export` worker: build, render and write; returns (path shown, message count). Raises on any refusal."""
-        from src.export.document import RedactionFailed, build_document, guard_redact
-        from src.export.jsonfmt import render_json
-        from src.export.markdown import render_markdown
-        from src.export.write import ExportWriteError, write_export
-        from src.session import SessionError
-        from src.session.timeline import MessageEntry
+        from engine.export.document import RedactionFailed, build_document, guard_redact
+        from engine.export.jsonfmt import render_json
+        from engine.export.markdown import render_markdown
+        from engine.export.write import ExportWriteError, write_export
+        from engine.session import SessionError
+        from engine.session.timeline import MessageEntry
 
         raw = Path(tokens[0]).expanduser() if tokens else Path(f"session-{session_id[:8]}.{fmt}")
         candidate = raw if raw.is_absolute() else root / raw

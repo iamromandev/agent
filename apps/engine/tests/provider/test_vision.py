@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from src.provider.vision import VisionCheck
-from src.testing.fakes import FakeCatalog
+from engine.provider.vision import VisionCheck
+from engine.testing.fakes import FakeCatalog
 
 
 async def test_a_failure_is_no_vision_with_one_warning_per_model() -> None:

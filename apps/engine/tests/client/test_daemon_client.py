@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import httpx
-from src.client.daemon import DaemonClient, DaemonError
+
+from engine.client.daemon import DaemonClient, DaemonError
 
 
 def _client(answer: object) -> DaemonClient:

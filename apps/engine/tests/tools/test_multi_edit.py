@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from sdk.tools.base import Prepared, ToolContext, ToolResult
-from src.tools.fs import MultiEditTool
+
+from engine.tools.fs import MultiEditTool
 
 SHAPE = "multi_edit: edits must be a list of 1 to 50 objects with path, old_string and new_string"
 ENTRY = "multi_edit: edit {} must be an object whose path, old_string and new_string are text and whose replace_all, if given, is true or false"

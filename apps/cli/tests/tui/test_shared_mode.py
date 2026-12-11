@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 
+from engine.testing.daemon import data_home, serve
+from engine.testing.fakes import Gate
 from sdk.provider import Done, TextDelta
-from src.testing.daemon import data_home, serve
-from src.testing.fakes import Gate
 
 from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED, RemotePort
@@ -54,8 +54,8 @@ async def test_an_image_paste_is_refused(serve) -> None:
 
 
 async def test_an_ask_that_arrives_while_quitting_is_left_for_the_other_clients(serve) -> None:
-    from src.approval import ApprovalRequest
-    from src.host.asks import AskEvent
+    from engine.approval import ApprovalRequest
+    from engine.host.asks import AskEvent
 
     served = await serve()
     app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))

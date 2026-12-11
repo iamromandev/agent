@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 
 import pytest
-from src.configwatch import Change, ConfigWatch, WatchedSet
-from src.preferences import save_theme
+
+from engine.configwatch import Change, ConfigWatch, WatchedSet
+from engine.preferences import save_theme
 
 
 def _env(tmp_path: Path) -> dict[str, str]:

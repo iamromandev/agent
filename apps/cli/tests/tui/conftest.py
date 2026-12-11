@@ -11,28 +11,23 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sdk.guardrails.setup import Guardrails
-from sdk.plugins import PluginContext
-from sdk.provider import Message, ProviderEvent
-from sdk.testing.helpers import assert_all_gone
-from sdk.tools.base import Tool, ToolContext
-from src import Agent
-from src.agents.loader import Agents
-from src.approval import Approver
-from src.checkpoints.store import CheckpointStore
-from src.commands.builtins import BUILTINS
-from src.commands.loader import Commands
-from src.configguard import ConfigGuard, HeldGlobal
-from src.configwatch import Watch
-from src.hooks.setup import Hooks
-from src.host.port import LocalPort
-from src.host.session import SessionHost
-from src.mcp.hub import McpHub
-from src.mentions_index import FileIndex
-from src.permissions.setup import Rules
-from src.plugins import Plugins, discover, load_plugins
-from src.provider.config import ProvidersSetup
-from src.session import (
+from engine import Agent
+from engine.agents.loader import Agents
+from engine.approval import Approver
+from engine.checkpoints.store import CheckpointStore
+from engine.commands.builtins import BUILTINS
+from engine.commands.loader import Commands
+from engine.configguard import ConfigGuard, HeldGlobal
+from engine.configwatch import Watch
+from engine.hooks.setup import Hooks
+from engine.host.port import LocalPort
+from engine.host.session import SessionHost
+from engine.mcp.hub import McpHub
+from engine.mentions_index import FileIndex
+from engine.permissions.setup import Rules
+from engine.plugins import Plugins, discover, load_plugins
+from engine.provider.config import ProvidersSetup
+from engine.session import (
     FileRecorder,
     Recorder,
     SessionStore,
@@ -40,11 +35,16 @@ from src.session import (
     sessions_root,
     workspace_dir,
 )
-from src.skills.loader import Skills
-from src.tasks.worktree import WorktreeStore
-from src.terminal.manager import TerminalManager
-from src.testing.fakes import FakeCatalog, Gate, ScriptedProvider
-from src.tools import default_tools, read_only_tools
+from engine.skills.loader import Skills
+from engine.tasks.worktree import WorktreeStore
+from engine.terminal.manager import TerminalManager
+from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider
+from engine.tools import default_tools, read_only_tools
+from sdk.guardrails.setup import Guardrails
+from sdk.plugins import PluginContext
+from sdk.provider import Message, ProviderEvent
+from sdk.testing.helpers import assert_all_gone
+from sdk.tools.base import Tool, ToolContext
 from textual.pilot import Pilot
 
 from cli.tui import NEW, StartChoice

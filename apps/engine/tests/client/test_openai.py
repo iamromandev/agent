@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from src.client.openai import OpenAIClient, OpenAIUnreachable
-from src.provider.config import ProviderSpec
 
+from engine.client.openai import OpenAIClient, OpenAIUnreachable
+from engine.provider.config import ProviderSpec
 from tests.fixtures.openai_server import refused_url
 
 KEY = "sk-test-0123456789abcdef"

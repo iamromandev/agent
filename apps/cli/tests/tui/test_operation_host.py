@@ -7,11 +7,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from engine.plugins import LoadedCommand, PluginRow, Plugins
+from engine.testing.daemon import data_home, serve
 from sdk.operations import Operation
 from sdk.plugins import PluginCommand
 from sdk.provider import ToolCall
-from src.plugins import LoadedCommand, PluginRow, Plugins
-from src.testing.daemon import data_home, serve
 
 from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED, RemotePort

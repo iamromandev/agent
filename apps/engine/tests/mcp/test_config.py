@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from src.mcp.config import check_url
+from engine.mcp.config import check_url
 
 
 def test_check_url_applies_the_address_rule() -> None:

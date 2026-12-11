@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.skills.loader import Skill, Skills
+from engine.skills.loader import Skill, Skills
 
 from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, until

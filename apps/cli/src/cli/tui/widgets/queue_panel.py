@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from engine.host.queue import Queued
 from rich.text import Text
-from src.host.queue import Queued
 from textual.widgets import Static
 
 from cli.tui.queue import panel_lines
