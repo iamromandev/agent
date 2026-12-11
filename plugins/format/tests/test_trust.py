@@ -8,14 +8,15 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-from format_plugin.config import FormatterSpec
-from format_plugin.lines import format_line
-from format_plugin.plugin import FormatPlugin
-from format_plugin.testing import fake_formatter
 from helpers import FakeHost, Switch, loaded, servers
 from sdk.plugins import PluginContext, TrustItems
 from sdk.testing.tools import make_guard
 from sdk.text import visible
+
+from format_plugin.config import FormatterSpec
+from format_plugin.lines import format_line
+from format_plugin.plugin import FormatPlugin
+from format_plugin.testing import fake_formatter
 
 HEADER = ".agent/settings.json in this folder wants to run these formatters on files the agent writes:"
 FOOTER = "Formatters run in this folder like bash, on every file you edit that they match."

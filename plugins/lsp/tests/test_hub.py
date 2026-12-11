@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 import pytest
+
 from lsp_plugin import server as server_module
 from lsp_plugin.config import LspSetup, ServerSpec
 from lsp_plugin.hub import LspHub

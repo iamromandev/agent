@@ -8,16 +8,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from cli.tui import StartChoice
-from cli.tui.app import AgentApp
-from cli.tui.remote import NOT_SHARED
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.provider import Done, TextDelta
 from src.session import SessionStore, sessions_root
 from src.testing.daemon import data_home, serve
 from src.testing.fakes import Gate
 
+from cli.tui import StartChoice
+from cli.tui.app import AgentApp
+from cli.tui.remote import NOT_SHARED
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, chat, reached, settled, type_and_send, until
 
 __all__ = ["data_home", "serve"]

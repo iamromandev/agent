@@ -3,7 +3,7 @@ language: "python"
 layer: "library"
 
 fileGroups:
-  sources: ["sdk/**/*"]
+  sources: ["src/sdk/**/*"]
   configs: ["pyproject.toml", "ruff.toml", ".python-version"]
 
 tasks:

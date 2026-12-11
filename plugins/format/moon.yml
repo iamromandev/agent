@@ -5,7 +5,7 @@ layer: "library"
 dependsOn: ["sdk"]
 
 fileGroups:
-  sources: ["format_plugin/**/*", "/apps/sdk/sdk/**/*"]
+  sources: ["src/format_plugin/**/*", "/apps/sdk/src/sdk/**/*"]
   configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/sdk/pyproject.toml"]
 
 tasks:

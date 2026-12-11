@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cli.tui.app import AgentApp
-from cli.tui.widgets.transcript import NoticeEntry
 from src.mcp.config import ServerConfig
 from src.mcp.contract import ToolInfo
 from src.mcp.hub import McpHub
 from src.testing.fakes import FakeConnection, FakeConnector
 
+from cli.tui.app import AgentApp
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, until
 
 ECHO = ToolInfo("echo", "Echo it", {"type": "object", "properties": {"text": {"type": "string"}}})

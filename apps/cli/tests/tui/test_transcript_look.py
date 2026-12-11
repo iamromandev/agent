@@ -6,12 +6,13 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from cli.tui.widgets.transcript import AssistantEntry, GutterMark, Transcript, UserEntry
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.pilot import Pilot
 from textual.widget import Widget
 from textual.widgets import Static
+
+from cli.tui.widgets.transcript import AssistantEntry, GutterMark, Transcript, UserEntry
 
 
 class Host(App[None]):

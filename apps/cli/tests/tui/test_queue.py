@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.queue_panel import QueuePanel
 from sdk.provider import Done, TextDelta
 from src.host.session import SessionHost
 
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.queue_panel import QueuePanel
 from tests.tui.conftest import AppFactory, scripted, settled, type_and_send, until
 
 REPLY = [TextDelta("ok"), Done(1, 1)]

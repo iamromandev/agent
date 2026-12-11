@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 SDK_ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = SDK_ROOT / "sdk"
+PACKAGE = SDK_ROOT / "src" / "sdk"
 REPO = SDK_ROOT.parents[1]
 FORBIDDEN = ("src", "cli", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
 OLD_PATHS = (
@@ -67,7 +67,7 @@ def test_importing_the_sdk_loads_no_engine_module() -> None:
         "import sdk.tools.base, sdk.plugins, sdk.helper, sdk.hfcache, sdk.image_inputs, sdk.guardrails.setup; "
         "import sys; print([m for m in sys.modules if m == 'src' or m.startswith('src.')])"
     )
-    env = {**os.environ, "PYTHONPATH": str(SDK_ROOT)}
+    env = {**os.environ, "PYTHONPATH": str(SDK_ROOT / "src")}
     done = subprocess.run(
         [sys.executable, "-I", "-c", code], cwd=SDK_ROOT, env=env, capture_output=True, text=True, check=True
     )

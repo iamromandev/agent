@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
 from sdk.programs import changed_since_launch, find_on_path, inside, read_nofollow, read_prefix, take_fingerprint
 
 

@@ -4,6 +4,7 @@ enum and fixed names."""
 from __future__ import annotations
 
 import pytest
+
 from media.core import scene_argv
 
 FF = "/x/ffmpeg"

@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from workflows_plugin.loader import FORBIDDEN_TOOLS, load_workflows
 
 

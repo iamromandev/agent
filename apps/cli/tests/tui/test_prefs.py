@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from cli.tui.prefs import Prefs, load_prefs, pick_theme
 
 AVAILABLE = {"nord", "dracula", "textual-dark"}

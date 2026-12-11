@@ -6,13 +6,14 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-import cli.tui.remote as remote
 import pytest
-from cli.tui.remote import UNSAVED_LOST, DaemonGone, Reconnected, RemotePort
 from sdk.provider import Done, TextDelta
 from sdk.testing.helpers import wait_until
 from src import Notice
 from src.testing.daemon import data_home, serve
+
+import cli.tui.remote as remote
+from cli.tui.remote import UNSAVED_LOST, DaemonGone, Reconnected, RemotePort
 
 __all__ = ["data_home", "serve"]
 

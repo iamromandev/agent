@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from cli.tui.screens.models import ModelPicker
-from cli.tui.widgets.status import StatusBar
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.models import ModelInfo
 from src.testing.fakes import FakeCatalog
 
+from cli.tui.screens.models import ModelPicker
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until
 
 GIB = 1024**3

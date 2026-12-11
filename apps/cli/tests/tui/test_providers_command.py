@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from cli.tui.widgets.transcript import NoticeEntry
 from src.provider.config import load_providers
 
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until
 
 SECRET = "s3cretvalue123"

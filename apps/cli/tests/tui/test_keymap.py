@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+
 from cli.tui.keymap import ACTIONS, _scope, build_keymap
 
 DEFAULTS = {a.id: a.defaults for a in ACTIONS}

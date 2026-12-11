@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sdk.guardrails.setup import Guardrails
+
 from image.gen import (
     DEFAULT_UPSCALE_MODEL,
     MAX_UPSCALE_SIDE,
@@ -13,7 +15,6 @@ from image.gen import (
     ImageRequest,
     MfluxGenerator,
 )
-from sdk.guardrails.setup import Guardrails
 
 FILES = ("seedvr2_ema_3b_fp16.safetensors", "ema_vae_fp16.safetensors")
 REPO = "numz/SeedVR2_comfyUI"

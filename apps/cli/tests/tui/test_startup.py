@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.status import StatusBar
-from cli.tui.widgets.transcript import NoticeEntry, UserEntry
 from sdk.provider import Done, TextDelta
 from src.testing.fakes import Gate
 
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry, UserEntry
 from tests.tui.conftest import AppFactory, reached, scripted, type_and_send, until
 
 

@@ -5,7 +5,7 @@ layer: "library"
 dependsOn: ["sdk"]
 
 fileGroups:
-  sources: ["lsp_plugin/**/*", "/apps/sdk/sdk/**/*"]
+  sources: ["src/lsp_plugin/**/*", "/apps/sdk/src/sdk/**/*"]
   configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/sdk/pyproject.toml"]
 
 tasks:

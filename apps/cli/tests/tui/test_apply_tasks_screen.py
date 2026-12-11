@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from cli.tui.screens.apply_tasks import ApplyTasksScreen
 from rich.text import Text
 from src.approval import ApplyJob, ApplyRequest
 from textual.app import App, ComposeResult
 from textual.widgets import Checkbox, Static
+
+from cli.tui.screens.apply_tasks import ApplyTasksScreen
 
 JOBS = (
     ApplyJob(1, "ab12", "fix the parser", "done", ("M a.py +3 \u22121", "A b.py +2")),

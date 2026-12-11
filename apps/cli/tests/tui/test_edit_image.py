@@ -5,12 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from cli.tui.widgets.attachment_panel import AttachmentPanel
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from sdk.testing.image_fakes import png
 from src.client import clipboard
 from src.loop import PASTED_NOTE
 
+from cli.tui.widgets.attachment_panel import AttachmentPanel
 from tests.tui.conftest import AppFactory, ImagePluginFactory, settled, type_and_send, until
 
 pytest.importorskip("image.plugin")  # the image extra (Apple Silicon only); the fixture loads the plugin by name

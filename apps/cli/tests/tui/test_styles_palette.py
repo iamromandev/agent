@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
-from cli.tui import styles
 from textual.theme import Theme
+
+from cli.tui import styles
 
 
 @pytest.fixture(autouse=True)

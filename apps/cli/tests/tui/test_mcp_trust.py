@@ -7,8 +7,6 @@ import time
 from pathlib import Path
 
 import pytest
-from cli.tui.app import AgentApp
-from cli.tui.screens.mcp_trust import McpTrustScreen, describe
 from src.mcp.config import ServerConfig
 from src.mcp.contract import ToolInfo
 from src.mcp.hub import McpHub
@@ -17,6 +15,8 @@ from src.mcp.trust import TrustStore, trust_store_path
 from src.testing.fakes import FakeConnection, FakeConnector
 from textual.widgets import OptionList
 
+from cli.tui.app import AgentApp
+from cli.tui.screens.mcp_trust import McpTrustScreen, describe
 from tests.tui.conftest import AppFactory, until
 
 ECHO = ToolInfo("echo", "Echo it", {"type": "object"})

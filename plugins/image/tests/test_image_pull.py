@@ -7,10 +7,11 @@ import os
 from collections.abc import Callable
 from pathlib import Path
 
+from sdk.guardrails.setup import Guardrails
+
 from image.gen import EDIT_EXTRA, MfluxGenerator
 from image.pull import ImagePuller, Role, free_space
 from image.testing import fake_mflux
-from sdk.guardrails.setup import Guardrails
 
 HUB = "hub"
 

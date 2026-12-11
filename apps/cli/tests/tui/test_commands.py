@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cli.tui.widgets.status import StatusBar
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from src.commands.loader import Command, Commands
 from src.mode import Mode
 from src.testing.fakes import Gate
 
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, reached, scripted, settled, type_and_send, until
 
 

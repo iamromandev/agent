@@ -5,10 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from memory.plugin import MEMORY_USAGE, MemoryPlugin
-from memory.tool import MemoryTool
 from memory_helpers import FakeHost, make_ctx
 from sdk.plugins import Plugin
+
+from memory.plugin import MEMORY_USAGE, MemoryPlugin
+from memory.tool import MemoryTool
 
 
 @pytest.fixture(autouse=True)

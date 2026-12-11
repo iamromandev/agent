@@ -7,13 +7,14 @@ from pathlib import Path
 
 import pytest
 from helpers import FakeHost, Switch, loaded, make_ctx, pgids, put, servers, started
+from sdk.plugins import PluginContext, TrustItems
+from sdk.testing.helpers import assert_all_gone
+from sdk.testing.tools import make_guard
+
 from lsp_plugin.config import ServerSpec
 from lsp_plugin.lines import lsp_key, lsp_line
 from lsp_plugin.plugin import LspPlugin
 from lsp_plugin.testing import fake_lsp
-from sdk.plugins import PluginContext, TrustItems
-from sdk.testing.helpers import assert_all_gone
-from sdk.testing.tools import make_guard
 
 HEADER = ".agent/settings.json in this folder wants to start these language servers on your machine:"
 FOOTER = "Language servers run in this folder like bash; their messages are added to write and edit results."

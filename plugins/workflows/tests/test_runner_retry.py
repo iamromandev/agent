@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from runner_helpers import FOLDER, Env, build, lookup, run
+
 from workflows_plugin.manifest import load, save
 from workflows_plugin.model import Workflow
 from workflows_plugin.testing import Gate, answer, scenes, scenes_with, workflow

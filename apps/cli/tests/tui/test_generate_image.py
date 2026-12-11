@@ -6,12 +6,12 @@ import os
 from pathlib import Path
 
 import pytest
-from cli.tui.widgets.status import StatusBar
-from cli.tui.widgets.transcript import Transcript
 from sdk.events import ToolProgress
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from src.events import TaskProgress
 
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import Transcript
 from tests.tui.conftest import AppFactory, ImagePluginFactory, choose, dialog, type_and_send, until
 
 pytest.importorskip("image.plugin")  # the image extra (Apple Silicon only); the fixture loads the plugin by name

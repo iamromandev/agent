@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from lsp_plugin.config import ServerSpec
 from lsp_plugin.server import LspServer, NavFail
 from lsp_plugin.testing import fake_lsp

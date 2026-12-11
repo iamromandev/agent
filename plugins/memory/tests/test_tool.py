@@ -8,10 +8,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from memory.store import MemoryStore
-from memory.tool import MemoryTool
 from sdk.testing.tools import make_context, make_guard
 from sdk.tools.base import Prepared, ToolContext, ToolResult
+
+from memory.store import MemoryStore
+from memory.tool import MemoryTool
 
 
 class Fixture:

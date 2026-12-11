@@ -21,7 +21,7 @@ def _forbidden_imports(tree: ast.AST) -> list[str]:
 
 def test_no_lsp_file_imports_the_engine_cli_or_another_plugin() -> None:
     offenders = {}
-    for folder in ("lsp_plugin", "tests"):
+    for folder in ("src/lsp_plugin", "tests"):
         for path in sorted((ROOT / folder).rglob("*.py")):
             bad = _forbidden_imports(ast.parse(path.read_text(), filename=str(path)))
             if bad:

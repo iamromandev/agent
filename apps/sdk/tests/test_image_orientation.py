@@ -5,9 +5,9 @@ from __future__ import annotations
 import struct
 
 import pytest
+
 from sdk.image_inputs import InputImage, jpeg_orientation, oriented_size
 from sdk.provider import ImageFormat
-
 from tests.test_image_inputs import jpeg
 
 

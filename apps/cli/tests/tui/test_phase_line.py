@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from cli.tui.widgets.status import StatusBar
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 
+from cli.tui.widgets.status import StatusBar
 from tests.tui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
 
 

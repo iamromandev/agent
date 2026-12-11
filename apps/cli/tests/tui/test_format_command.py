@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from cli.tui.app import AgentApp
-from cli.tui.remote import NOT_SHARED, RemotePort
-from cli.tui.widgets.transcript import NoticeEntry
 from format_plugin.testing import fake_formatter
 from src.plugins import Plugins
 from src.testing.daemon import data_home, serve
 
+from cli.tui.app import AgentApp
+from cli.tui.remote import NOT_SHARED, RemotePort
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until
 from tests.tui.test_shared_mode import _open
 

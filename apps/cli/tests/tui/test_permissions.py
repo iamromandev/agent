@@ -7,9 +7,6 @@ import time
 from pathlib import Path
 
 import pytest
-from cli.tui.app import AgentApp
-from cli.tui.screens.permission_trust import PermissionTrustScreen
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from src.mcp.trust import TrustStore, trust_store_path
 from src.permissions.config import RuleFile, project_settings_path
@@ -18,6 +15,9 @@ from src.permissions.setup import PermissionSetup, Rules, prepare
 from src.testing.fakes import Gate
 from textual.widgets import OptionList
 
+from cli.tui.app import AgentApp
+from cli.tui.screens.permission_trust import PermissionTrustScreen
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, until
 
 Script = list[list[ProviderEvent | Gate]]

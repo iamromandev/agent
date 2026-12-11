@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 
 import pytest
-from cli.tui.themes import load_themes
 from textual.theme import BUILTIN_THEMES
+
+from cli.tui.themes import load_themes
 
 BUILTIN = set(BUILTIN_THEMES)
 

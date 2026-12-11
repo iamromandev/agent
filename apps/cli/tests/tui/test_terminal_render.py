@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import pyte
+from textual.strip import Strip
+
 from cli.tui.terminal_render import line_strip, screen_strips
 from cli.tui.terminal_screen import TerminalScreen
-from textual.strip import Strip
 
 
 def make(text: str, cols: int = 20, rows: int = 3) -> TerminalScreen:

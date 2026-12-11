@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 
 import pytest
+
 from media import core as media
 from media.core import sniff_audio
 from media.testing import mp4_bytes

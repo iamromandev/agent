@@ -6,13 +6,13 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from cli.tui.app import AgentApp
-from cli.tui.widgets.terminal import TerminalPane, TerminalView
 from sdk.testing.helpers import assert_all_gone
 from src.terminal.manager import Terminal, TerminalManager
 from src.testing.helpers import wait_for_pids
 from textual.pilot import Pilot
 
+from cli.tui.app import AgentApp
+from cli.tui.widgets.terminal import TerminalPane, TerminalView
 from tests.tui.conftest import AppFactory, type_and_send, until
 
 

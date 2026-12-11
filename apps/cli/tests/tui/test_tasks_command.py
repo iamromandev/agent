@@ -9,15 +9,15 @@ import time
 from pathlib import Path
 
 import pytest
-from cli.tui.screens.apply_tasks import ApplyTasksScreen
-from cli.tui.screens.discard_tasks import DiscardTasksScreen
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.guardrails.setup import Guardrails
 from src.checkpoints.git import find_git
 from src.tasks.worktree import Worktree, WorktreeStore
 from textual.widgets import Button, Static
 
+from cli.tui.screens.apply_tasks import ApplyTasksScreen
+from cli.tui.screens.discard_tasks import DiscardTasksScreen
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, settled, type_and_send, until
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")

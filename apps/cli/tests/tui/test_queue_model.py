@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from cli.tui.queue import panel_lines
 from src.host.queue import Queued
+
+from cli.tui.queue import panel_lines
 
 
 def _q(text: str) -> Queued:

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from cli.tui import styles
-from cli.tui.screens.themes import ThemePicker
-from cli.tui.widgets.transcript import NoticeEntry
 from src.testing.daemon import data_home, serve
 from textual.app import App
 
+from cli.tui import styles
+from cli.tui.screens.themes import ThemePicker
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until
 
 __all__ = ["data_home", "serve"]
