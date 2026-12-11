@@ -6,7 +6,7 @@ import pytest
 import typer.rich_utils
 from typer.testing import CliRunner
 
-from cli.main import app
+from src.main import app
 
 runner = CliRunner()
 
@@ -19,7 +19,7 @@ def plain_output(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class DaemonCalls(list):
-    """What `src.server.serve.serve` and `stop` were called with, as `(name, workspace)`; `running` is what `stop`
+    """What `engine.server.serve.serve` and `stop` were called with, as `(name, workspace)`; `running` is what `stop`
     answers."""
 
     running = True
@@ -27,7 +27,7 @@ class DaemonCalls(list):
 
 @pytest.fixture
 def daemon_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> DaemonCalls:
-    import src.server.serve as served
+    import engine.server.serve as served
 
     calls = DaemonCalls()
 
@@ -48,8 +48,8 @@ def daemon_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> DaemonCalls
 def test_stop_reports_an_unusable_run_folder_in_one_line_and_exits_1(
     daemon_calls: DaemonCalls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import src.server.serve as served
-    from src.server.paths import RunDirError
+    import engine.server.serve as served
+    from engine.server.paths import RunDirError
 
     def refused(workspace: Path) -> bool:
         raise RunDirError("/x/agent/run is not owned by the current user")
@@ -69,7 +69,7 @@ class Seen:
 
 @pytest.fixture
 def seen_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Seen:
-    from src import headless
+    from engine import headless
 
     recorded = Seen()
 

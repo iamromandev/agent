@@ -6,9 +6,10 @@ from pathlib import Path
 import pytest
 from sdk.testing.helpers import assert_all_gone
 from sdk.tools.base import ToolContext
-from src.terminal.manager import TerminalManager
 
-pytest_plugins = ["src.testing.plugin"]
+from engine.terminal.manager import TerminalManager
+
+pytest_plugins = ["engine.testing.plugin"]
 
 @pytest.fixture
 def workspace(tmp_path: Path) -> Path:

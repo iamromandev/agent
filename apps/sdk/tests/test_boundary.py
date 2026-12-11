@@ -13,21 +13,21 @@ from pathlib import Path
 SDK_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = SDK_ROOT / "src" / "sdk"
 REPO = SDK_ROOT.parents[1]
-FORBIDDEN = ("src", "cli", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
+FORBIDDEN = ("engine", "src", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
 OLD_PATHS = (
-    "src.text",
-    "src.env",
-    "src.process",
-    "src.provider.base",
-    "src.provider.images",
-    "src.provider.models",
-    "src.guardrails",
-    "src.tools.base",
-    "src.tools.paths",
-    "src.tools.protected",
-    "src.tools.text",
-    "src.tools.outputs",
-    "src.image_inputs",
+    "engine.text",
+    "engine.env",
+    "engine.process",
+    "engine.provider.base",
+    "engine.provider.images",
+    "engine.provider.models",
+    "engine.guardrails",
+    "engine.tools.base",
+    "engine.tools.paths",
+    "engine.tools.protected",
+    "engine.tools.text",
+    "engine.tools.outputs",
+    "engine.image_inputs",
 )
 
 
@@ -56,16 +56,16 @@ def test_no_sdk_module_imports_engine_cli_or_a_plugin() -> None:
 
 def test_scan_catches_nested_and_type_checking_imports() -> None:
     tree = ast.parse(
-        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from src.events import X\n"
-        "def f():\n    import media.core\n    from cli import app\n    import image.gen\n    import web.plugin\n"
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from engine.events import X\n"
+        "def f():\n    import media.core\n    from src import app\n    import image.gen\n    import web.plugin\n"
     )
-    assert _forbidden_imports(tree) == ["src.events", "media.core", "cli", "image.gen", "web.plugin"]
+    assert _forbidden_imports(tree) == ["engine.events", "media.core", "src", "image.gen", "web.plugin"]
 
 
 def test_importing_the_sdk_loads_no_engine_module() -> None:
     code = (
         "import sdk.tools.base, sdk.plugins, sdk.helper, sdk.hfcache, sdk.image_inputs, sdk.guardrails.setup; "
-        "import sys; print([m for m in sys.modules if m == 'src' or m.startswith('src.')])"
+        "import sys; print([m for m in sys.modules if m == 'engine' or m.startswith('engine.')])"
     )
     env = {**os.environ, "PYTHONPATH": str(SDK_ROOT / "src")}
     done = subprocess.run(

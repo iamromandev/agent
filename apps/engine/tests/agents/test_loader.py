@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from src.agents.loader import load_agents
+
+from engine.agents.loader import load_agents
 
 
 @pytest.fixture

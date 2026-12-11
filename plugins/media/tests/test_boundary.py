@@ -1,11 +1,11 @@
-"""The media plugin depends only on the SDK: no file under it imports the engine package `src`."""
+"""The media plugin depends only on the SDK: no file under it imports the engine package `engine`."""
 
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
-FORBIDDEN = {"src", "cli", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin"}
+FORBIDDEN = {"engine", "src", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin"}
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -30,5 +30,5 @@ def test_no_media_file_imports_a_sibling() -> None:
 
 
 def test_scan_catches_nested_imports() -> None:
-    tree = ast.parse("def f():\n    from src.loop import Agent\nimport src\n")
-    assert sorted(_src_imports(tree)) == ["src", "src.loop"]
+    tree = ast.parse("def f():\n    from engine.loop import Agent\nimport engine\n")
+    assert sorted(_src_imports(tree)) == ["engine", "engine.loop"]

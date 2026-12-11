@@ -9,14 +9,15 @@ from pathlib import Path
 
 from sdk.guardrails.redact import Redactor
 from sdk.provider import Image, Message, Role, ToolCall
-from src.compaction import STOP_NOTE_PREFIX
-from src.export.document import build_document
-from src.export.jsonfmt import render_json
-from src.export.markdown import render_markdown
-from src.session.records import ToolMeta
-from src.session.store import SessionInfo
-from src.session.timeline import CompactionEntry, Entry, MessageEntry, ModelEntry, Timeline
-from src.usage import UsageRecord, UsageTotals
+
+from engine.compaction import STOP_NOTE_PREFIX
+from engine.export.document import build_document
+from engine.export.jsonfmt import render_json
+from engine.export.markdown import render_markdown
+from engine.session.records import ToolMeta
+from engine.session.store import SessionInfo
+from engine.session.timeline import CompactionEntry, Entry, MessageEntry, ModelEntry, Timeline
+from engine.usage import UsageRecord, UsageTotals
 
 TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 PASSWORD = "hunter2hunter2"

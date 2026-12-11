@@ -9,16 +9,17 @@ import pytest
 from sdk.provider import ToolCall
 from sdk.testing.tools import make_guard
 from sdk.tools.base import ToolContext
-from src.approval import Choice, Decision
-from src.events import AgentEvent, OperationLine, OperationStatus
-from src.loop import Agent
-from src.mode import Mode
-from src.operations import AgentOperation
-from src.permissions.config import RuleFile
-from src.permissions.rules import parse_rule
-from src.permissions.setup import Rules
-from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools
+
+from engine.approval import Choice, Decision
+from engine.events import AgentEvent, OperationLine, OperationStatus
+from engine.loop import Agent
+from engine.mode import Mode
+from engine.operations import AgentOperation
+from engine.permissions.config import RuleFile
+from engine.permissions.rules import parse_rule
+from engine.permissions.setup import Rules
+from engine.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools
 
 ONCE = Decision(Choice.ONCE)
 DENY = Decision(Choice.DENY)

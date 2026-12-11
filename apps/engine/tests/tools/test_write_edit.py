@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
-from src.tools.fs import EditTool, WriteTool
+
+from engine.tools.fs import EditTool, WriteTool
 
 
 async def _prepare(tool: Tool, ctx: ToolContext, **args: Any) -> Prepared | ToolResult:

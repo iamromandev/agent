@@ -14,12 +14,13 @@ import pytest
 from sdk.guardrails.setup import Guardrails
 from sdk.guardrails.setup import prepare as prepare_guard
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from src import headless as headless_module
-from src.approval import NON_INTERACTIVE_NOTE, NON_INTERACTIVE_PROTECTED_NOTE, NonInteractiveApprover
-from src.commands.loader import Command, Commands
-from src.config.settings import get_settings
-from src.events import AgentEvent, Notice, ToolFinished, TurnEnded
-from src.headless import (
+
+from engine import headless as headless_module
+from engine.approval import NON_INTERACTIVE_NOTE, NON_INTERACTIVE_PROTECTED_NOTE, NonInteractiveApprover
+from engine.commands.loader import Command, Commands
+from engine.config.settings import get_settings
+from engine.events import AgentEvent, Notice, ToolFinished, TurnEnded
+from engine.headless import (
     STDIN_LIMIT,
     HeadlessCallbacks,
     HeadlessInputError,
@@ -28,11 +29,11 @@ from src.headless import (
     read_piped_stdin,
     run_headless,
 )
-from src.mcp.trust import TrustStore, trust_store_path
-from src.mode import Mode
-from src.runtime import Runtime, build_runtime
-from src.session.paths import sessions_root
-from src.testing.fakes import FakeCatalog, FakeConnector, ScriptedProvider
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.mode import Mode
+from engine.runtime import Runtime, build_runtime
+from engine.session.paths import sessions_root
+from engine.testing.fakes import FakeCatalog, FakeConnector, ScriptedProvider
 
 Script = list[list[Any]]  # events, or Gates, as the scripted provider takes them
 DENIED = f"User denied this call. Note: {NON_INTERACTIVE_NOTE}"
@@ -245,7 +246,7 @@ def test_stdin_that_is_binary_invalid_or_too_long_is_refused(guard: Guardrails) 
 HOLDER = """
 import sys
 from pathlib import Path
-from src.session.lock import SessionLock
+from engine.session.lock import SessionLock
 path = Path(sys.argv[1])
 SessionLock.acquire(path.parent, path.stem)
 print("held", flush=True)

@@ -11,22 +11,23 @@ from typing import Any, ClassVar
 import pytest
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult
-from src.approval import Choice, Decision
-from src.events import AgentEvent, Notice
-from src.hooks.setup import Hooks
-from src.loop import Agent
-from src.mcp.trust import TrustStore
-from src.mode import Mode
-from src.permissions.config import project_settings_path
-from src.permissions.setup import Rules, prepare
-from src.terminal.manager import TerminalManager
-from src.testing.fakes import (
+
+from engine.approval import Choice, Decision
+from engine.events import AgentEvent, Notice
+from engine.hooks.setup import Hooks
+from engine.loop import Agent
+from engine.mcp.trust import TrustStore
+from engine.mode import Mode
+from engine.permissions.config import project_settings_path
+from engine.permissions.setup import Rules, prepare
+from engine.terminal.manager import TerminalManager
+from engine.testing.fakes import (
     Gate,
     MemoryRecorder,
     RecordingApprover,
     ScriptedProvider,
 )
-from src.tools import default_tools
+from engine.tools import default_tools
 
 Script = list[list[ProviderEvent | Gate]]
 DENY = Decision(Choice.DENY)

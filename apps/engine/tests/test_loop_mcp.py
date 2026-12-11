@@ -10,13 +10,14 @@ import pytest
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.testing.helpers import wait_until
 from sdk.tools.base import ToolContext
-from src.approval import Choice, Decision
-from src.events import AgentEvent, TurnEnded
-from src.loop import Agent
-from src.mcp.config import ServerConfig
-from src.mcp.contract import CallResult, ToolInfo
-from src.mcp.hub import McpHub
-from src.testing.fakes import (
+
+from engine.approval import Choice, Decision
+from engine.events import AgentEvent, TurnEnded
+from engine.loop import Agent
+from engine.mcp.config import ServerConfig
+from engine.mcp.contract import CallResult, ToolInfo
+from engine.mcp.hub import McpHub
+from engine.testing.fakes import (
     FakeConnection,
     FakeConnector,
     Gate,
@@ -24,7 +25,7 @@ from src.testing.fakes import (
     RecordingApprover,
     ScriptedProvider,
 )
-from src.tools import default_tools
+from engine.tools import default_tools
 
 ECHO = ToolInfo("echo", "Echo it", {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]})
 OTHER = ToolInfo("other", "Another", {"type": "object", "properties": {}})

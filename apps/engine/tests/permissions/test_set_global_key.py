@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 
 import pytest
-from src.permissions.config import set_global_key
+
+from engine.permissions.config import set_global_key
 
 
 def test_a_symlinked_file_is_written_through_and_the_link_stays(tmp_path: Path) -> None:

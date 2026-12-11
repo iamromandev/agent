@@ -23,16 +23,17 @@ from sdk.provider import (
     ToolSpec,
 )
 from sdk.tools.base import ToolContext
-from src.agents.loader import Agents
-from src.approval import ApprovalRequest, Approver, Choice, Decision
-from src.checkpoints.git import find_git
-from src.checkpoints.store import CheckpointStore
-from src.hooks.setup import Hooks
-from src.loop import Agent
-from src.tasks.runner import TasksTool
-from src.tasks.worktree import WorktreeStore
-from src.testing.fakes import ChoosingApprover, MemoryRecorder, ScriptedProvider
-from src.tools import default_tools
+
+from engine.agents.loader import Agents
+from engine.approval import ApprovalRequest, Approver, Choice, Decision
+from engine.checkpoints.git import find_git
+from engine.checkpoints.store import CheckpointStore
+from engine.hooks.setup import Hooks
+from engine.loop import Agent
+from engine.tasks.runner import TasksTool
+from engine.tasks.worktree import WorktreeStore
+from engine.testing.fakes import ChoosingApprover, MemoryRecorder, ScriptedProvider
+from engine.tools import default_tools
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

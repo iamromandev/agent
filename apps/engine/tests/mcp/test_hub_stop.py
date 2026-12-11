@@ -6,9 +6,10 @@ import asyncio
 from pathlib import Path
 
 from sdk.testing.helpers import wait_until
-from src.mcp.config import ServerConfig
-from src.mcp.hub import HubEvent, McpHub
-from src.testing.fakes import FakeConnection, FakeConnector
+
+from engine.mcp.config import ServerConfig
+from engine.mcp.hub import HubEvent, McpHub
+from engine.testing.fakes import FakeConnection, FakeConnector
 
 SCHEMA = {"type": "object", "properties": {}}
 

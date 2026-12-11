@@ -5,7 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from src.facts import CheckResult, check_commands, scan
+
+from engine.facts import CheckResult, check_commands, scan
 
 
 def _tree(root: Path, files: dict[str, str]) -> Path:

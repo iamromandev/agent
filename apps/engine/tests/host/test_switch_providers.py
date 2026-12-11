@@ -7,17 +7,17 @@ import time
 from pathlib import Path
 
 from sdk.tools.base import ToolContext
-from src import Agent
-from src.approval import Approver
-from src.client.openai import OpenAIClient
-from src.host.session import SessionHost
-from src.provider.config import ProviderSpec
-from src.provider.openai import OpenAICatalog, OpenAIProvider
-from src.provider.router import RoutedCatalog, RoutedProvider
-from src.session import FileRecorder, SessionStore, sessions_root, workspace_dir
-from src.testing.fakes import FakeCatalog, ScriptedProvider
-from src.tools import default_tools
 
+from engine import Agent
+from engine.approval import Approver
+from engine.client.openai import OpenAIClient
+from engine.host.session import SessionHost
+from engine.provider.config import ProviderSpec
+from engine.provider.openai import OpenAICatalog, OpenAIProvider
+from engine.provider.router import RoutedCatalog, RoutedProvider
+from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
+from engine.testing.fakes import FakeCatalog, ScriptedProvider
+from engine.tools import default_tools
 from tests.fixtures.openai_server import refused_url, serve_openai
 
 

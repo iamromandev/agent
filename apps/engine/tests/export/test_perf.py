@@ -8,12 +8,13 @@ from pathlib import Path
 
 from sdk.guardrails.redact import Redactor
 from sdk.provider import Message
-from src.export.document import build_document
-from src.export.jsonfmt import render_json
-from src.export.markdown import render_markdown
-from src.session.paths import workspace_dir
-from src.session.recorder import FileRecorder
-from src.session.store import SessionStore
+
+from engine.export.document import build_document
+from engine.export.jsonfmt import render_json
+from engine.export.markdown import render_markdown
+from engine.session.paths import workspace_dir
+from engine.session.recorder import FileRecorder
+from engine.session.store import SessionStore
 
 
 def test_a_large_session_exports_within_two_seconds(tmp_path: Path) -> None:

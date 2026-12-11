@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 from sdk.plugins import TrustItems, TrustNeeds
-from src.configguard import NEXT_LAUNCH, GlobalMarker, marker_path
-from src.permissions.config import project_settings_path
-from src.plugins import discover
 
+from engine.configguard import NEXT_LAUNCH, GlobalMarker, marker_path
+from engine.permissions.config import project_settings_path
+from engine.plugins import discover
 from tests.test_plugin_trust import Trusty
 from tests.test_plugins import ep
 

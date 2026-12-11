@@ -5,12 +5,12 @@ from __future__ import annotations
 # --- `read` on an image ------------------------------------------------------------------------------------------
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import ToolContext
-from src.loop import Agent
-from src.provider.vision import VisionCheck
-from src.session import NullRecorder
-from src.testing.fakes import RecordingApprover, ScriptedProvider
-from src.tools import default_tools
 
+from engine.loop import Agent
+from engine.provider.vision import VisionCheck
+from engine.session import NullRecorder
+from engine.testing.fakes import RecordingApprover, ScriptedProvider
+from engine.tools import default_tools
 from tests.test_loop import WINDOW, Events
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8

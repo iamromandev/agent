@@ -6,11 +6,11 @@ import json
 from pathlib import Path
 
 import pytest
-from src.config.settings import get_settings
-from src.events import AgentEvent, AssistantText, Notice, TurnEnded
-from src.headless import HeadlessCallbacks, HeadlessOptions, run_headless
-from src.permissions.config import global_settings_path
 
+from engine.config.settings import get_settings
+from engine.events import AgentEvent, AssistantText, Notice, TurnEnded
+from engine.headless import HeadlessCallbacks, HeadlessOptions, run_headless
+from engine.permissions.config import global_settings_path
 from tests.fixtures.openai_server import FakeOpenAI, refused_url, serve_openai, sse
 
 KEY = "sk-surfaces-9876543210"

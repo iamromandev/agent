@@ -7,12 +7,13 @@ from typing import Any
 import pytest
 from sdk.provider import Done, ProviderEvent, ToolCall, ToolCallEvent
 from sdk.tools.base import Tool, ToolContext
-from src.events import (
+
+from engine.events import (
     AgentEvent,
 )
-from src.loop import Agent
-from src.testing.fakes import Gate, RecordingApprover, ScriptedProvider
-from src.tools import default_tools
+from engine.loop import Agent
+from engine.testing.fakes import Gate, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools
 
 TODAY = date(2026, 11, 12)
 
@@ -81,8 +82,8 @@ async def test_a_cancel_during_multi_edit_writes_waits_for_all_of_them_then_inte
     import asyncio
     import threading
 
-    from src.approval import Choice, Decision
-    from src.testing.fakes import RecordingApprover
+    from engine.approval import Choice, Decision
+    from engine.testing.fakes import RecordingApprover
 
     for name in ("a.py", "b.py", "c.py"):
         (workspace / name).write_text("old\n")

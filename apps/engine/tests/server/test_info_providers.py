@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.provider.config import load_providers
+from engine.provider.config import load_providers
 
 
 async def test_the_daemon_serves_info_providers_without_the_key(serve, monkeypatch) -> None:

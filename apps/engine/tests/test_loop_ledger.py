@@ -11,13 +11,14 @@ import pytest
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import ToolContext
-from src.approval import Choice, Decision
-from src.checkpoints.store import CheckpointStore
-from src.events import AgentEvent, Notice
-from src.ledger import TurnLedger
-from src.loop import Agent
-from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools
+
+from engine.approval import Choice, Decision
+from engine.checkpoints.store import CheckpointStore
+from engine.events import AgentEvent, Notice
+from engine.ledger import TurnLedger
+from engine.loop import Agent
+from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

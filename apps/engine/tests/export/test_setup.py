@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from src.export.setup import export_guard
+from engine.export.setup import export_guard
 
 TOKEN_VALUE = "tok-value-0123456789"
 

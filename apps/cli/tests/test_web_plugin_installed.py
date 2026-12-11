@@ -6,10 +6,10 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from src.config.settings import get_settings
-from src.info import plugins_summary
-from src.runtime import build_runtime
-from src.testing.fakes import FakeCatalog, ScriptedProvider
+from engine.config.settings import get_settings
+from engine.info import plugins_summary
+from engine.runtime import build_runtime
+from engine.testing.fakes import FakeCatalog, ScriptedProvider
 
 pytest.importorskip("web")
 

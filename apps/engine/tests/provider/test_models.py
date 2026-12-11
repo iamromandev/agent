@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 from sdk.models import launch_model, pick_launch_model
-from src.testing.fakes import FakeCatalog
+
+from engine.testing.fakes import FakeCatalog
 
 
 @pytest.mark.parametrize("bad", [{"a": 1}])

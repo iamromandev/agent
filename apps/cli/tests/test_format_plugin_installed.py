@@ -9,15 +9,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from engine.config.settings import get_settings
+from engine.mcp.trust import TrustStore, trust_store_path
+from engine.permissions.config import project_settings_path
+from engine.permissions.setup import plugin_trust_bytes
+from engine.plugins import discover, trust_items_of
+from engine.runtime import Runtime, build_runtime
+from engine.testing.fakes import FakeCatalog, ScriptedProvider
 from format_plugin.plugin import FormatPlugin
 from format_plugin.testing import fake_formatter
-from src.config.settings import get_settings
-from src.mcp.trust import TrustStore, trust_store_path
-from src.permissions.config import project_settings_path
-from src.permissions.setup import plugin_trust_bytes
-from src.plugins import discover, trust_items_of
-from src.runtime import Runtime, build_runtime
-from src.testing.fakes import FakeCatalog, ScriptedProvider
 
 
 @pytest.fixture(autouse=True)

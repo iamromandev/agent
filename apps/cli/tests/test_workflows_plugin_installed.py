@@ -9,12 +9,12 @@ import os
 from pathlib import Path
 
 import pytest
-from src.config.settings import get_settings
-from src.info import plugins_summary
-from src.permissions.setup import plugin_trust_bytes
-from src.plugins import discover, trust_contributions
-from src.runtime import build_runtime
-from src.testing.fakes import FakeCatalog, ScriptedProvider
+from engine.config.settings import get_settings
+from engine.info import plugins_summary
+from engine.permissions.setup import plugin_trust_bytes
+from engine.plugins import discover, trust_contributions
+from engine.runtime import build_runtime
+from engine.testing.fakes import FakeCatalog, ScriptedProvider
 
 pytest.importorskip("workflows_plugin")
 from workflows_plugin.loader import builtin_dir

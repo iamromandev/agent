@@ -10,10 +10,10 @@ from typing import Literal
 import pytest
 from sdk.guardrails.env import EnvFilter
 from sdk.guardrails.setup import Guardrails
-from src.client.mcp import SdkConnector
-from src.mcp.config import ServerConfig
-from src.mcp.contract import McpError
 
+from engine.client.mcp import SdkConnector
+from engine.mcp.config import ServerConfig
+from engine.mcp.contract import McpError
 from tests.fixtures.http_mcp import serve_mcp
 
 

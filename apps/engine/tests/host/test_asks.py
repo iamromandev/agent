@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from src.approval import ApprovalRequest
-from src.host.asks import AskBroker
-from src.host.bus import EventBus
+
+from engine.approval import ApprovalRequest
+from engine.host.asks import AskBroker
+from engine.host.bus import EventBus
 
 REQUEST = ApprovalRequest("bash", "bash ls", None, allow_always=True)
 

@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from sdk.guardrails.setup import Guardrails, prepare
 from sdk.tools.base import Prepared, ToolContext, ToolResult
-from src.tools.search import GlobTool, GrepTool
+
+from engine.tools.search import GlobTool, GrepTool
 
 
 def prepare_guard(home: Path) -> Guardrails:

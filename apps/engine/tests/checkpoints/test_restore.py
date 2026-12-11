@@ -11,9 +11,10 @@ from typing import Any
 
 import pytest
 from sdk.guardrails.setup import Guardrails
-from src.checkpoints.restore import restore_checkpoint
-from src.checkpoints.store import CheckpointStore
-from src.undo import CHANGED, UndoResult
+
+from engine.checkpoints.restore import restore_checkpoint
+from engine.checkpoints.store import CheckpointStore
+from engine.undo import CHANGED, UndoResult
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

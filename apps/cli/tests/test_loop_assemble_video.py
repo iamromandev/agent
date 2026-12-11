@@ -8,17 +8,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from engine.approval import Choice, Decision
+from engine.loop import Agent
+from engine.mcp.trust import TrustStore
+from engine.mode import Mode
+from engine.permissions.setup import Rules, prepare
+from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import default_tools
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.testing.image_fakes import png
 from sdk.tools.base import ToolContext
-from src.approval import Choice, Decision
-from src.loop import Agent
-from src.mcp.trust import TrustStore
-from src.mode import Mode
-from src.permissions.setup import Rules, prepare
-from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import default_tools
 
 # Imported through importorskip, not `from media ...`: the media extra exists only on Apple Silicon, so ty on
 # Linux CI could not resolve a static import (the test is skipped there anyway).

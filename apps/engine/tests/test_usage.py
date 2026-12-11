@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.usage import UsageRecord, UsageTotals, summary
+from engine.usage import UsageRecord, UsageTotals, summary
 
 
 def rec(model="m", i=100, o=20, ms=1000, compaction=False) -> UsageRecord:

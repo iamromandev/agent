@@ -10,8 +10,9 @@ from typing import Any
 
 import pytest
 from sdk.provider import Message
-from src.session.paths import workspace_dir
-from src.session.recorder import FileRecorder, SessionWriteError
+
+from engine.session.paths import workspace_dir
+from engine.session.recorder import FileRecorder, SessionWriteError
 
 NOW = datetime(2026, 11, 12, 15, 3, 18, tzinfo=UTC)
 

@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator, Sequence
 
 from sdk.provider import Done, Message, ProviderEvent, ToolSpec
-from src.provider.router import RoutedProvider
+
+from engine.provider.router import RoutedProvider
 
 
 class Backend:

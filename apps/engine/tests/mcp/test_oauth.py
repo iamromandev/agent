@@ -8,7 +8,8 @@ from pathlib import Path
 import httpx2
 import pytest
 from mcp.shared.auth import OAuthClientInformationFull
-from src.mcp.oauth import Callback
+
+from engine.mcp.oauth import Callback
 
 URL = "https://x.example/mcp"
 INFO = OAuthClientInformationFull(client_id="cid", redirect_uris=["http://127.0.0.1:1/callback"])

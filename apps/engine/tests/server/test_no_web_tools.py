@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 from sdk.tools.base import Tool
-from src.config.settings import get_settings
-from src.plugins import discover
-from src.runtime import build_runtime
-from src.task import TaskTool
-from src.testing.fakes import FakeCatalog, ScriptedProvider
 
+from engine.config.settings import get_settings
+from engine.plugins import discover
+from engine.runtime import build_runtime
+from engine.task import TaskTool
+from engine.testing.fakes import FakeCatalog, ScriptedProvider
 from tests.test_plugins import Fake, ep, make_tool
 
 
@@ -43,7 +43,7 @@ def test_the_daemon_runtime_offers_no_web_tool_to_the_main_agent_or_the_task_chi
     (tmp_path / ".agent" / "agents").mkdir(parents=True)
     (tmp_path / ".agent" / "agents" / "r.md").write_text("---\ndescription: d\ntools: read, web_fetch\n---\nbody")
     found = discover([ep("web", _WebLike("web", ["web_fetch", "web_search"]))])
-    rt = build_runtime(  # as `src.server.serve` calls it
+    rt = build_runtime(  # as `engine.server.serve` calls it
         tmp_path, set(), terminals=False, images=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), plugins_found=found
     )
     asyncio.run(rt.close())

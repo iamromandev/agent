@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 from sdk.models import ModelInfo
-from src.runtime import build_runtime
-from src.testing.fakes import FakeCatalog
+
+from engine.runtime import build_runtime
+from engine.testing.fakes import FakeCatalog
 
 
 class CountingCatalog(FakeCatalog):
@@ -42,9 +43,8 @@ def test_a_provider_model_the_provider_does_not_list_is_a_warning_and_the_sessio
     # taken as written (a name the provider does not have is pinned and fails at the first child request).
     import json
 
-    from src.config.settings import get_settings
-    from src.permissions.config import global_settings_path
-
+    from engine.config.settings import get_settings
+    from engine.permissions.config import global_settings_path
     from tests.fixtures.openai_server import serve_openai
 
     with serve_openai() as fake:

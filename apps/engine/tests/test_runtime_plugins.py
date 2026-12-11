@@ -10,12 +10,12 @@ from pathlib import Path
 import pytest
 from sdk.plugins import PluginContext
 from sdk.tools.base import Tool
-from src.config.settings import get_settings
-from src.configwatch import Cause
-from src.plugins import discover
-from src.runtime import Runtime, build_runtime
-from src.testing.fakes import FakeCatalog, ScriptedProvider
 
+from engine.config.settings import get_settings
+from engine.configwatch import Cause
+from engine.plugins import discover
+from engine.runtime import Runtime, build_runtime
+from engine.testing.fakes import FakeCatalog, ScriptedProvider
 from tests.test_plugins import Fake, ep
 
 

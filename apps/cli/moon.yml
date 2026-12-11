@@ -5,7 +5,7 @@ layer: "application"
 dependsOn: ["engine", "sdk", "web", "memory", "format", "lsp", "workflows"]
 
 fileGroups:
-  sources: ["src/cli/**/*", "evals/**/*", "/apps/engine/src/**/*", "/apps/sdk/src/sdk/**/*", "/plugins/web/src/web/**/*", "/plugins/memory/src/memory/**/*", "/plugins/format/src/format_plugin/**/*", "/plugins/lsp/src/lsp_plugin/**/*", "/plugins/workflows/src/workflows_plugin/**/*"]
+  sources: ["src/**/*", "evals/**/*", "/apps/engine/src/**/*", "/apps/sdk/src/sdk/**/*", "/plugins/web/src/web/**/*", "/plugins/memory/src/memory/**/*", "/plugins/format/src/format_plugin/**/*", "/plugins/lsp/src/lsp_plugin/**/*", "/plugins/workflows/src/workflows_plugin/**/*"]
   configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/engine/pyproject.toml", "/apps/sdk/pyproject.toml", "/plugins/web/pyproject.toml", "/plugins/memory/pyproject.toml", "/plugins/format/pyproject.toml", "/plugins/lsp/pyproject.toml", "/plugins/workflows/pyproject.toml"]
 
 # Apple Silicon Macs also get the `image` extra (the agent-plugin-image plugin in plugins/image: generate_image,

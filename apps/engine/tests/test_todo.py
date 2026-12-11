@@ -8,11 +8,12 @@ from typing import Any
 import pytest
 from sdk.provider import Message, ToolCall
 from sdk.tools.base import ToolContext, ToolResult
-from src.todo import (
+
+from engine.todo import (
     TodoItem,
     current_todos,
 )
-from src.tools.todo import TodoTool
+from engine.tools.todo import TodoTool
 
 
 def item(content: str = "x", status: str = "pending") -> dict[str, str]:

@@ -1,0 +1,168 @@
+"""Plugin slash commands in the app: suggestions, /help, /plugins, the host, busy, and --shared."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from engine.plugins import LoadedCommand, PluginRow, Plugins
+from engine.testing.daemon import data_home, serve
+from sdk.plugins import CommandHost, PluginCommand
+from workflows_plugin.testing import reel_data, workflow
+
+from src.ui.app import AgentApp
+from src.ui.remote import NOT_SHARED, RemotePort
+from src.ui.widgets.status import StatusBar
+from src.ui.widgets.transcript import NoticeEntry
+from tests.ui.conftest import AppFactory, WorkflowPluginFactory, type_and_send, until
+from tests.ui.test_shared_mode import _open
+
+__all__ = ["data_home", "serve"]
+
+
+def _notices(app: AgentApp) -> list[str]:
+    return [e.text for e in app.query(NoticeEntry)]
+
+
+def _has(app: AgentApp, text: str) -> bool:
+    return any(text in n for n in _notices(app))
+
+
+class Demo:
+    """A plugin object with a few commands whose behaviour the tests steer."""
+
+    name = "demo"
+
+    def __init__(self) -> None:
+        self.release = asyncio.Event()
+        self.reason: str | None = None
+
+    async def hello(self, text: str, host: CommandHost) -> None:
+        await host.notice("info", f"hello [{text}] turn={host.turn_active()} workflow={host.workflow_active()}")
+
+    async def work(self, text: str, host: CommandHost) -> None:
+        async def job() -> None:
+            host.status("working")
+            await self.release.wait()
+            host.status(None)
+            await host.notice("info", "job done")
+
+        await host.notice("info", "started" if host.start(job) else "already running")
+
+    async def boom(self, text: str, host: CommandHost) -> None:
+        raise RuntimeError("bad\x1b")
+
+    async def boom_job(self, text: str, host: CommandHost) -> None:
+        async def job() -> None:
+            raise ValueError("late")
+
+        host.start(job)
+
+    def plugins(self) -> Plugins:
+        specs = [
+            PluginCommand("hello", "says hello", self.hello),
+            PluginCommand("work", "runs a job", self.work),
+            PluginCommand("boom", "raises", self.boom),
+            PluginCommand("boomjob", "job raises", self.boom_job),
+        ]
+        return Plugins(
+            (PluginRow("demo", "installed", "loaded", (), tuple(s.name for s in specs)),),
+            commands=tuple(LoadedCommand("demo", s) for s in specs),
+            active=(("demo", self),),
+        )
+
+    def busy(self) -> str | None:
+        return self.reason
+
+
+async def test_a_busy_plugin_refuses_workflows(make_app: AppFactory, workflow_plugins: WorkflowPluginFactory) -> None:
+    demo = Demo()
+    demo.reason = "demo is pulling"
+    app = make_app(plugins=workflow_plugins({"reel": workflow(reel_data())}, also=demo.plugins()))
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/workflow run reel x")
+        await until(pilot, lambda: _has(app, "demo is pulling"))
+
+
+async def test_shared_client_refuses_a_plugin_command(serve) -> None:
+    served = await serve()
+    app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"), plugin_command_names=frozenset({"hello"}))
+    async with app.run_test() as pilot:
+        await _open(app, pilot)
+        await type_and_send(pilot, "/hello")
+        await until(pilot, lambda: any(NOT_SHARED in t for t in _notices(app)))
+
+
+class Say:
+    """One command, `say`, that hands the host whatever the test sets."""
+
+    name = "say"
+
+    def __init__(self) -> None:
+        self.calls: list[Any] = []
+
+    async def say(self, text: str, host: CommandHost) -> None:
+        for call in self.calls:
+            if call[0] == "notice":
+                await host.notice(call[1], call[2])
+            else:
+                host.status(call[1])
+
+    def plugins(self, busy: str | None = None) -> Plugins:
+        spec = PluginCommand("say", "says", self.say)
+        self.busy = lambda: busy  # type: ignore[attr-defined]
+        return Plugins(
+            (PluginRow("say", "installed", "loaded", (), ("say",)),), commands=(LoadedCommand("say", spec),), active=(("say", self),)
+        )
+
+
+async def test_notice_is_redacted_escaped_per_line_and_keeps_lines(make_app: AppFactory) -> None:
+    s = Say()
+    token = "ghp_" + "a1B2c3D4" * 5
+    s.calls = [("notice", "info", f"key {token}"), ("notice", "info", "a\x1b[31m‮b\nsecond")]
+    app = make_app(plugins=s.plugins())
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/say")
+        await until(pilot, lambda: _has(app, "second"))
+        text = "\n".join(_notices(app))
+    assert token not in text and "[redacted:github-token]" in text
+    assert "a\\x1b[31m\\u202eb\nsecond" in text
+
+
+async def test_failing_redactor_withholds_the_notice(make_app: AppFactory, monkeypatch: Any) -> None:
+    s = Say()
+    s.calls = [("notice", "info", "secret stuff")]
+    app = make_app(plugins=s.plugins())
+
+    def boom(self: Any, text: str) -> Any:
+        raise RuntimeError
+
+    monkeypatch.setattr(type(app.guard.redactor), "redact", boom)
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/say")
+        await until(pilot, lambda: _has(app, "plugin say: notice withheld (redaction failed)"))
+        assert not _has(app, "secret stuff")
+
+
+async def test_status_is_one_escaped_cut_line_and_blank_clears(make_app: AppFactory) -> None:
+    s = Say()
+    s.calls = [("status", "a\r\nb\x1b  c" + "x" * 300)]
+    app = make_app(plugins=s.plugins())
+    async with app.run_test() as pilot:
+        status = app.query_one(StatusBar)
+        await type_and_send(pilot, "/say")
+        await until(pilot, lambda: status.background != "")
+        assert status.background.startswith("a b\\x1b c") and len(status.background) <= 100
+        s.calls = [("status", " \n ")]
+        await type_and_send(pilot, "/say")
+        await until(pilot, lambda: status.background == "")
+
+
+async def test_busy_reason_is_one_cut_escaped_line(make_app: AppFactory, workflow_plugins: WorkflowPluginFactory) -> None:
+    reason = "pulling\n\x1b[31m" + "y" * 400
+    app = make_app(plugins=workflow_plugins({"reel": workflow(reel_data())}, also=Say().plugins(busy=reason)))
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/workflow run reel x")
+        await until(pilot, lambda: _has(app, "pulling \\x1b[31m"))
+        shown = next(n for n in _notices(app) if "pulling" in n)
+    assert "\n" not in shown and len(shown) <= 200 + 10

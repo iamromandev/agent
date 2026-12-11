@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from evals.images import Tools, main, options_from_env, plan_cases
 
 # Imported through importorskip, not `from image ...`: the image extra exists only on Apple Silicon, so ty on

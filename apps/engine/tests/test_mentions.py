@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 from sdk.guardrails.setup import Guardrails
-from src.mentions import expand_mentions
+
+from engine.mentions import expand_mentions
 
 
 @pytest.fixture

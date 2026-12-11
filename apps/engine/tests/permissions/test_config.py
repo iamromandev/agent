@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 
 import pytest
-from src.permissions.config import (
+
+from engine.permissions.config import (
     set_top_key,
 )
 

@@ -9,18 +9,18 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from engine.approval import Choice, Decision
+from engine.config.settings import get_settings
+from engine.events import AgentEvent
+from engine.plugins import discover
+from engine.runtime import Runtime, build_runtime
+from engine.testing.fakes import FakeCatalog, Gate, RecordingApprover, ScriptedProvider
 from format_plugin.plugin import FormatPlugin
 from format_plugin.testing import fake_formatter
 from lsp_plugin import server as server_module
 from lsp_plugin.plugin import LspPlugin
 from lsp_plugin.testing import fake_lsp
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from src.approval import Choice, Decision
-from src.config.settings import get_settings
-from src.events import AgentEvent
-from src.plugins import discover
-from src.runtime import Runtime, build_runtime
-from src.testing.fakes import FakeCatalog, Gate, RecordingApprover, ScriptedProvider
 
 ONCE = Decision(Choice.ONCE)
 Script = list[list[ProviderEvent | Gate]]

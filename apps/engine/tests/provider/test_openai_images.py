@@ -5,10 +5,10 @@ from __future__ import annotations
 import base64
 
 from sdk.provider import Image, Message, ToolCall
-from src.client.openai import OpenAIClient
-from src.provider.config import ProviderSpec
-from src.provider.openai import OpenAIProvider
 
+from engine.client.openai import OpenAIClient
+from engine.provider.config import ProviderSpec
+from engine.provider.openai import OpenAIProvider
 from tests.fixtures.openai_server import serve_openai, sse
 
 

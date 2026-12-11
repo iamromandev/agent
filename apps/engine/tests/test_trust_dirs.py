@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 from sdk.dirs import data_dir
-from src.mcp.trust import trust_store_path
+
+from engine.mcp.trust import trust_store_path
 
 
 @pytest.mark.parametrize("kind", ["relative"])

@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 from sdk.tools.base import Prepared, ToolContext, ToolResult
-from src.tools.shell import BashTool
+
+from engine.tools.shell import BashTool
 
 
 @pytest.fixture(autouse=True)
@@ -36,8 +37,8 @@ async def _bash(command: str, workspace: Path) -> ToolResult:
 
 
 async def _terminal_argv(monkeypatch: pytest.MonkeyPatch, workspace: Path, command: str | None) -> list[str]:
-    from src.terminal import manager as terminal_manager
-    from src.terminal.manager import TerminalError, TerminalManager
+    from engine.terminal import manager as terminal_manager
+    from engine.terminal.manager import TerminalError, TerminalManager
 
     seen: list[list[str]] = []
 

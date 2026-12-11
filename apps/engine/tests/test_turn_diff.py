@@ -10,15 +10,16 @@ from typing import cast
 
 import pytest
 from sdk.guardrails.setup import Guardrails
-from src.checkpoints.store import CheckpointStore, DiffEntry
-from src.turn_diff import (
+
+from engine.checkpoints.store import CheckpointStore, DiffEntry
+from engine.turn_diff import (
     DiffItem,
     TurnDiff,
     build_diff,
     load_file,
     render_lines,
 )
-from src.undo import UndoLog, UndoTurn
+from engine.undo import UndoLog, UndoTurn
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 

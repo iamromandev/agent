@@ -6,11 +6,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sdk.provider import Message
-from src.compaction import SUMMARY_PREFIX
-from src.session.paths import workspace_dir
-from src.session.recorder import FileRecorder
-from src.session.timeline import CompactionEntry, MessageEntry, ModelEntry, replay_timeline
-from src.usage import UsageRecord
+
+from engine.compaction import SUMMARY_PREFIX
+from engine.session.paths import workspace_dir
+from engine.session.recorder import FileRecorder
+from engine.session.timeline import CompactionEntry, MessageEntry, ModelEntry, replay_timeline
+from engine.usage import UsageRecord
 
 
 def recorder(tmp_path: Path) -> tuple[FileRecorder, Path, Path]:

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
-from src.hooks.runner import HookRun
-from src.hooks.setup import Hooks
-from src.permissions.rules import Source
-from src.testing.fakes import FakeRunner
+from engine.hooks.config import DEFAULT_TIMEOUT, Event, HookEntry
+from engine.hooks.runner import HookRun
+from engine.hooks.setup import Hooks
+from engine.permissions.rules import Source
+from engine.testing.fakes import FakeRunner
 
 WORKSPACE = Path("/work/space")
 

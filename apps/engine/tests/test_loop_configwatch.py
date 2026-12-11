@@ -9,20 +9,20 @@ from pathlib import Path
 import pytest
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import Tool, ToolContext
-from src.agents.loader import Agents
-from src.approval import Choice, Decision
-from src.configguard import ConfigGuard, GlobalMarker
-from src.configwatch import ConfigWatch, WatchedSet
-from src.events import AgentEvent
-from src.loop import Agent
-from src.mcp.hub import McpHub
-from src.mcp.trust import TrustStore
-from src.permissions.config import project_settings_path
-from src.permissions.setup import Rules, prepare
-from src.terminal.manager import TerminalManager
-from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
-from src.tools import read_only_tools
 
+from engine.agents.loader import Agents
+from engine.approval import Choice, Decision
+from engine.configguard import ConfigGuard, GlobalMarker
+from engine.configwatch import ConfigWatch, WatchedSet
+from engine.events import AgentEvent
+from engine.loop import Agent
+from engine.mcp.hub import McpHub
+from engine.mcp.trust import TrustStore
+from engine.permissions.config import project_settings_path
+from engine.permissions.setup import Rules, prepare
+from engine.terminal.manager import TerminalManager
+from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.tools import read_only_tools
 from tests.test_loop_accept_edits import tools_with
 
 Script = list[list[ProviderEvent | Gate]]

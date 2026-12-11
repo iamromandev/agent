@@ -5,8 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from sdk.tools.base import Prepared, ToolContext, ToolResult
-from src.skills.loader import Skill, Skills
-from src.tools.skill import SkillTool
+
+from engine.skills.loader import Skill, Skills
+from engine.tools.skill import SkillTool
 
 
 def skill(name: str, body: str = "body\n", source: str = "project") -> Skill:
@@ -26,7 +27,7 @@ async def run(t: SkillTool, ctx: ToolContext, **args: object) -> ToolResult:
 
 
 async def test_header_names_a_builtin_skill_and_its_folder(ctx: ToolContext, tmp_path: Path) -> None:
-    from src.skills.loader import load_skills
+    from engine.skills.loader import load_skills
 
     folder = tmp_path / "b" / "debug"
     folder.mkdir(parents=True)
