@@ -1,7 +1,7 @@
 # Agent
 
 Placeholder project: purpose to be defined. The skeleton follows the same architecture as `exateks/auth`:
-a FastAPI API, a Python CLI, its agent engine and a stdlib-only SDK (`apps/sdk`, package `sdk`, `agent-sdk`: the plugin contract and shared helpers; plugins depend only on it), each self-contained, with a root `makefile`
+a FastAPI API, a Python CLI, its agent engine and a stdlib-only SDK (`packages/py/sdk`, package `sdk`, `agent-sdk`: the plugin contract and shared helpers; plugins depend only on it), each self-contained, with a root `makefile`
 that only delegates.
 
 ## Prerequisites

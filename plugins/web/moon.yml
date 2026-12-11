@@ -5,8 +5,8 @@ layer: "library"
 dependsOn: ["sdk"]
 
 fileGroups:
-  sources: ["src/web/**/*", "/apps/sdk/src/sdk/**/*"]
-  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/sdk/pyproject.toml"]
+  sources: ["src/web/**/*", "/packages/py/sdk/src/sdk/**/*"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/packages/py/sdk/pyproject.toml"]
 
 tasks:
   sync:

@@ -127,7 +127,7 @@ def test_ordinary_code_and_prose_pass_through() -> None:
 
 def test_auth_pass_changes_nothing_in_the_repository_agents_md(monkeypatch: pytest.MonkeyPatch) -> None:
     # Bug caught: the new pass redacts documentation (placeholders, examples) in the repository's own AGENTS.md.
-    path = Path(__file__).resolve().parents[4] / "AGENTS.md"
+    path = Path(__file__).resolve().parents[5] / "AGENTS.md"
     text = path.read_text(encoding="utf-8")
     assert "Guardrails" in text
     with_pass = NONE.redact(text)
