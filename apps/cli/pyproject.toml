@@ -5,8 +5,6 @@ description = "Agent command-line client"
 requires-python = "==3.15.2"
 dependencies = [
     "agent-engine",
-    "agent-plugin-format",
-    "agent-plugin-lsp",
     "agent-plugin-workflows",
     "typer==0.29.1",
     "httpx==0.28.1",
@@ -27,8 +25,6 @@ environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 [tool.uv.sources]
 agent-engine = { path = "../../packages/py/engine", editable = true }
 agent-sdk = { path = "../../packages/py/sdk", editable = true }
-agent-plugin-format = { path = "../../plugins/format", editable = true }
-agent-plugin-lsp = { path = "../../plugins/lsp", editable = true }
 agent-plugin-workflows = { path = "../../plugins/workflows", editable = true }
 agent-plugin-image = { path = "../../plugins/image", editable = true }
 agent-plugin-media = { path = "../../plugins/media", editable = true }

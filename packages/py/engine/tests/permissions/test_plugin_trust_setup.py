@@ -129,10 +129,15 @@ def test_trust_for_one_plugins_items_covers_neither_another_plugin_nor_changed_i
 
 def test_a_trusted_settings_file_asks_again_when_a_new_plugin_lists_items_from_it(tmp_path: Path, ws: Path) -> None:
     # Bug caught: the plugin's items showing in the prompt while the old trust entry (the file's bytes) still matches.
-    _write(ws, {"permissions": {"allow": ["bash(ls)"]}, "widgets": True})
+    _write(ws, {"permissions": {"allow": ["bash(ls)"]}, "widgets": True, "format": True, "lsp": True})
     store = TrustStore(tmp_path / "data" / "trust.json")
     prepare(ws, tmp_path / "cfg" / "s.json", store).rules.trust_project()
-    assert prepare(ws, tmp_path / "cfg" / "s.json", store).rules.project_trusted
+    first = prepare(ws, tmp_path / "cfg" / "s.json", store)
+    assert first.rules.project_trusted  # allow rules alone stay trusted with no plugin items
+    # The removed plugins' keys: one launch warning each, nothing else.
+    path = project_settings_path(ws)
+    assert f'{path}: "format" is no longer read; use the hooks/format hook (see AGENTS.md)' in first.warnings
+    assert f'{path}: "lsp" is no longer read; use the hooks/check hook (see AGENTS.md)' in first.warnings
 
     after = prepare(ws, tmp_path / "cfg" / "s.json", store, plugin_trust=lambda g, p: [("w", needs())])
 

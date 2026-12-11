@@ -89,45 +89,6 @@ def _labels(app: AgentApp) -> list[str]:
     return [str(label.render()) for label in app.screen.query(Label)]
 
 
-async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_plugin_run_it(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
-    from engine.plugins import Plugins, trust_contributions
-    from format_plugin.main import FormatPlugin
-    from sdk.guardrails.setup import Guardrails
-    from sdk.plugins import PluginContext
-
-    empty = launch.workspace.parent / "emptybin"
-    empty.mkdir()
-    monkeypatch.setenv("PATH", str(empty))  # no real formatter takes part
-    data = {"format": {"servers": {"mine": {"command": "/bin/sh", "args": ["-c", "x  y"], "extensions": [".m"]}}}}
-    launch.project(**data)
-    plugin = FormatPlugin()
-    contributions, _, _ = trust_contributions([(None, plugin)], None, data, launch.workspace, frozenset())
-    # the host builds the tools after the settings were read, with the gates on the rules it makes (launch.setup, below)
-    plugin.tools(
-        PluginContext(
-            None,
-            Guardrails.off(launch.workspace),
-            launch.workspace,
-            project_trusted=lambda: launch.setup.rules.project_trusted,
-            global_active=lambda: launch.setup.rules.global_active,
-        )
-    )
-    plugins = Plugins(active=(("format", plugin),), trust=tuple(contributions))
-    app = launch.app(plugin_trust=lambda g, p: contributions, plugins=plugins)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        text = "\n".join(_labels(app))
-        assert "(1 formatter)" in text and "format mine: /bin/sh -c 'x\u2420\u00d72y'" in text
-        assert "wants to run these formatters on files the agent writes" in text
-        assert str(app.screen.query_one(OptionList).get_option("trust").prompt) == "Trust these formatters"
-        assert "mine (project) off: untrusted" in plugin.summary()
-
-        await _answer(pilot, "trust")
-        await until(pilot, lambda: not isinstance(app.screen, PermissionTrustScreen))
-
-        assert "mine (project) found" in plugin.summary()
-
-
 def _widget_plugins(count: int = 1):
     from engine.plugins import Plugins
     from sdk.plugins import TrustItems, TrustNeeds

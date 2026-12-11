@@ -14,17 +14,16 @@ MOON := moon
 	engine-sync engine-check engine-check-ci engine-test \
 	media-sync media-check media-check-ci media-test \
 	image-sync image-check image-check-ci image-test \
-	format-sync format-check format-check-ci format-test \
-	lsp-sync lsp-check lsp-check-ci lsp-test \
+	hooks-sync hooks-check hooks-check-ci hooks-test \
 	workflows-sync workflows-check workflows-check-ci workflows-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media:check image:check format:check lsp:check workflows:check cli:check
+	$(MOON) run api:check sdk:check engine:check media:check image:check hooks:check workflows:check cli:check
 
-test: # Run the API, SDK, engine, media plugin, image plugin, format plugin, lsp plugin, workflows plugin and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media:test image:test format:test lsp:test workflows:test cli:test
+test: # Run the API, SDK, engine, media plugin, image plugin, hook scripts, workflows plugin and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media:test image:test hooks:test workflows:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -144,31 +143,18 @@ image-check-ci: # Lint + typecheck the image plugin without fixing anything (wha
 image-test: # Run the image plugin test suite
 	$(MOON) run image:test
 
-## format plugin — delegates to plugins/format/moon.yml
-format-sync: # Install the format plugin dependencies into plugins/format/.venv
-	$(MOON) run format:sync
+## hooks — delegates to hooks/moon.yml (the shipped PostToolUse scripts hooks/format and hooks/check)
+hooks-sync: # Install the dev tools into hooks/.venv
+	$(MOON) run hooks:sync
 
-format-check: # Lint + typecheck the format plugin
-	$(MOON) run format:check
+hooks-check: # Lint + typecheck the hook scripts
+	$(MOON) run hooks:check
 
-format-check-ci: # Lint + typecheck the format plugin without fixing anything (what CI runs)
-	$(MOON) run format:check-ci
+hooks-check-ci: # Lint + typecheck the hook scripts without fixing anything (what CI runs)
+	$(MOON) run hooks:check-ci
 
-format-test: # Run the format plugin test suite
-	$(MOON) run format:test
-
-## lsp plugin — delegates to plugins/lsp/moon.yml
-lsp-sync: # Install the lsp plugin dependencies into plugins/lsp/.venv
-	$(MOON) run lsp:sync
-
-lsp-check: # Lint + typecheck the lsp plugin
-	$(MOON) run lsp:check
-
-lsp-check-ci: # Lint + typecheck the lsp plugin without fixing anything (what CI runs)
-	$(MOON) run lsp:check-ci
-
-lsp-test: # Run the lsp plugin test suite
-	$(MOON) run lsp:test
+hooks-test: # Run the hook scripts test suite
+	$(MOON) run hooks:test
 
 ## workflows plugin — delegates to plugins/workflows/moon.yml
 workflows-sync: # Install the workflows plugin dependencies into plugins/workflows/.venv

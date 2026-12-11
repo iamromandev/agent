@@ -63,7 +63,7 @@ class Rules:
         """`save(rule_text)` writes the rule to the project file and returns the new bytes when they may be trusted
         (None: written, but the file was changed since launch, so its content is not vouched for). `trust(bytes)`
         remembers bytes as trusted. `project_hooks`: the project file holds hooks, which wait for the same trust;
-        `project_extra` is the items plugins list for the project prompt (the formatters and language servers among them).
+        `project_extra` is the items plugins list for the project prompt.
         `save_key(key, value)` is `save` for a top-level string key (the model choice). `own_write(paths)` wraps
         each of those writes (the config watch's `own_write`: it accepts only the paths named); none: no watch."""
         self._global = global_file
@@ -315,6 +315,9 @@ def tool_keys(tools: Iterable[Tool | type[Tool]]) -> dict[str, str | None]:
     return {tool.name: resolve_key(tool.name, tool.grant_arg) for tool in tools}
 
 
+_RETIRED_KEYS = {"format": "format", "lsp": "check"}  # settings keys of the removed plugins -> the hook script
+
+
 def _rule_warnings(path: Path, file: RuleFile, *, project: bool, keys: Mapping[str, str | None] | None) -> list[str]:
     """Warnings for one file. The text of a rule, an error and the path all come from outside: escaped by the caller."""
     warnings = [f"{path}: {text}: {reason}" for text, reason in file.invalid]
@@ -322,6 +325,9 @@ def _rule_warnings(path: Path, file: RuleFile, *, project: bool, keys: Mapping[s
     if file.error is not None:
         tail = "; its deny rules are not applied either" if project else "; it adds no rules"
         warnings.append(f"{path}: {file.error}{tail}")
+    for key, hook in _RETIRED_KEYS.items():
+        if file.data is not None and key in file.data:
+            warnings.append(f'{path}: "{key}" is no longer read; use the hooks/{hook} hook (see AGENTS.md)')
     for rule in (*file.allow, *file.deny):
         if rule.value is not None and _keyless(rule.tool, keys):
             warnings.append(f"{path}: {rule.text}: {rule.tool} has no argument to match; this rule never applies")

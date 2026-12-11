@@ -367,6 +367,8 @@ def trust_contributions(
 _BUILT_IN_NOW = {
     "web": "the web tools are built in",
     "memory": "set AGENT_MEMORY_SHARE=0 to turn memory off",
+    "format": "use the hooks/format hook",
+    "lsp": "use the hooks/check hook",
 }
 
 

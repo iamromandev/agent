@@ -1,0 +1,27 @@
+id: "hooks"
+language: "python"
+layer: "library"
+
+fileGroups:
+  sources: ["format", "check", "_common.py"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version"]
+
+tasks:
+  sync:
+    # The dev tools into hooks/.venv (the scripts themselves need nothing)
+    script: "uv sync"
+    options:
+      cache: false
+  check:
+    # The scripts have no .py extension, so they are named on the command line.
+    script: "uvx ruff check --fix . format check && uv run ty check _common.py format check tests"
+    deps: ["sync"]
+    options:
+      cache: false
+  check-ci:
+    script: "uvx ruff check . format check && uv run ty check _common.py format check tests"
+    deps: ["sync"]
+    inputs: ["@group(sources)", "@group(configs)", "tests/**/*"]
+  test:
+    command: "uv run pytest"
+    inputs: ["@group(sources)", "@group(configs)", "tests/**/*"]
