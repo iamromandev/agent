@@ -1312,13 +1312,21 @@ class Agent:
         result = dataclasses.replace(result, output=_truncate(result.output, hidden))
         if result.display is not None:
             result = dataclasses.replace(result, display=truncate_ansi(result.display))
-        if ran and self.hooks.has("PostToolUse", call.name):
-            try:
-                result = await self._post_hooks(call, result, emit)
-            except asyncio.CancelledError as exc:  # Esc during a hook: the call did finish, so its result is kept
-                cancel = cancel or exc
-            except Exception as exc:  # a broken hook step never costs the result the tool produced
-                emit(hook_failed("PostToolUse", exc))
+        try:
+            if ran and self.hooks.has("PostToolUse", call.name):
+                if edited:
+                    for target in targets:  # a call that changed nothing left no entry: note what a hook may change
+                        self._undo.before(target)
+                try:
+                    result = await self._post_hooks(call, result, emit)
+                except asyncio.CancelledError as exc:  # Esc during a hook: the call did finish, so its result is kept
+                    cancel = cancel or exc
+                except Exception as exc:  # a broken hook step never costs the result the tool produced
+                    emit(hook_failed("PostToolUse", exc))
+        finally:  # a hook may have rewritten the files: rehash them so /undo, /diff and the next edit see what is there
+            if edited:
+                for target in targets:
+                    self._undo.after(target)
         self._record(
             Message("tool", result.output, tool_call_id=call.id, name=call.name, images=result.images),
             ToolMeta(label, result.summary)

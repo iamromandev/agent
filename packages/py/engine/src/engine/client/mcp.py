@@ -43,6 +43,7 @@ from engine.mcp.contract import (
     McpExited,
     McpNeedsLogin,
     McpTimeout,
+    ProgressFn,
     ToolInfo,
 )
 from engine.mcp.oauth import OAuthStore
@@ -442,11 +443,23 @@ class SdkConnection:
                 if not cursor:
                     return tools
 
-    async def call_tool(self, name: str, args: dict[str, Any], timeout: float) -> CallResult:
+    async def call_tool(
+        self, name: str, args: dict[str, Any], timeout: float, progress: ProgressFn | None = None
+    ) -> CallResult:
         session = self._live()
+
+        sink = progress
+
+        async def on_progress(progress: float, total: float | None, message: str | None) -> None:
+            if sink is not None:
+                with contextlib.suppress(Exception):  # display only: a broken sink never fails the call
+                    sink(progress, total, message)
+
         with self._translated():
             try:
-                result = await asyncio.wait_for(session.call_tool(name, args), timeout)
+                result = await asyncio.wait_for(
+                    session.call_tool(name, args, progress_callback=on_progress if progress else None), timeout
+                )
             except TimeoutError:
                 raise McpTimeout(f"timeout after {timeout:g}s") from None
         if not isinstance(result, types.CallToolResult):

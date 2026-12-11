@@ -9,6 +9,8 @@ from typing import Any, Protocol
 
 from engine.mcp.config import ServerConfig
 
+ProgressFn = Callable[[float, float | None, str | None], None]  # (progress, total, message) of a running call
+
 
 @dataclass(frozen=True)
 class ToolInfo:
@@ -61,7 +63,9 @@ class McpExited(McpError):
 class McpConnection(Protocol):
     async def list_tools(self) -> list[ToolInfo]: ...
 
-    async def call_tool(self, name: str, args: dict[str, Any], timeout: float) -> CallResult:
+    async def call_tool(
+        self, name: str, args: dict[str, Any], timeout: float, progress: ProgressFn | None = None
+    ) -> CallResult:
         """Raises McpTimeout (the server keeps running), McpExited, or McpError."""
         ...
 

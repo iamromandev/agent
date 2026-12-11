@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import math
 import os
 import re
 from collections.abc import Mapping
@@ -30,6 +31,7 @@ class ServerConfig:
     url: str | None = None  # remote server
     transport: Literal["http", "sse"] = "http"
     headers: Mapping[str, str] = field(default_factory=dict)  # raw templates: `${env:NAME}` is resolved at connect
+    timeout: float | None = None  # seconds a call may take; None: the global AGENT_MCP_TIMEOUT
 
     @property
     def remote(self) -> bool:
@@ -209,6 +211,16 @@ def _entry(name: str, raw: object, source: Source) -> ServerConfig | str:
     return ServerConfig(name, command, tuple(args), dict(env), source)
 
 
+def _timeout(raw: object) -> tuple[float | None, str | None]:
+    """The entry's `timeout` and a warning when it is present but unusable."""
+    if not isinstance(raw, dict) or "timeout" not in raw:
+        return None, None
+    value = raw["timeout"]
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0:
+        return value, None
+    return None, '"timeout" must be a number greater than 0; using AGENT_MCP_TIMEOUT'
+
+
 def load_file(path: Path, source: Source) -> LoadedConfig:
     """Read one config file. A missing file is no servers and no warning; anything else wrong is a warning."""
     try:
@@ -234,7 +246,10 @@ def load_file(path: Path, source: Source) -> LoadedConfig:
         if isinstance(entry, str):
             warnings.append(escape(f'{path}: server "{name}": {entry}'))  # the name comes from the file
         else:
-            servers.append(entry)
+            timeout, problem = _timeout(value)
+            if problem is not None:
+                warnings.append(escape(f'{path}: server "{name}": {problem}'))
+            servers.append(replace(entry, timeout=timeout) if timeout is not None else entry)
     return LoadedConfig(servers, warnings, raw)
 
 

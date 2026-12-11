@@ -7,12 +7,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import pytest
 from sdk.testing.helpers import wait_until
 
+from engine.client.mcp import SdkConnector
 from engine.mcp.config import ServerConfig
-from engine.mcp.contract import McpNeedsLogin, ToolInfo
+from engine.mcp.contract import McpNeedsLogin, McpTimeout, ToolInfo
 from engine.mcp.hub import HubEvent, McpHub
 from engine.testing.fakes import FakeConnection, FakeConnector
+from tests.fixtures.http_mcp import serve_mcp
 
 SCHEMA = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
 
@@ -109,3 +112,31 @@ async def test_login_opens_the_browser_ignores_a_wrong_state_and_connects_with_t
     assert connector.codes == [("C1", "S1")] and hub.states()[0].status == "ready"
     assert await hub.login("missing", open_browser) == '"missing" is not a remote MCP server'
     await hub.close_all()
+
+
+async def test_a_servers_own_timeout_beats_the_global_one() -> None:
+    # Bug caught: the hub ignores `timeout` of the server's config, or applies it to servers without one.
+    a, b = FakeConnection([tool("t")]), FakeConnection([tool("t")])
+    configs = [ServerConfig("a", "cmd", timeout=1.5), ServerConfig("b", "cmd")]
+    hub = McpHub(FakeConnector({"a": a, "b": b}), Path("/ws"), configs, 7.0)
+    events: list[HubEvent] = []
+    hub.listen(events.append)
+    hub.start()
+    await ready(hub, events, 2)
+    await hub.call("a", "t", {})
+    await hub.call("b", "t", {})
+    assert (a.calls[0][2], b.calls[0][2]) == (1.5, 7.0)
+    await hub.close_all()
+
+
+async def test_a_call_past_the_servers_timeout_fails_and_the_server_stays_ready(tmp_path: Path) -> None:
+    # Bug caught: a per-server timeout is not enforced by the real client, or kills the server.
+    async with serve_mcp() as remote:
+        config = ServerConfig("fake", url=remote.url, timeout=1)
+        hub = McpHub(SdkConnector(), tmp_path, [config], 60.0)
+        hub.start()
+        await wait_until(lambda: hub.states()[0].status == "ready", timeout=15)
+        with pytest.raises(McpTimeout, match="timeout after 1s"):
+            await hub.call("fake", "sleepy", {"seconds": 5})
+        assert hub.states()[0].status == "ready"
+        await hub.close_all()

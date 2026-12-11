@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import uvicorn
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -38,6 +38,19 @@ def make_server() -> MCPServer:
     def echo(text: str) -> str:
         """Return the text it is given."""
         return text
+
+    @server.tool()
+    async def sleepy(seconds: float) -> str:
+        """Answer after a while."""
+        await asyncio.sleep(seconds)
+        return "awake"
+
+    @server.tool()
+    async def work(ctx: Context) -> str:
+        """Report progress twice, then answer."""
+        await ctx.report_progress(1, 2, "halfway")
+        await ctx.report_progress(2, 2)
+        return "finished"
 
     return server
 
