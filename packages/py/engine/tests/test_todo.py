@@ -28,7 +28,7 @@ def result_message(call_id: str) -> Message:
     return Message("tool", "ok", tool_call_id=call_id, name="todo")
 
 
-def test_current_todos_ignores_an_invalid_call() -> None:
+def _ignores_an_invalid_call() -> None:
     history = [
         call_message("1", {"items": [item("first")]}),
         result_message("1"),
@@ -50,7 +50,9 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
 
 
 async def test_the_tool_reports_the_list_warns_on_two_in_progress_and_refuses_a_bad_one(ctx: ToolContext) -> None:
-    # Bug caught: a bad list is stored as is, or the model gets no note when it marks two items in progress.
+    # Bug caught: a bad list is stored as is, or the model gets no note when it marks two items in progress, or an
+    # invalid call is taken as the current list.
+    _ignores_an_invalid_call()
     ok = await run({"items": [item("a", "done"), item("b", "in_progress")]}, ctx)
     two = await run({"items": [item("a", "in_progress"), item("b", "in_progress")]}, ctx)
     refused = [await run(args, ctx) for args in ({"items": [item("a", "doing")]}, {"items": "x"}, {})]

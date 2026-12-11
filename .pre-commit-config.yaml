@@ -27,7 +27,7 @@ repos:
       # in files nobody was looking at.
       - id: ruff-check
         args: [--fix]
-        files: ^(apps/(api|sdk|engine|cli)|plugins/(media|image|web))/.*\.py$
+        files: ^(apps/(api|cli)|packages/py/(sdk|engine)|plugins/(media|image|format|lsp|workflows))/.*\.py$
 
   - repo: local
     hooks:
@@ -82,11 +82,27 @@ repos:
         files: ^plugins/image/.*\.py$
         types: [python]
 
-      - id: ty-web
-        name: ty (web plugin type check)
-        entry: uv run --directory plugins/web ty check
+
+      - id: ty-format
+        name: ty (format plugin type check)
+        entry: uv run --directory plugins/format ty check
         language: system
         pass_filenames: false
-        files: ^plugins/web/.*\.py$
+        files: ^plugins/format/.*\.py$
         types: [python]
 
+      - id: ty-lsp
+        name: ty (lsp plugin type check)
+        entry: uv run --directory plugins/lsp ty check
+        language: system
+        pass_filenames: false
+        files: ^plugins/lsp/.*\.py$
+        types: [python]
+
+      - id: ty-workflows
+        name: ty (workflows plugin type check)
+        entry: uv run --directory plugins/workflows ty check
+        language: system
+        pass_filenames: false
+        files: ^plugins/workflows/.*\.py$
+        types: [python]

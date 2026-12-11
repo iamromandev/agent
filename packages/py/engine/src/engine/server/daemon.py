@@ -503,6 +503,8 @@ class Daemon:
                 return info.mcp_summary(rt.mcp)
             case "plugins":
                 return info.plugins_summary(rt.plugins, offered=False)
+            case "memory":
+                return info.memory_summary(rt.memory)
             case "providers":
                 return info.providers_summary(rt.providers, os.environ)
             case "guardrails":

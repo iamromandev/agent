@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FORBIDDEN = {"engine", "src", "media", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin"}
+FORBIDDEN = {"engine", "src", "media", "format_plugin", "lsp_plugin", "workflows_plugin"}
 
 
 def _forbidden_imports(tree: ast.AST) -> list[str]:

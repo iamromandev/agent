@@ -128,7 +128,7 @@ async def serve(data_home: Path, tmp_path: Path) -> AsyncIterator[Callable[..., 
         provider = ScriptedProvider(list(script or []))
         rt = build(ws) if build is not None else build_runtime(
             ws, BUILTINS, terminals=False, provider=provider, catalog=FakeCatalog(["fake", "other:7b"]), connector=connector if connector is not None else FakeConnector(),
-            checkpoints=checkpoints, plugins_found=plugins_found, plugin_evidence=plugin_evidence,
+            checkpoints=checkpoints, plugins_found=plugins_found, plugin_evidence=plugin_evidence, memory=True,
         )
         daemon = Daemon(rt, idle=idle)
         path = socket_path(ws)

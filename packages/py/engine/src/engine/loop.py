@@ -70,6 +70,7 @@ from engine.events import (
 from engine.hooks.setup import DEFAULT_REASON, STOP_CONTINUATIONS, HookDecision, Hooks, hook_failed, notice_text
 from engine.instructions import Instructions, load_instructions
 from engine.ledger import Foreign, LedgerEntry, TurnLedger
+from engine.memory.feature import MemoryFeature
 from engine.mode import Mode
 from engine.permissions.config import agent_config_files
 from engine.permissions.rules import RuleError, exact_rule_text, resolve_key
@@ -259,6 +260,7 @@ class Agent:
         tasks: WorktreeStore | None = None,
         tasks_max_parallel: int = 4,
         plugins: Plugins | None = None,
+        memory: MemoryFeature | None = None,
     ) -> None:
         self.provider = provider
         # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
@@ -273,6 +275,8 @@ class Agent:
         self.watch: Watch = watch if watch is not None else NullWatch()
         # Plugin hooks (prompt sections, session reset): the main agent only, never a child or a custom agent.
         self.plugins = plugins if role == "main" and not subagent else None
+        # Built-in memory (its prompt index and the reload at every reset): also the main agent only.
+        self.memory = memory if role == "main" and not subagent else None
         # A child that runs the calls of an approved workflow plan: the approval dialog is skipped for a call this
         # says yes to (never for a protected-path ask or a guarded settings write).
         self.approved_calls = approved_calls
@@ -295,6 +299,9 @@ class Agent:
         if self.plugins is not None and self.plugins.has_session_hook:
             self.watch.check(Cause.background())  # before the plugins read their files: a changed one is held first
             self.plugins.session_reset()
+        if self.memory is not None:
+            self.watch.check(Cause.background())  # before memory reads its folders: a changed entry is held first
+            self.memory.session_reset()
         self._extra_tools = extra_tools  # asked at every use: tools that come and go while the agent runs (MCP)
         self._granted_extra: dict[str, Tool] = {}  # "Always" given to an extra tool, to revoke it when that tool is gone
         self.approver = approver
@@ -392,6 +399,9 @@ class Agent:
         if self.plugins is not None and self.plugins.has_session_hook:
             self.watch.check(Cause.background())  # before the plugins read their files: a changed one is held first
             self.plugins.session_reset()
+        if self.memory is not None:
+            self.watch.check(Cause.background())  # before memory reads its folders: a changed entry is held first
+            self.memory.session_reset()
         self._hook_notes.clear()  # context for the old session: the new one's SessionStart hook adds its own
         self._undo.clear()
         self._forget_ledger()
@@ -467,6 +477,16 @@ class Agent:
             return None
         return Notice(*shown)
 
+    def _sections(self) -> list[str]:
+        """The prompt sections after the skills: the memory index, then the plugins' (name order)."""
+        window = self.provider.context_window
+        sections: list[str] = []
+        if self.memory is not None and (text := self.memory.prompt_section(window, CHARS_PER_TOKEN)):
+            sections.append(text)
+        if self.plugins is not None:
+            sections.extend(self.plugins.prompt_sections(window, CHARS_PER_TOKEN))
+        return sections
+
     def _system(self, mode: Mode, instructions: Instructions | None = None) -> Message:
         """The system message; reads the files fresh (R4) unless the caller passes what it has."""
         loaded = instructions if instructions is not None else self.instructions()
@@ -493,7 +513,7 @@ class Agent:
             instructions=loaded,
             todo=todo,
             skills=skills,
-            sections=self.plugins.prompt_sections(self.provider.context_window, CHARS_PER_TOKEN) if self.plugins is not None else (),
+            sections=self._sections(),
             agents=task_tool.agents.section() if task_tool is not None else None,
             paths=guard_of(self.ctx).paths,
         )
@@ -1175,6 +1195,9 @@ class Agent:
         system = self._system(mode)
         if self.plugins is not None:
             for text in self.plugins.take_warnings():  # a plugin hook failed since the last request
+                emit(Notice("warn", text))
+        if self.memory is not None:
+            for text in self.memory.take_warnings():  # the memory reload or index failed since the last request
                 emit(Notice("warn", text))
         specs = [t.spec() for t in self.tools_for(mode)]
         messages = [system, *self.history]

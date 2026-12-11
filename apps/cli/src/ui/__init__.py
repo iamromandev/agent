@@ -60,7 +60,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
     from src.config.prefs import load_prefs
     from src.ui.app import BUILTINS, AgentApp
 
-    rt = build_runtime(workspace, BUILTINS, model=model, checkpoints=True, images=True)
+    rt = build_runtime(workspace, BUILTINS, model=model, checkpoints=True, images=True, memory=True)
     prefs, themes = _prefs_and_themes(rt.root, load_prefs(rt.root))
 
     async def save_theme_here(name: str) -> None:  # the write is the agent's own: the config watch does not react
@@ -101,6 +101,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             config_guard=rt.config_guard,
             held=rt.held,
             plugins=rt.plugins,
+            memory=rt.memory,
             providers=rt.providers,
             prefs=prefs,
             themes=themes,

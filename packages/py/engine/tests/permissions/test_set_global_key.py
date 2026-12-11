@@ -11,8 +11,10 @@ import pytest
 from engine.permissions.config import set_global_key
 
 
-def test_a_symlinked_file_is_written_through_and_the_link_stays(tmp_path: Path) -> None:
-    # Bug caught: the dotfiles link is replaced by a regular file (or the save is refused like a project file).
+def test_a_symlinked_file_is_written_through_and_one_it_cannot_understand_or_write_is_left_alone(tmp_path: Path) -> None:
+    # Bug caught: the dotfiles link is replaced by a regular file (or the save is refused like a project file); a
+    # hand-edited file is overwritten, a dangling link becomes a regular file somewhere else, or a
+    # dangling `~/.config` link makes the save create folders at its target.
     target = tmp_path / "dotfiles" / "settings.json"
     target.parent.mkdir()
     target.write_text("{}")
@@ -25,10 +27,6 @@ def test_a_symlinked_file_is_written_through_and_the_link_stays(tmp_path: Path) 
     assert link.is_symlink()
     assert json.loads(target.read_text()) == {"tui": {"theme": "nord"}}
 
-
-def test_a_file_it_cannot_understand_or_write_is_left_alone_and_a_dangling_link_is_an_error(tmp_path: Path) -> None:
-    # Bug caught: a hand-edited file is overwritten, a dangling link becomes a regular file somewhere else, or a
-    # dangling `~/.config` link makes the save create folders at its target.
     for i, content in enumerate((b"[1]", b'{"tui": "x"}', b"{not json")):
         path = tmp_path / f"s{i}.json"
         path.write_bytes(content)
@@ -36,14 +34,14 @@ def test_a_file_it_cannot_understand_or_write_is_left_alone_and_a_dangling_link_
             set_global_key(path, ("tui", "theme"), "nord")
         assert path.read_bytes() == content, content
 
-    link = tmp_path / "settings.json"
-    link.symlink_to(tmp_path / "nowhere" / "settings.json")
+    dangling = tmp_path / "settings.json"
+    dangling.symlink_to(tmp_path / "nowhere" / "settings.json")
     with pytest.raises(OSError):
-        set_global_key(link, ("tui", "theme"), "nord")
+        set_global_key(dangling, ("tui", "theme"), "nord")
 
-    (tmp_path / "cfg").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "cfg2").symlink_to(tmp_path / "elsewhere")
     with pytest.raises(OSError):
-        set_global_key(tmp_path / "cfg" / "agent" / "settings.json", ("tui", "theme"), "nord")
+        set_global_key(tmp_path / "cfg2" / "agent" / "settings.json", ("tui", "theme"), "nord")
     assert not (tmp_path / "elsewhere").exists()
 
     ro = tmp_path / "ro.json"

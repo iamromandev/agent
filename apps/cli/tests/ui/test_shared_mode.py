@@ -67,3 +67,22 @@ async def test_an_ask_that_arrives_while_quitting_is_left_for_the_other_clients(
         app._on_ask(AskEvent("ASK1", "approval", ApprovalRequest("bash", "bash", None, True)))
         app._shutting_down = False
     assert answered == []
+
+
+async def test_memory_is_listed_and_answered_in_shared_mode_only_when_the_daemon_has_it(serve, monkeypatch) -> None:
+    # Bug caught: `/memory` always listed and intercepted with --shared, shadowing the daemon's custom `memory` command
+    # (or answering from a daemon that has no memory).
+    def custom(ws) -> None:
+        (ws / ".agent" / "commands").mkdir(parents=True)
+        (ws / ".agent" / "commands" / "memory.md").write_text("Say hi")
+
+    monkeypatch.setenv("AGENT_MEMORY_SHARE", "0")
+    served = await serve([REPLY], setup=custom)
+    app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
+    async with app.run_test() as pilot:
+        await _open(app, pilot)
+        await until(pilot, lambda: "memory" in app.commands.by_name)
+        assert not app._memory_listed() and "/memory saved memories" not in app._help()
+        await type_and_send(pilot, "/memory")
+        await until(pilot, lambda: bool(served.provider.requests))  # the custom command ran as a prompt
+        assert not any("memory is off" in t for t in notices(app))

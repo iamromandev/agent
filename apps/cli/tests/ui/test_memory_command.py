@@ -1,12 +1,14 @@
-"""/memory is a plugin command now: the list, delete without a dialog, and its place in /help (R8)."""
+"""/memory is a built-in: the listing, delete without a dialog, its place in /help and the `/` list, and no `/memory`
+at all while memory is off."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from pathlib import Path
 
-from engine.plugins import Plugins
+from engine.commands.builtins import BUILTINS
+from engine.memory.feature import MemoryFeature
 
+from evals.tasks import RESERVED
 from src.ui.widgets.transcript import NoticeEntry
 from tests.ui.conftest import AppFactory, type_and_send, until
 
@@ -15,27 +17,48 @@ def _notices(app) -> list[str]:
     return [e.text for e in app.query(NoticeEntry)]
 
 
-async def test_memory_is_a_plugin_command_in_help_and_not_a_builtin(make_app: AppFactory, memory_plugins: Callable[..., Plugins], tmp_path: Path) -> None:
-    from engine.commands.builtins import BUILTINS
+def _memory(tmp_path: Path, share: str | None = None) -> MemoryFeature:
+    env = {"XDG_DATA_HOME": str(tmp_path.parent / f"{tmp_path.name}-memdata")}
+    return MemoryFeature(tmp_path, environ={**env, **({} if share is None else {"AGENT_MEMORY_SHARE": share})})
 
-    from evals.tasks import RESERVED
 
-    assert "memory" not in RESERVED and "memory" not in BUILTINS
-    app = make_app(plugins=memory_plugins())
+async def test_memory_lists_deletes_and_is_in_help_and_unknown_while_off(make_app: AppFactory, tmp_path: Path) -> None:
+    # Bug caught: /memory missing from the built-ins, /help or `/`, a listing or delete that does not reach the store,
+    # or a `/memory` that still answers while memory is off.
+    assert "memory" in RESERVED and "memory" in BUILTINS
+    memory = _memory(tmp_path)
+    assert memory.store is not None
+    memory.store.save("project", "use-uv", "Use uv", "Run tests with uv.")
+    memory.reload()
+    app = make_app(memory=memory)
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/help")
-        await until(pilot, lambda: any("Plugin commands:" in n and "/memory (memory):" in n for n in _notices(app)))
+        await until(pilot, lambda: any("/memory saved memories" in n for n in _notices(app)))
+        assert "memory" in {name for name, _, _ in app._suggestion_entries()}
+        await type_and_send(pilot, "/memory")
+        await until(pilot, lambda: any("project use-uv: Use uv" in n for n in _notices(app)))
+        await type_and_send(pilot, "/memory delete use-uv")
+        await until(pilot, lambda: any("deleted project use-uv" in n for n in _notices(app)))
+    assert memory.store.load().entries == ()
+    off = make_app(memory=None)
+    async with off.run_test() as pilot:
+        await type_and_send(pilot, "/memory")
+        await until(pilot, lambda: any("Unknown command: /memory" in n for n in _notices(off)))
+        assert "memory" not in {name for name, _, _ in off._suggestion_entries()}
+        await type_and_send(pilot, "/help")
+        await until(pilot, lambda: any("/quit exit" in n for n in _notices(off)))
+        assert not any("/memory saved memories" in n for n in _notices(off))
 
 
-async def test_memory_delete_is_refused_during_a_session_switch(make_app: AppFactory, memory_plugins: Callable[..., Plugins], tmp_path: Path) -> None:
-    plugins = memory_plugins()
-    plugin = next(p for _, p in plugins.active)
-    plugin.store.save("project", "use-uv", "Use uv", "Run tests with uv.")
-    plugin.reload()
-    app = make_app(plugins=plugins)
+async def test_memory_delete_is_refused_during_a_session_switch(make_app: AppFactory, tmp_path: Path) -> None:
+    memory = _memory(tmp_path)
+    assert memory.store is not None
+    memory.store.save("project", "use-uv", "Use uv", "Run tests with uv.")
+    memory.reload()
+    app = make_app(memory=memory)
     async with app.run_test() as pilot:
         await until(pilot, app.port.begin_switch)
         await type_and_send(pilot, "/memory delete use-uv")
         await until(pilot, lambda: any("busy — a session is loading" in n for n in _notices(app)))
         app.port.end_switch()
-    assert len(plugin.store.load().entries) == 1
+    assert len(memory.store.load().entries) == 1

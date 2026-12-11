@@ -47,7 +47,7 @@ _COUNT_DEPTH = 32  # how deep the overflow scan looks
 KEY_CHARS = 80  # a tool's key argument in a cause
 OVERFLOW = "(more entries)"
 
-Area = Literal["project", "global", "trust", "marker", "oauth", "plugin"]
+Area = Literal["project", "global", "trust", "marker", "oauth", "plugin", "memory"]
 Kind = Literal["file", "dir", "link", "missing", "error", "overflow", "store"]
 FOLLOWED: frozenset[Area] = frozenset({"global", "trust"})  # areas whose links are followed
 
@@ -120,7 +120,8 @@ class WatchedSet:
     # The MCP OAuth store counts only by the entries of this workspace's remote servers (normalised URLs). The servers
     # are known only after the loaders ran, so the runtime fills this list in (and accepts the store's state) then.
     oauth_urls: list[str] = field(default_factory=list, compare=False)
-    # The folders plugins asked to have watched (area "plugin"): root -> plugin name. Added after launch by `add_roots`.
+    # The folders plugins (area "plugin") and the built-in memory (area "memory") asked to have watched: root -> owner
+    # name. Added after launch by `add_roots`.
     owners: dict[Path, str] = field(default_factory=dict, compare=False)
 
     @classmethod
@@ -494,33 +495,35 @@ class ConfigWatch:
     def watched(self) -> WatchedSet:
         return self._watched
 
-    def add_roots(self, owner: str, folders: Sequence[Path]) -> list[str]:
-        """Watch `owner`'s folders (area `plugin`, links not followed). The state now is their baseline: nothing is
-        reported for it. A folder that equals, contains or lies inside an existing root is refused with a warning."""
+    def add_roots(self, owner: str, folders: Sequence[Path], area: Area = "plugin") -> list[str]:
+        """Watch `owner`'s folders (area `plugin`, or `memory` for the built-in memory; links not followed). The state
+        now is their baseline: nothing is reported for it. A folder that equals, contains or lies inside an existing
+        root is refused with a warning."""
         warnings: list[str] = []
         with self._lock:
             roots = list(self._watched.roots)
             owners = dict(self._watched.owners)
             added: list[Path] = []
             for folder in folders:
-                shown = f"plugin {escape(owner)}: watched folder {escape(str(folder))}"
+                shown = f"{'plugin ' if area == 'plugin' else ''}{escape(owner)}: watched folder {escape(str(folder))}"
                 if not folder.is_absolute():
                     warnings.append(f"{shown} is not absolute; not watched")
                     continue
                 clash = next((root for root, _, _ in roots if _overlaps(folder, root)), None)
                 if clash is not None:
                     other = owners.get(clash)
-                    what = f"plugin {escape(other)}'s" if other is not None else "the agent's config"
+                    other_area = next((a for root, a, _ in roots if root == clash), "plugin")
+                    what = (f"{'plugin ' if other_area == 'plugin' else ''}{escape(other)}'s") if other is not None else "the agent's config"
                     warnings.append(f"{shown} overlaps {what}; not watched")
                     continue
-                roots.append((folder, "plugin", True))
+                roots.append((folder, area, True))
                 owners[folder] = owner
                 added.append(folder)
             if not added:
                 return warnings
             self._watched = dataclasses.replace(self._watched, roots=tuple(roots), owners=owners)  # same `oauth_urls` list
             self._aliases = tuple((root, _alias(root)) for root, _, _ in roots)
-            fresh = fingerprint(WatchedSet(tuple((f, "plugin", True) for f in added), self._watched.workspace), {})
+            fresh = fingerprint(WatchedSet(tuple((f, area, True) for f in added), self._watched.workspace), {})
             self._baseline = {**self._baseline, **fresh}
         return warnings
 

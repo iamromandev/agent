@@ -1,4 +1,4 @@
-"""The engine must never import from what depends on it: apps/cli (`src`) or a plugin (`media`, `image`, `web`, `memory`); the CLI package never imports a plugin either."""
+"""The engine must never import from what depends on it: apps/cli (`src`) or a plugin (`media`, `image`); the CLI package never imports a plugin either."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ PACKAGE = Path(__file__).resolve().parents[1] / "src" / "engine"
 CLI_PACKAGE = Path(__file__).resolve().parents[4] / "apps" / "cli" / "src"
 
 
-FORBIDDEN = ("src", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
-PLUGINS = ("media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
+FORBIDDEN = ("src", "media", "image", "format_plugin", "lsp_plugin", "workflows_plugin")
+PLUGINS = ("media", "image", "format_plugin", "lsp_plugin", "workflows_plugin")
 
 
 def _is_forbidden(name: str) -> bool:
@@ -46,5 +46,5 @@ def test_no_module_in_the_cli_package_imports_a_plugin() -> None:
 
 
 def test_boundary_rejects_plugin_imports() -> None:
-    tree = ast.parse("import media\nfrom media.tools.core import x\nimport engine.media\nimport image.clients.mflux\nfrom image import tools\nimport web.main")
-    assert _imports_cli(tree) == ["media", "media.tools.core", "image.clients.mflux", "image", "web.main"]
+    tree = ast.parse("import media\nfrom media.tools.core import x\nimport engine.media\nimport image.clients.mflux\nfrom image import tools\nimport lsp_plugin.main")
+    assert _imports_cli(tree) == ["media", "media.tools.core", "image.clients.mflux", "image", "lsp_plugin.main"]

@@ -364,6 +364,12 @@ def trust_contributions(
     return contributions, failed, warnings
 
 
+_BUILT_IN_NOW = {
+    "web": "the web tools are built in",
+    "memory": "set AGENT_MEMORY_SHARE=0 to turn memory off",
+}
+
+
 def read_switches(global_data: Mapping[str, Any] | None, project_data: Mapping[str, Any] | None) -> tuple[frozenset[str], list[str]]:
     """The plugin names switched off by either settings file (a `true` never switches one back on), and warnings."""
     off: set[str] = set()
@@ -376,7 +382,9 @@ def read_switches(global_data: Mapping[str, Any] | None, project_data: Mapping[s
             warnings.append("settings: plugins must be an object")
             continue
         for name, flag in value.items():
-            if not isinstance(flag, bool):
+            if name in _BUILT_IN_NOW:
+                warnings.append(_cut(f"settings: plugins.{name} is no longer a plugin; {_BUILT_IN_NOW[name]}"))
+            elif not isinstance(flag, bool):
                 warnings.append(_cut(f"settings: plugins.{name} must be true or false"))
             elif not flag:
                 off.add(str(name))

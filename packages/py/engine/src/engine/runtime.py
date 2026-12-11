@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from engine.mcp.contract import McpConnector
     from engine.mcp.hub import McpHub
     from engine.mcp.setup import McpSetup
+    from engine.memory.feature import MemoryFeature
     from engine.permissions.setup import PermissionSetup
     from engine.provider.config import ProvidersSetup
     from engine.provider.vision import VisionCheck
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
     from engine.skills.loader import Skills
     from engine.tasks.worktree import WorktreeStore
     from engine.terminal.manager import TerminalManager
+    from engine.tools.web.setup import WebTools
 
 
 @dataclass(frozen=True)
@@ -75,6 +77,7 @@ _BUILTIN_TOOLS = frozenset(
         "read", "glob", "grep", "write", "edit", "multi_edit", "bash", "todo", "term_start", "term_read", "term_stop",
         "skill",
         "task", "tasks",
+        "web_fetch", "web_search", "memory",
     }
 )  # fmt: skip
 
@@ -149,11 +152,15 @@ class Runtime:
     files: FileSource = field(default_factory=FileSource)  # the app's file list for plugins (`ctx.files`)
     late_warnings: list[str] = field(default_factory=list)  # from plugin hooks at quit: printed on stderr after `kill_all`
     providers: ProvidersSetup = field(default_factory=_no_providers)  # the global `providers` key, read once at launch
+    web: WebTools | None = None  # `web_fetch` and `web_search`: their clients are closed with the run
+    memory: MemoryFeature | None = None  # the `memory` tool, `/memory` and the prompt index (the app and the daemon; None: off)
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
         with contextlib.suppress(Exception):
             self.late_warnings.extend(self.plugins.kill())  # a plugin's kill hook; a failure is a warning
+        if self.web is not None:
+            self.web.kill()
         self.hook_runner.kill_all()  # nor a hook (a no-op once `close` ran)
         self.paste.remove()  # pasted images (idempotent)
         if self.tasks is not None:
@@ -169,6 +176,8 @@ class Runtime:
         """Kill what a launch that failed before it could be closed started (no loop is running)."""
         with contextlib.suppress(Exception):
             self.plugins.kill()
+        if self.web is not None:
+            self.web.kill()
 
 
 def _tasks_store(root: Path, guard: Guardrails, images: bool) -> WorktreeStore | None:
@@ -230,6 +239,7 @@ def build_runtime(
     tasks: bool | None = None,
     plugins_found: list[Any] | None = None,
     plugin_evidence: bool = False,
+    memory: bool = False,
 ) -> Runtime:
     """Read the settings files once and wire the run for `workspace` (a folder).
 
@@ -265,6 +275,8 @@ def build_runtime(
     from engine.mcp.oauth import OAuthStore, oauth_store_path
     from engine.mcp.setup import prepare
     from engine.mcp.trust import TrustStore, trust_store_path
+    from engine.memory.feature import MemoryFeature
+    from engine.memory.tool import MemoryTool
     from engine.permissions import setup as permission_setup
     from engine.permissions.config import global_settings_path, project_settings_path
     from engine.plugins import discover, load_plugins, read_switches, trust_contributions
@@ -278,6 +290,9 @@ def build_runtime(
     from engine.skills.loader import builtin_skills_dir, load_skills
     from engine.terminal.manager import TerminalManager
     from engine.tools import child_capable, default_tools, read_only_tools
+    from engine.tools.web.setup import WebTools
+    from engine.tools.web.tools.fetch import WebFetch
+    from engine.tools.web.tools.search import WebSearch
 
     root = workspace.resolve()
     # The config watch's baseline comes first, before any loader reads a config file: a change between this and the
@@ -288,6 +303,7 @@ def build_runtime(
     sessions = sessions_root(settings.sessions_dir)
     store = SessionStore(sessions, root)
     loaded_plugins = Plugins.empty()  # for the failure path below
+    web = WebTools(root)  # `web_fetch` and `web_search`: every agent run has them, settings read once here
     try:
         mcp_store = TrustStore(trust_store_path())
         permission_store = TrustStore(trust_store_path(name="permission-trust.json"))
@@ -301,7 +317,7 @@ def build_runtime(
         # Installed plugins (entry points), found once; their tools reach the app's main agent only (`images`)
         found_plugins = (plugins_found if plugins_found is not None else discover()) if images else []
         plugin_types = [t for _, p in found_plugins if not isinstance(p, Exception) for t in _tool_types(p)]
-        child_tools = {t.name for t in plugin_types if child_capable(t)}
+        child_tools = {t.name for t in (WebFetch, WebSearch)} | {t.name for t in plugin_types if child_capable(t)}
         agents = load_agents(root, hold_global=global_held, child_tools=child_tools)  # same; `model:` names are checked at launch in Phase 3
         # What plugins say their settings need trusted: asked inside `prepare`, once both files are parsed. The daemon
         # (no plugins loaded) only adds their evidence to the hashed bytes.
@@ -328,7 +344,7 @@ def build_runtime(
             permission_store,
             # to warn about rules that never apply; the manager is only asked for its tools' names, it starts nothing
             permission_setup.tool_keys(
-                [*plugin_types, *default_tools(
+                [WebFetch, WebSearch, MemoryTool, *plugin_types, *default_tools(
                     TerminalManager(root),
                     skills=skills,
                 )],
@@ -482,6 +498,14 @@ def build_runtime(
             )
         elif trust_warnings:  # the daemon loads no plugin; a failing `trust_needs` is still said
             plugins = Plugins(warnings=tuple(trust_warnings))
+        # Built-in memory (the app and the daemon, `memory=True`; `agent run` has none): off with `AGENT_MEMORY_SHARE=0`.
+        # Its two folders are watched like a plugin's, under their own area.
+        memory_feature = MemoryFeature(root, config_watch.own_write) if memory else None
+        memory_warnings: list[str] = list(memory_feature.warnings) if memory_feature is not None else []
+        if memory_feature is not None and memory_feature.store is not None:
+            memory_warnings += config_watch.add_roots("memory", memory_feature.watch_folders(), "memory")
+        if memory_feature is not None and not memory_feature.active:
+            memory_feature = None
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
@@ -492,7 +516,9 @@ def build_runtime(
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)
         # lives for the whole run; /new and session switches do not touch it
         manager = TerminalManager(root, guard=guard) if terminals else None
-        commands = load_commands(root, {*builtins, *(c.command.name for c in plugins.commands)}, hold_global=global_held)  # read once, like the settings files
+        # `/memory` is a built-in only while memory is on: with it off the name is free for a custom command, as before
+        reserved_commands = {*(b for b in builtins if b != "memory" or memory_feature is not None), *(c.command.name for c in plugins.commands)}
+        commands = load_commands(root, reserved_commands, hold_global=global_held)  # read once, like the settings files
         held = HeldGlobal(guard.held_keep_env, commands.held, skills.held, agents.held, tuple(s.held_text() for s in providers.held))
         oauth_store = OAuthStore(oauth_store_path(), root, own_write=config_watch.own_write)
         config_watch.watched.oauth_urls.extend(normalise_url(s.url) for s in setup.servers if s.url is not None)
@@ -512,7 +538,7 @@ def build_runtime(
             untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, plugins=plugins)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, plugins=plugins, memory=memory_feature)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         def recorder_factory() -> Recorder:
@@ -524,7 +550,7 @@ def build_runtime(
                 default_tools(
                     manager,
                     skills=skills,
-                    extra=plugins.tools,
+                    extra=[*web.tools, *plugins.tools, *(memory_feature.tools if memory_feature is not None else ())],
                 ),
                 approver,
                 ctx,
@@ -534,7 +560,7 @@ def build_runtime(
                 compact_keep_turns=settings.compact_keep_turns,
                 instructions_share=settings.instructions_share,
                 extra_tools=mcp.tools,
-                task_tools=read_only_tools(skills, extra=[t for t in plugins.tools if child_capable(t)]),
+                task_tools=read_only_tools(skills, extra=[*web.tools, *(t for t in plugins.tools if child_capable(t))]),
                 agents=agents,
                 task_max_steps=settings.task_max_steps,
                 rules=permissions.rules,
@@ -545,6 +571,7 @@ def build_runtime(
                 tasks=tasks_store,
                 tasks_max_parallel=settings.tasks_max_parallel,
                 plugins=plugins,
+                memory=memory_feature,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs
@@ -561,6 +588,8 @@ def build_runtime(
                 await config_guard.settle()  # the servers the reaction stops
             with contextlib.suppress(Exception):
                 late_warnings.extend(await plugins.close())  # a plugin may own a background job: stop it before the rest
+            with contextlib.suppress(Exception):
+                await web.close()  # the HTTP clients
             paste.remove()
             hook_runner.kill_all()  # a hook still running is killed with its process group, and no more start
             if shadow is not None:
@@ -608,7 +637,7 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *plugins.warnings, *shadow_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *web.warnings, *memory_warnings, *plugins.warnings, *shadow_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,
@@ -616,8 +645,11 @@ def build_runtime(
             plugins=plugins,
             late_warnings=late_warnings,
             providers=providers,
+            web=web,
+            memory=memory_feature,
         )
     except BaseException:
         with contextlib.suppress(Exception):
             loaded_plugins.kill()  # a plugin may already own a background job
+        web.kill()
         raise

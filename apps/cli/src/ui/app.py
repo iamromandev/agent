@@ -64,6 +64,7 @@ from engine.host.events import (
 from engine.host.port import LocalPort
 from engine.host.session import TASKS_APPLY_RUNNING, SendResult, SessionHost, uninterrupted
 from engine.mcp.hub import HubEvent, McpHub
+from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
 from engine.mode import Mode
 from engine.operations import AgentOperation
@@ -223,7 +224,7 @@ def open_browser(url: str) -> bool:
     return True
 
 
-SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/plugins", "/providers", "/skills", "/agents"})  # the daemon's
+SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/plugins", "/memory", "/providers", "/skills", "/agents"})  # the daemon's
 TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
@@ -359,6 +360,7 @@ class AgentApp(App[None]):
         config_guard: ConfigGuard | None = None,
         held: HeldGlobal | None = None,
         plugins: Plugins | None = None,
+        memory: MemoryFeature | None = None,
         providers: ProvidersSetup | None = None,
         plugin_command_names: frozenset[str] = frozenset(),
         model: str | None = None,
@@ -376,6 +378,8 @@ class AgentApp(App[None]):
         # with them): the global keepEnv and the global commands, skills and agents.
         self._held = held if held is not None else HeldGlobal()
         self.plugins = plugins if plugins is not None else Plugins.empty()  # `/plugins`
+        self._daemon_memory = False  # `--shared`: the daemon runs with memory (read with its custom commands)
+        self.memory = memory  # `/memory` (None: memory is off, or --shared, where the daemon answers)
         self.providers = providers if providers is not None else ProvidersSetup()  # `/providers`
         self._plugin_commands = {c.command.name: c for c in self.plugins.commands}  # `/name` of an installed plugin
         self._plugin_command_names = plugin_command_names  # `--shared`: installed plugins' names, refused there
@@ -614,6 +618,7 @@ class AgentApp(App[None]):
                 "warn", f"could not read the daemon's custom commands ({escape(str(exc))[:200]}); the list may be out of date"
             )
             return
+        self._daemon_memory = port.memory_on
         self.commands = Commands({n: Command(n, "", d or None, "global" if s == "global" else "project") for n, s, d in rows}, ())
         for warning in warnings:  # as the launch of a plain app shows them; a refetch does not repeat one
             if warning not in self._shown_command_warnings:
@@ -1738,7 +1743,12 @@ class AgentApp(App[None]):
         if name == "/mcp" and rest.split()[:1] in (["login"], ["logout"]):
             await self._mcp_account(rest.split())
             return
-        if self.shared and name in SHARED_INFO:  # the daemon's runtime has the rules, hooks, servers and skills
+        if name == "/memory" and self.shared and not self._daemon_memory:  # off there: a custom command may own the name
+            pass
+        elif name == "/memory" and self.shared and rest.strip():  # the listing is the daemon's; a delete is not offered there
+            await self._refuse_shared()
+            return
+        if self.shared and name in SHARED_INFO and (name != "/memory" or self._daemon_memory):  # the daemon's runtime has the rules, hooks, servers and skills
             for level, text in await self._remote().info(name[1:]):
                 await transcript.add_notice(level, text)
             return
@@ -1758,6 +1768,8 @@ class AgentApp(App[None]):
                 await transcript.add_notice("info", info.hooks_summary(self.hooks))
             case "/plugins":
                 await transcript.add_notice("info", info.plugins_summary(self.plugins))
+            case "/memory" if self.memory is not None:  # off (share 0): no such command, a custom one may use the name
+                await self._memory_command(rest)
             case "/providers":
                 await transcript.add_notice("info", info.providers_summary(self.providers, os.environ))
             case "/skills":
@@ -1906,7 +1918,9 @@ class AgentApp(App[None]):
                 await self._submit(prompt, original, label=f"{name} ({custom.source})")  # queued while a turn runs
 
     def _suggestion_entries(self) -> list[tuple[str, str, str | None]]:
-        entries: list[tuple[str, str, str | None]] = [(name, text, None) for name, text in BUILTINS.items()]
+        entries: list[tuple[str, str, str | None]] = [
+            (name, text, None) for name, text in BUILTINS.items() if name != "memory" or self._memory_listed()
+        ]
         entries.extend((c.name, c.description or "", c.source) for c in self.commands.sorted())
         entries.extend((c.command.name, _help_line(c.command.help), c.plugin) for c in self.plugins.commands)
         return entries
@@ -1990,9 +2004,26 @@ class AgentApp(App[None]):
                 chat.complete_path(choice)
             chat.focus()
 
+    def _memory_listed(self) -> bool:
+        """`/memory` is offered: memory is on in this run (or the daemon, which answers it, may have it)."""
+        return self.memory is not None or (self.shared and self._daemon_memory)
+
+    async def _memory_command(self, rest: str) -> None:
+        """`/memory` lists, `/memory delete <name>` deletes: notices with secrets out of them (fail closed), display only."""
+        assert self.memory is not None
+        transcript = self.query_one(Transcript)
+        for level, text in await self.memory.command(rest, self.port.refusal):
+            try:
+                shown = "\n".join(escape_display(line) for line in self.guard.redactor.redact(str(text)[:NOTICE_LIMIT])[0].split("\n"))
+            except Exception:
+                level, shown = "warn", "memory: notice withheld (redaction failed)"
+            await transcript.add_notice(level, shown)
+
     def _help(self) -> str:
         """The key and command help, plus the custom commands (names, descriptions and paths come from files: escaped)."""
         text = help_text(self.keymap)
+        if self._memory_listed():
+            text += f"\n/memory {BUILTINS['memory']}"
         if self.commands.by_name:
             lines = [
                 f"/{escape(c.name)}" + (f"  {escape(c.description)}" if c.description else "") + f" ({c.source})"

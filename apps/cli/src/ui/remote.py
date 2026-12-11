@@ -115,6 +115,7 @@ class RemotePort:
         self.client_id = client_id or new_ulid()
         self._client: DaemonClient | None = None
         self._session_id = ""
+        self.memory_on = False  # the daemon runs with memory (`/memory` exists there); set by `commands()`
         self._model = ""
         self._window = 0
         self._mode = Mode.BUILD
@@ -661,7 +662,9 @@ class RemotePort:
     async def commands(self) -> tuple[list[tuple[str, str, str]], list[str]]:
         """The daemon's custom commands as `(name, source, description)` and the warnings from loading them; raises
         `DaemonError`/`DaemonUnavailable` when it cannot say."""
-        rows, warnings = await self._http().commands()
+        client = self._http()
+        rows, warnings = await client.commands()
+        self.memory_on = client.memory_on
         found = [(str(r.get("name", "")), str(r.get("source", "")), str(r.get("description", ""))) for r in rows if r.get("name")]
         return found, warnings
 

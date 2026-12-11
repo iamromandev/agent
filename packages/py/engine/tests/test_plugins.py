@@ -108,6 +108,12 @@ def test_settings_switch_plugins_off_and_an_off_plugin_is_never_asked_for_tools_
     assert off == {"a", "b"} and warnings == []
     off, warnings = read_switches({"plugins": {"a": "no"}}, {"plugins": [1]})
     assert off == frozenset() and len(warnings) == 2 and "plugins.a must be true or false" in warnings[0]
+    off, warnings = read_switches({"plugins": {"web": False, "memory": True}}, {"plugins": {"web": True}})
+    assert off == frozenset() and warnings == [
+        "settings: plugins.web is no longer a plugin; the web tools are built in",
+        "settings: plugins.memory is no longer a plugin; set AGENT_MEMORY_SHARE=0 to turn memory off",
+        "settings: plugins.web is no longer a plugin; the web tools are built in",
+    ]
     calls: list[str] = []
     result = load_plugins(
         discover([ep("a", Rich("a", [cmd("hello")], tools=["t"], calls=calls))]), ctx(tmp_path), off=frozenset({"a", "zzz"}), reserved=frozenset()
