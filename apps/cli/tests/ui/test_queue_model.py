@@ -1,4 +1,4 @@
-"""The queue panel's lines (no app); the queue itself is tested in `apps/engine/tests/host/test_queue.py`."""
+"""The queue panel's lines (no app); the queue itself is tested in `packages/py/engine/tests/host/test_queue.py`."""
 
 from __future__ import annotations
 

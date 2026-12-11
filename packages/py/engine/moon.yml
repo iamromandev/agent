@@ -10,7 +10,7 @@ fileGroups:
 
 tasks:
   sync:
-    # The dependencies into apps/engine/.venv
+    # The dependencies into packages/py/engine/.venv
     script: "uv sync"
     options:
       cache: false

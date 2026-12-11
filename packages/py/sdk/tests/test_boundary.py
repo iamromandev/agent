@@ -77,7 +77,7 @@ def test_importing_the_sdk_loads_no_engine_module() -> None:
 def test_no_importer_uses_a_moved_module_path() -> None:
     pattern = re.compile(r"\b(" + "|".join(re.escape(p) for p in OLD_PATHS) + r")(?![\w])")
     hits: list[str] = []
-    for top in ("apps/engine", "apps/cli", "plugins/media", "plugins/image"):
+    for top in ("packages/py/engine", "apps/cli", "plugins/media", "plugins/image"):
         for path in (REPO / top).rglob("*.py"):
             if ".venv" in path.parts:
                 continue

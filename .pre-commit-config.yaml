@@ -52,10 +52,10 @@ repos:
 
       - id: ty-engine
         name: ty (engine type check)
-        entry: uv run --directory apps/engine ty check
+        entry: uv run --directory packages/py/engine ty check
         language: system
         pass_filenames: false
-        files: ^apps/engine/.*\.py$
+        files: ^packages/py/engine/.*\.py$
         types: [python]
 
       - id: ty-cli

@@ -107,8 +107,8 @@ sdk-check-ci: # Lint + typecheck the SDK without fixing anything (what CI runs)
 sdk-test: # Run the SDK test suite
 	$(MOON) run sdk:test
 
-## engine — delegates to apps/engine/moon.yml
-engine-sync: # Install the engine dependencies into apps/engine/.venv
+## engine — delegates to packages/py/engine/moon.yml
+engine-sync: # Install the engine dependencies into packages/py/engine/.venv
 	$(MOON) run engine:sync
 
 engine-check: # Lint + typecheck engine
