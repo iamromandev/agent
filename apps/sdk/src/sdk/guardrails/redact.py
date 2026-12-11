@@ -330,7 +330,11 @@ def _password_pass() -> _Pass:
 # key, `,` and `=>` (`setHeader("Authorization", "Bearer ..."`, `"Authorization" => "Bearer ..."`, a Python tuple), or a
 # bare `:`/`=`. Then an optional `[` or `(` (Go prints `map[Authorization:[Bearer x]]`), the value's opening quote (a
 # `b` prefix before it is Python bytes) and the scheme.
-_KEY_SEP = r"(?:(?P<key_quote>\\*+[\"'])[ \t]*(?:=>|[=:]|(?P<comma>,))|\\*+[ \t]*[=:])[ \t]*"  # after the key name
+# `headers['Cookie'] = '...'` (a subscript) and a HAR entry (`"name": "Cookie", "value": "..."`) are covered too.
+_KEY_SEP = (
+    r"(?:(?P<key_quote>\\*+[\"'])[ \t]*(?:\][ \t]*)?"
+    r"(?:=>|[=:]|(?P<comma>,)(?:[ \t]*\\*+[\"']value\\*+[\"'][ \t]*:)?)|\\*+[ \t]*[=:])[ \t]*"  # after the key name
+)
 _OPENER = r"(?P<opener>[\[(][ \t]*)?"  # Go's map[K:[v]]
 _VALUE_OPEN = r"(?P<open>(?:b(?=\\*+[\"']))?\\*+[\"']?)"  # the value's quote, with a `b` prefix
 _AUTH_HEAD = re.compile(
@@ -518,10 +522,14 @@ _SECRET_KEY_HEADS = tuple(re.compile(rf"(?P<word>{word})" + _SECRET_KEY_TAIL) fo
 _SECRET_KEY_HEADS_ANY_CASE = tuple(re.compile(head.pattern, re.IGNORECASE) for head in _SECRET_KEY_HEADS)
 # What comes before the word: `access_token`, `secret_key`, `api-secret`, `apikey`; the separator is optional.
 _SECRET_KEY_PREFIXES = {
-    "token": ("access", "refresh", "id", "auth", "private"),
+    "token": ("access", "refresh", "id", "auth", "private", "api"),  # `api` only for the header `x-api-token`
     "key": ("api", "secret"),
     "secret": ("api", "client"),
 }
+# The headers whose whole key is one of these get the `api-key` kind (and may hold Go's `[`/`(` opener); any other key
+# that ends in a listed name (`X-Goog-Api-Key`, `x_api_key`) stays a `secret-param`.
+_API_KEY_HEADERS = frozenset({"x-api-key", "api-key", "x-auth-token", "x-access-token", "x-api-token", "private-token"})
+_BEARER = re.compile(r"bearer[ \t]+", re.IGNORECASE)
 _EXPRESSION = re.compile(r"[A-Za-z_.]+")  # a bare value of only these is a variable, a literal or a type
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 _IDENTIFIER_PART = re.compile(r"[A-Za-z]*[0-9]{0,4}")  # a word, then at most four digits: `value`, `API_KEY_1`, `token2`
@@ -543,8 +551,9 @@ def _is_expression(value: str) -> bool:
     return all(_IDENTIFIER_PART.fullmatch(part) for part in re.split(r"[_.]", value))
 
 
-def _key_name_start(text: str, head: re.Match[str]) -> int | None:
-    """Where the listed key name that ends with the head's word starts, or None when the word ends no listed name."""
+def _key_name_start(text: str, head: re.Match[str]) -> tuple[int, str] | None:
+    """Where the listed key name that ends with the head's word starts, and its first word, or None when the word ends
+    no listed name."""
     word = head.start("word")
     for separated in (1, 0):
         end = word - separated
@@ -553,8 +562,39 @@ def _key_name_start(text: str, head: re.Match[str]) -> int | None:
         for prefix in _SECRET_KEY_PREFIXES[head.group("word").lower()]:
             start = end - len(prefix)
             if start >= 0 and text[start:end].lower() == prefix:
-                return start
+                return start, prefix
     return None
+
+
+def _is_key_char(char: str) -> bool:
+    return (char.isascii() and char.isalnum()) or char in "_-."
+
+
+def _joined_before(text: str, at: int) -> bool:
+    """Whether the character before `at` is part of a name that goes on at `at`: a key character, except the `n`, `r` or
+    `t` of an escaped line end or tab (`Host: x\\r\\nCookie:` in a repr or a JSON dump), which separates."""
+    if at <= 0:
+        return False
+    if text[at - 1] in "nrt" and at >= 2 and text[at - 2] == "\\":
+        return False
+    return _is_key_char(text[at - 1])
+
+
+def _is_api_key_header(text: str, name: int, end: int) -> bool:
+    """Whether the whole key, from the start of what is joined to the name to the end of the name, is one of the
+    listed headers (`X-Api-Key`, not `X-Goog-Api-Key`)."""
+    first = name
+    while first > 0 and name - first < _IDENT_LOOKBACK and _joined_before(text, first):
+        first -= 1
+    return text[first:end].lower() in _API_KEY_HEADERS
+
+
+def _after_expansion(text: str, name: int) -> bool:
+    """Whether the key name at `name` is the name of a `${NAME...}` expansion."""
+    first = name
+    while first > 0 and name - first < _IDENT_LOOKBACK and _is_key_char(text[first - 1]):
+        first -= 1
+    return text[max(0, first - 2) : first] == "${"
 
 
 def _name_starts_a_key(text: str, at: int) -> bool:
@@ -564,23 +604,33 @@ def _name_starts_a_key(text: str, at: int) -> bool:
     if at == 0:
         return True
     before = text[at - 1]
+    if before in "nrt" and at >= 2 and text[at - 2] == "\\":
+        return True  # the end of an escaped `\\r\\n` or `\\t`
     if not (before.isascii() and before.isalnum()):  # only ASCII letters and digits join a name
         return True
     return text[at].isupper() and (before.islower() or before.isdigit())
 
 
-def _secret_key_value(text: str, head: re.Match[str], parity: _QuoteParity, name: int) -> tuple[int, int] | None:
+def _secret_key_value(
+    text: str, head: re.Match[str], parity: _QuoteParity, name: int, header: bool
+) -> tuple[int, int] | None:
     """The span of the value after a listed key, or None when it is not a secret."""
-    if head.group("opener"):  # `api_key=[...]` and `api_key=(...)` are structures
+    if head.group("opener") and not header:  # `api_key=[...]` and `api_key=(...)` are structures; a header may be Go's
         return None
     position = head.end()
     if position >= len(text):
         return None
+    if head.group("opener") and text.startswith(PLACEHOLDER, head.start("opener")):
+        return None  # `X-Api-Key: [redacted:...]`: the opener is the placeholder's own bracket
     opening = head.group("open")
     quote = opening[-1] if opening[-1:] in ("'", '"') else ""
     backslashes = opening[: len(opening) - len(quote)].removeprefix("b")
     if (backslashes and not quote) or (quote == "'" and backslashes):
         return None
+    if header and (scheme := _BEARER.match(text, position)) is not None:
+        position = scheme.end()  # `X-Api-Key: Bearer <key>`: the key is what follows the scheme
+        if position >= len(text):
+            return None
     first = text[position]
     if (
         text.startswith(PLACEHOLDER, position)
@@ -627,7 +677,7 @@ def _secret_key_pass() -> _Pass:
 
     Code, like the password and Authorization passes: the checks that need context run before the value is read, and
     a rejected key costs nothing more, the search goes on right after it."""
-    placeholder = _placeholder("secret-param")
+    placeholder, header_placeholder = _placeholder("secret-param"), _placeholder("api-key")
 
     def scan(text: str, counter: list[int]) -> str:
         out: list[str] = []
@@ -648,15 +698,21 @@ def _secret_key_pass() -> _Pass:
                 break
             head = min(heads, key=lambda match: match.start())
             position = head.end()
-            name = _key_name_start(text, head)
-            if name is None or not _name_starts_a_key(text, name):
+            found = _key_name_start(text, head)
+            if found is None or not _name_starts_a_key(text, found[0]):
                 continue
-            span = _secret_key_value(text, head, parity, name)
+            name, prefix = found
+            if _after_expansion(text, name):
+                continue  # `${API_KEY:-default}`: a shell reference with a default, not a value
+            header = _is_api_key_header(text, name, head.end("word"))
+            if prefix == "api" and head.group("word").lower() == "token" and not header:
+                continue  # `api_token` is no listed parameter, only the header `X-Api-Token`
+            span = _secret_key_value(text, head, parity, name, header)
             if span is None:
                 continue
             start, end = span
             out.append(text[done:start])
-            out.append(placeholder)
+            out.append(header_placeholder if header else placeholder)
             counter[0] += 1
             done = position = end
         if not out:
@@ -667,7 +723,130 @@ def _secret_key_pass() -> _Pass:
     return _Pass("", scan, any_of=("token", "key", "secret"))
 
 
-_MORE_PASSES: tuple[_Pass, ...] = (_url_password_pass(), _secret_key_pass())  # a tuple of their own: the corpus test
+# --- Cookies: `Cookie: a=b; c=d`, `Set-Cookie: a=b; Path=/` ---
+# Searched for the word `cookie` (literal-led, on the lower-cased text when that keeps the length).
+_COOKIE_HEAD = re.compile(r"cookie" + _KEY_SEP + _OPENER + _VALUE_OPEN)
+_COOKIE_HEAD_ANY_CASE = re.compile(_COOKIE_HEAD.pattern, re.IGNORECASE)
+_COOKIE_NAME = re.compile(r"[^\s=;,:\"'\\]{1,256}")  # RFC 6265 names are tokens: no `:`, so a second `Cookie:` ends one
+_COOKIE_VALUE = re.compile(r"[^\s\"',;\\]*+")  # cookie-octets; `)]}` do not end a value
+_COOKIE_HEAD_ROOM = 8  # the most of a head (`Cookie:` and a separator) that a value can hold
+_COOKIE_QUOTED = re.compile(r'"((?:[^"\\\n]|\\.)*+)"')  # `sid="a\"b"`: an escaped quote stays inside
+# A `Set-Cookie` header starts with the cookie, but a stray attribute first (`Max-Age=3600000000`) is no secret.
+_COOKIE_ATTRIBUTES = frozenset(
+    {"max-age", "expires", "path", "domain", "samesite", "secure", "httponly", "partitioned"}
+)
+
+
+def _cookie_is_secret(value: str) -> bool:
+    if (
+        len(value) < MIN_SECRET_LENGTH
+        or PLACEHOLDER in value
+        or value[0] in "${<[("
+        or value.startswith(("%(", "#{", "\\("))
+    ):
+        return False
+    return len(value) > _BARE_CHECK or not _is_placeholder_name(value)
+
+
+def _cookie_values(
+    text: str, start: int, limit: int, quote: str, first_only: bool
+) -> tuple[list[tuple[int, int]], int]:
+    """The spans of the secret values of the pairs of a header value that starts at `start` (a `Set-Cookie` has one
+    pair that counts) and the end of the last `name=value` pair read: a later header may start in what a pair without a
+    value read, so only the pairs with one are skipped by the search."""
+    spans: list[tuple[int, int]] = []
+    done = start
+    position = start
+    while True:
+        while position < limit and text[position] in " \t":
+            position += 1
+        if position < limit and text[position] == ";" and not first_only:
+            position += 1  # an empty pair
+            continue
+        name = _COOKIE_NAME.match(text, position, limit)
+        if name is None:
+            break
+        position = name.end()
+        if position < limit and text[position] == "=":
+            position += 1
+            if quote != '"' and text.startswith('"', position):  # `sid="abc"`: the value is what is inside the quotes
+                quoted = _COOKIE_QUOTED.match(text, position, limit)
+                if quoted is None:
+                    break
+                value, position = quoted.span(1), quoted.end()
+            else:
+                bare = _COOKIE_VALUE.match(text, position, limit)
+                assert bare is not None  # it can match the empty string
+                value, position = bare.span(), bare.end()
+                while value[1] > value[0] and text[value[1] - 1] in ")]}":  # `map[Cookie:[sid=abc]]`: the closers stay
+                    value = value[0], value[1] - 1
+            done = position
+            attribute = first_only and name.group().lower() in _COOKIE_ATTRIBUTES
+            if not attribute and value[1] > value[0] and _cookie_is_secret(text[value[0] : value[1]]):
+                spans.append(value)
+        while position < limit and text[position] in " \t":
+            position += 1
+        if first_only or position >= limit or text[position] != ";":
+            break
+        position += 1
+    return spans, done
+
+
+def _cookie_pass() -> _Pass:
+    """The values of the pairs of a `Cookie` header (all of them) or a `Set-Cookie` header (the first), replaced; names,
+    separators and attributes stay. Several cookies folded into one `Set-Cookie` line with commas are a known gap."""
+    placeholder = _placeholder("cookie")
+
+    def scan(text: str, counter: list[int]) -> str:
+        out: list[str] = []
+        done = 0
+        position = 0
+        source, regex = text.lower(), _COOKIE_HEAD
+        if len(source) != len(text):
+            source, regex = text, _COOKIE_HEAD_ANY_CASE
+        while (head := regex.search(source, position)) is not None:
+            position = head.end()
+            at = head.start()
+            set_cookie = text[max(0, at - 4) : at].lower() == "set-"
+            if set_cookie:
+                at -= 4
+            elif text[max(0, at - 5) : at].lower() == "http_":
+                at -= 5  # `HTTP_COOKIE=...` in a WSGI or CGI environment dump
+            if (_joined_before(text, at) and text[at - 1] != ".") or text[max(0, at - 2) : at] == "${":
+                continue  # `my_cookie=`, `X-Cookie:`, `${COOKIE:-default}`
+            if head.group("opener") and text.startswith(PLACEHOLDER, head.start("opener")):
+                continue  # `Cookie: [redacted:...]`: the opener is the placeholder's own bracket
+            opening = head.group("open")
+            if head.group("comma") and opening[-1:] not in ("'", '"'):
+                continue  # `Field(alias="cookie", ...)`: after a comma only a quoted value is a value
+            quote = opening[-1] if opening[-1:] in ("'", '"') else ""
+            backslashes = opening[: len(opening) - len(quote)].removeprefix("b")
+            if (backslashes and not quote) or (quote == "'" and backslashes) or position >= len(text):
+                continue
+            limit = len(text)
+            if quote:
+                if text[position] == quote:
+                    continue
+                limit = _closing_quote(text, position, quote, len(backslashes))
+            spans, stop = _cookie_values(text, position, limit, quote, set_cookie)
+            for start, end in spans:
+                out.append(text[done:start])
+                out.append(placeholder)
+                counter[0] += 1
+                done = end
+            # A head can start inside the last value read (`x=Cookie: sid=...`): resume a little before its end, never
+            # before what was already replaced.
+            position = max(position, stop - _COOKIE_HEAD_ROOM, done)
+        if not out:
+            return text
+        out.append(text[done:])
+        return "".join(out)
+
+    return _Pass("cookie", scan)
+
+
+# A tuple of their own: the corpus test takes them out.
+_MORE_PASSES: tuple[_Pass, ...] = (_url_password_pass(), _cookie_pass(), _secret_key_pass())
 
 _PASSWORD_PASS = _password_pass()
 
@@ -783,6 +962,11 @@ class Redactor:
         before_env = counter[0]
         if self._env_regex is not None:
             text = self._redact_env(text, self._env_regex, counter)
+            if counter[0] != before_env:
+                # A value cut out in front of a pattern (`<secret>sk-...`) ends a word the pattern needed: look again.
+                for scan in _PASSES:
+                    if _applies(scan, text.lower()):
+                        text = scan.scan(text, counter)
         # A value cut out of a URL's authority, or in front of a key name (`<secret>` then `api_key=...`), can make
         # what the new passes skipped a match: look again until nothing changes (a few rounds at most), so that
         # redacting the result changes nothing. The URL pass is cheap and goes again; the parameter pass only when an
@@ -795,8 +979,10 @@ class Redactor:
             if _applies(_MORE_PASSES[0], text.lower()):
                 text = _MORE_PASSES[0].scan(text, counter)
             keys_too = keys_too or counter[0] != late
-            if keys_too and _applies(_MORE_PASSES[1], text.lower()):
-                text = _MORE_PASSES[1].scan(text, counter)
+            if keys_too:
+                for scan in _MORE_PASSES[1:]:
+                    if _applies(scan, text.lower()):
+                        text = scan.scan(text, counter)
         return text, counter[0]
 
     def _redact_env(self, text: str, regex: re.Pattern[str], counter: list[int]) -> str:

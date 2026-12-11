@@ -47,6 +47,8 @@ EDIT_REFUSALS = [
     ("a.txt", "one", "[redacted:bearer-token]", PLACEHOLDER_REFUSAL, "redaction placeholder"),
     ("a.txt", "one", "[redacted:url-password]", PLACEHOLDER_REFUSAL, "redaction placeholder"),
     ("a.txt", "one", "[redacted:secret-param]", PLACEHOLDER_REFUSAL, "redaction placeholder"),
+    ("a.txt", "one", "[redacted:api-key]", PLACEHOLDER_REFUSAL, "redaction placeholder"),
+    ("a.txt", "one", "[redacted:cookie]", PLACEHOLDER_REFUSAL, "redaction placeholder"),
     ("a.txt", "one", "\ud800", "new_string is not valid UTF-8 text", "invalid text"),
     ("a.txt", "zzz", "x", "old_string not found in a.txt", "not found"),
     ("dup.txt", "x", "y", "old_string occurs 2 times in dup.txt; add context or set replace_all", "ambiguous"),

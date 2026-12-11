@@ -26,6 +26,8 @@ PAYLOADS = {
     "bearer": ("curl -H 'Authorization: Bearer s3cr3t0123456789abcdef'", "s3cr3t0123456789abcdef"),
     "url": ("DATABASE_URL=postgres://app:s3cr3tpw@db/app", "s3cr3tpw"),
     "param": ("GET /cb?access_token=abcdefgh12345678&state=1", "abcdefgh12345678"),
+    "apikey": ("curl -H 'X-Api-Key: zyxwvuts87654321'", "zyxwvuts87654321"),
+    "cookie": ("Cookie: sid=qwertyui12345678; theme=dark", "qwertyui12345678"),
     "surrogate": ("a\ud800b", "\ud800"),
 }
 
