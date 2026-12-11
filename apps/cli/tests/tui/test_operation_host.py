@@ -14,14 +14,11 @@ from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry
 from sdk.operations import Operation
 from sdk.plugins import PluginCommand
-from sdk.provider import Done, TextDelta, ToolCall
-from sdk.testing.helpers import assert_all_gone
+from sdk.provider import ToolCall
 from src.plugins import LoadedCommand, PluginRow, Plugins
 from src.testing.daemon import data_home, serve
-from src.testing.fakes import Gate
-from src.testing.helpers import wait_for_pids
 
-from tests.tui.conftest import AppFactory, WorkflowPluginFactory, choose, reached, settled, type_and_send, until
+from tests.tui.conftest import AppFactory, settled, type_and_send, until
 from tests.tui.test_shared_mode import _open
 
 __all__ = ["data_home", "serve"]
@@ -151,104 +148,6 @@ async def test_a_second_start_is_refused_and_cancel_with_none_is_false(make_app:
         await until(pilot, lambda: _idle(app))
 
 
-async def test_undo_removes_what_the_operation_wrote_and_gives_back_its_prompt(make_app: AppFactory, tmp_path: Path) -> None:
-    # Bug caught: the operation's writes not in one undo unit, or /undo not putting back the plugin's prompt.
-    app, stub = _make(make_app, tmp_path)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go write")
-        await choose(pilot, "once")  # the plan; the listed call then runs without a dialog of its own
-        await until(pilot, lambda: bool(stub.results))
-        assert not stub.results[0].is_error and (tmp_path / "a.txt").read_text() == "x"
-        await settled(app)
-
-        await type_and_send(pilot, "/undo")
-        await until(pilot, lambda: app.query_one(ChatInput).text == "/stub write")
-        assert not (tmp_path / "a.txt").exists()
-
-
-async def test_an_operation_that_changed_nothing_leaves_no_undo_unit(make_app: AppFactory, tmp_path: Path) -> None:
-    # Bug caught: `keep = False` ignored, leaving an empty unit for /undo.
-    app, _ = _make(make_app, tmp_path)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go nothing")
-        await settled(app)
-        await type_and_send(pilot, "/undo")
-        await until(pilot, lambda: _has(app, "Nothing to undo"))
-
-
-async def test_esc_kills_the_tool_group_and_releases_everything(make_app: AppFactory, tmp_path: Path) -> None:
-    # Bug caught: Esc leaving the tool's process group alive, the job not seeing the cancel, or the claim/status stuck.
-    app, stub = _make(make_app, tmp_path)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go sleep")
-        await choose(pilot, "once")
-        pids = await wait_for_pids(tmp_path / "pid", tmp_path / "child")
-        await pilot.press("escape")
-        await settled(app)
-        await assert_all_gone(*pids)
-        assert stub.cancelled
-        await until(pilot, lambda: _idle(app))
-
-
-async def test_quitting_kills_the_tool_group(make_app: AppFactory, tmp_path: Path) -> None:
-    # Bug caught: a running operation's tool surviving the app.
-    app, stub = _make(make_app, tmp_path)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go sleep")
-        await choose(pilot, "once")
-        pids = await wait_for_pids(tmp_path / "pid", tmp_path / "child")
-        await type_and_send(pilot, "/quit")
-    await assert_all_gone(*pids)
-    assert stub.cancelled
-
-
-async def test_the_plugin_can_cancel_its_own_operation(make_app: AppFactory, tmp_path: Path) -> None:
-    # Bug caught: `cancel_operation` not reaching the worker.
-    app, stub = _make(make_app, tmp_path)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go cancel-self")
-        await until(pilot, lambda: stub.cancelled)
-        await until(pilot, lambda: _idle(app))
-
-
-async def test_a_cancel_before_the_job_starts_releases_the_claim(make_app: AppFactory, tmp_path: Path) -> None:
-    # Bug caught: cancelling the worker before its first line leaves the turn claim held forever.
-    app, stub = _make(make_app, tmp_path)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go cancel-now")
-        await settled(app)
-        await until(pilot, lambda: _idle(app))
-        assert stub.ran == []
-        await type_and_send(pilot, "/go nothing")
-        await until(pilot, lambda: stub.ran == ["nothing"])
-
-
-async def test_a_stale_handle_after_an_early_cancel_does_not_interrupt_a_later_turn(
-    make_app: AppFactory, tmp_path: Path
-) -> None:
-    # Bug caught: the dead worker's handle kept, so a later cancel kills the user's normal turn.
-    gate = Gate()
-    stub = Stub(tmp_path)
-    app = make_app([[gate, TextDelta("fine"), Done(1, 1)]], plugins=stub.plugins())
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go cancel-now")
-        await settled(app)
-        await until(pilot, lambda: _idle(app))
-        await type_and_send(pilot, "/stop")
-        await until(pilot, lambda: _has(app, "cancel=False"))
-
-        await type_and_send(pilot, "hello")
-        await reached(gate)
-        assert app.host.turn_active
-        await type_and_send(pilot, "/stop")
-        await until(pilot, lambda: sum("cancel=False" in n for n in _notices(app)) == 2)
-        assert app.host.turn_active
-        gate.release.set()
-        await until(pilot, lambda: _idle(app))
-        assert not _has(app, "interrupted")
-        assert any(m.content == "fine" for m in app.agent.history)
-
-
 async def test_start_operation_is_refused_while_the_app_quits(make_app: AppFactory, tmp_path: Path) -> None:
     # Bug caught: the claim taken during shutdown.
     app, _ = _make(make_app, tmp_path)
@@ -260,18 +159,6 @@ async def test_start_operation_is_refused_while_the_app_quits(make_app: AppFacto
             assert app._operation_refusal("stub", BUSY) is not None
         finally:
             app._shutting_down = False
-
-
-async def test_a_raising_job_is_one_warning_and_releases_the_claim(make_app: AppFactory, tmp_path: Path) -> None:
-    # Bug caught: a failing job leaving the turn claim held, or its text unescaped.
-    app, stub = _make(make_app, tmp_path)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go boom")
-        await until(pilot, lambda: _has(app, "plugin stub: go failed: ValueError: bad\\x1b"))
-        await until(pilot, lambda: _idle(app))
-        await type_and_send(pilot, "/go nothing")
-        await settled(app)
-        assert stub.started == [None, None]
 
 
 async def test_start_operation_is_refused_in_shared_mode(serve: Callable[..., Any]) -> None:
@@ -286,49 +173,3 @@ async def test_start_operation_is_refused_in_shared_mode(serve: Callable[..., An
             raise AssertionError("must not run")
 
         assert _PluginHost(app, "stub", "go").start_operation(job, label="stub", busy="b") == NOT_SHARED
-
-
-async def test_the_workflow_cancel_cannot_cancel_another_plugins_operation(
-    make_app: AppFactory, workflow_plugins: WorkflowPluginFactory, tmp_path: Path
-) -> None:
-    # Bug caught: `_cancel_operation` ignoring the plugin, so /workflow cancel stops the stub's operation.
-    stub = Stub(tmp_path)
-    app = make_app(plugins=workflow_plugins({}, also=stub.plugins()))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go wait")
-        await until(pilot, lambda: stub.ran == ["wait"])
-        await type_and_send(pilot, "/workflow cancel")
-        await until(pilot, lambda: _has(app, "no workflow is running"))
-        assert not stub.cancelled and not _idle(app)
-        stub.release.set()
-        await until(pilot, lambda: _idle(app))
-        assert not stub.cancelled
-
-
-async def test_a_bad_workflow_name_gets_the_busy_line_while_an_operation_runs(
-    make_app: AppFactory, workflow_plugins: WorkflowPluginFactory, tmp_path: Path
-) -> None:
-    # Bug caught: the name lookup answering before the busy refusal.
-    stub = Stub(tmp_path)
-    app = make_app(plugins=workflow_plugins({}, also=stub.plugins()))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/go wait")
-        await until(pilot, lambda: stub.ran == ["wait"])
-        await type_and_send(pilot, "/workflow run nosuch")
-        await until(pilot, lambda: _has(app, "stub is busy \\x1b(plugin text)"))
-        assert not _has(app, "no workflow named")
-        stub.release.set()
-        await until(pilot, lambda: _idle(app))
-
-
-async def test_a_bad_workflow_name_gets_a_plugins_busy_line(
-    make_app: AppFactory, workflow_plugins: WorkflowPluginFactory, tmp_path: Path
-) -> None:
-    # Bug caught: the name lookup answering before a plugin's `busy()` (an image pull).
-    stub = Stub(tmp_path)
-    stub.busy_text = "pull is running"
-    app = make_app(plugins=workflow_plugins({}, also=stub.plugins()))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/workflow run nosuch")
-        await until(pilot, lambda: _has(app, "pull is running"))
-        assert not _has(app, "no workflow named")

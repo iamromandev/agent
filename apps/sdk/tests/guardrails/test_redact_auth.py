@@ -100,9 +100,9 @@ UNCHANGED = [
 ]
 
 
-@pytest.mark.parametrize("text", UNCHANGED)
-def test_references_and_code_are_left_alone(text: str) -> None:
-    assert NONE.redact(text) == (text, 0)
+def test_references_and_code_are_left_alone() -> None:
+    changed = [text for text in UNCHANGED if NONE.redact(text) != (text, 0)]
+    assert not changed, changed
 
 
 CORPUS = [
@@ -120,8 +120,8 @@ CORPUS = [
 
 
 def test_ordinary_code_and_prose_pass_through() -> None:
-    for text in CORPUS:
-        assert NONE.redact(text) == (text, 0), text
+    changed = [text for text in CORPUS if NONE.redact(text) != (text, 0)]
+    assert not changed, changed
 
 
 def test_auth_pass_changes_nothing_in_the_repository_agents_md(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -153,10 +153,13 @@ def test_env_value_is_a_bearer_token_placeholder_not_nested() -> None:
     assert out == f"Authorization: Bearer {B}"
 
 
-@pytest.mark.parametrize(("text", "_"), REDACTED)
-def test_redacting_twice_changes_nothing(text: str, _: str) -> None:
-    once, _count = NONE.redact(text)
-    assert NONE.redact(once) == (once, 0)
+def test_redacting_twice_changes_nothing() -> None:
+    changed = []
+    for text, _ in REDACTED:
+        once, _count = NONE.redact(text)
+        if NONE.redact(once) != (once, 0):
+            changed.append(text)
+    assert not changed, changed
 
 
 def test_adds_placeholder_refuses_new_auth_placeholders() -> None:

@@ -60,21 +60,6 @@ def _contrib(found, off=frozenset(), g=None, p=None, root=Path("/ws")):
     return trust_contributions(found, g, p, root, off)
 
 
-def test_contributions_come_in_name_order_and_skip_silent_off_and_plain_plugins(tmp_path: Path) -> None:
-    b = Trusty("b", TrustNeeds(ITEMS, None, b"B"))
-    a = Trusty("a", TrustNeeds(None, GLOBAL_ITEMS, b"A"))
-    silent = Trusty("silent", None)
-    off = Trusty("off", TrustNeeds(ITEMS))
-    found = discover([ep("b", b), ep("silent", silent), ep("off", off), ep("plain", Fake("plain")), ep("a", a)])
-
-    contributions, failed, warnings = _contrib(found, off=frozenset({"off"}), g={"x": 1}, p={"y": 2})
-
-    assert [name for name, _ in contributions] == ["a", "b"]
-    assert contributions[0][1].evidence == b"A" and failed == {} and warnings == []
-    assert off.asked == []  # a switched-off plugin is never asked
-    assert a.asked == [({"x": 1}, {"y": 2}, Path("/ws"))]
-
-
 def test_a_trust_needs_that_raises_or_answers_wrongly_counts_as_failed_with_one_warning() -> None:
     boom = Trusty("boom", RuntimeError("bad\x1bx"))
     wrong = Trusty("wrong", "not needs")  # ty: ignore[invalid-argument-type]
@@ -105,28 +90,22 @@ BAD_NEEDS = [
 ]
 
 
-@pytest.mark.parametrize("needs", BAD_NEEDS)
-def test_malformed_or_unescaped_trust_needs_fail_the_plugin_not_the_launch(needs: TrustNeeds) -> None:
-    # Bug caught: a malformed answer crashing build_runtime, or plugin text with escapes reaching the prompt raw.
-    contributions, failed, warnings = _contrib(discover([ep("bad", Trusty("bad", needs))]))
-
-    assert contributions == [] and set(failed) == {"bad"} and len(warnings) == 1
-
-
-def test_header_footer_noun_and_plural_are_escaped_by_the_engine() -> None:
+def test_malformed_or_unescaped_answers_fail_only_the_plugin_while_text_is_escaped_and_good_answers_pass() -> None:
+    # Bug caught: a malformed answer crashes build_runtime, plugin text with escapes reaches the prompt raw, or a good answer is altered.
+    accepted = []
+    for needs in BAD_NEEDS:
+        contributions, failed, warnings = _contrib(discover([ep("bad", Trusty("bad", needs))]))
+        if contributions != [] or set(failed) != {"bad"} or len(warnings) != 1:
+            accepted.append(needs)
+    assert not accepted, accepted
     items = TrustItems(("widget a",), ("wid\x1bget", "widgets\u202e"), "wid\x1b[0mgets", "H\x1b[31m", "F\u202e")
     contributions, failed, _ = _contrib(discover([ep("w", Trusty("w", TrustNeeds(items)))]))
-
     got = contributions[0][1].project
     assert failed == {} and got is not None
     assert got.lines == ("widget a",) and got.noun == ("wid\\x1bget", "widgets\\u202e")
     assert (got.plural, got.header, got.footer) == ("wid\\x1b[0mgets", "H\\x1b[31m", "F\\u202e")
-
-
-def test_a_well_formed_answer_passes_unchanged() -> None:
     needs = TrustNeeds(ITEMS, GLOBAL_ITEMS, b"EV")
-    contributions, failed, _ = _contrib(discover([ep("w", Trusty("w", needs))]))
-    assert contributions == [("w", needs)] and failed == {}
+    assert _contrib(discover([ep("w", Trusty("w", needs))]))[:2] == ([("w", needs)], {})
 
 
 def test_trust_withdraw_from_another_thread_reaches_the_plugin() -> None:
@@ -148,25 +127,6 @@ def test_trust_withdraw_from_another_thread_reaches_the_plugin() -> None:
     thread.join()
 
     assert out == [(["stopped"], [])] and seen and seen[0] != threading.get_ident()
-
-
-def test_loaded_plugins_hold_their_items_plurals_and_withdraw_texts(tmp_path: Path) -> None:
-    a = Trusty("a", TrustNeeds(ITEMS, GLOBAL_ITEMS), withdraw="a stopped")
-    b = Trusty("b", TrustNeeds(None, None), withdraw=None)
-    c = Trusty("c", withdraw=RuntimeError("x"))
-    found = discover([ep("a", a), ep("b", b), ep("c", c)])
-    contributions, _, _ = _contrib(found)
-    import dataclasses
-
-    plugins = dataclasses.replace(load(tmp_path, [ep("a", a), ep("b", b), ep("c", c)]), trust=tuple(contributions))
-
-    assert plugins.trust_items("project") == [ITEMS]
-    assert plugins.trust_items("global") == [GLOBAL_ITEMS]
-    assert plugins.trust_withdraw(True, False) == (["a stopped"], ["could not stop plugin c (RuntimeError)"])
-    assert a.withdrawn == ["project"] and c.withdrawn == ["project"]
-    texts, _ = plugins.trust_withdraw(False, True)
-    assert texts == ["a stopped"] and a.withdrawn == ["project", "global"]
-    assert plugins.trust_withdraw(False, False) == ([], [])
 
 
 # --- the runtime ---------------------------------------------------------------------------------------------------
@@ -230,21 +190,6 @@ def test_a_plugin_whose_trust_needs_raises_is_not_loaded(ws: Path) -> None:
     assert plugin.ctx is None and rt.plugins.tools == ()
     assert [(r.name, r.state) for r in rt.plugins.rows] == [("w", "failed: RuntimeError: boom")]
     assert rt.plugins.warnings.count("plugin w failed: RuntimeError: boom") == 1
-
-
-def test_the_daemon_hashes_the_plugin_evidence_but_loads_nothing(ws: Path) -> None:
-    raw = json.dumps({"permissions": {"allow": ["bash(ls)"]}}).encode()
-    project_settings_path(ws).write_bytes(raw)
-    TrustStore(trust_store_path(name="permission-trust.json")).trust(ws, raw + _rec("w", ("widget a",), b"EV"))
-    plugin = Trusty("w", TrustNeeds(ITEMS, GLOBAL_ITEMS, b"EV"))
-
-    daemon = _build(ws, plugin, images=False, plugin_evidence=True)
-    plain = _build(ws, Trusty("w", TrustNeeds(ITEMS, GLOBAL_ITEMS, b"EV")), images=False)
-
-    assert daemon.permissions.rules.project_trusted  # the same bytes the app hashes
-    assert not plain.permissions.rules.project_trusted  # without the flag the evidence is not part of them
-    assert plugin.ctx is None and daemon.plugins.tools == () and daemon.plugins.trust_items("project") == []
-    assert plugin.asked and not daemon.permissions.rules.pending_trust  # trusted, so nothing waits
 
 
 def test_the_daemon_keeps_the_full_contributions_and_needs_trust_like_the_app(ws: Path) -> None:

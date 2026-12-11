@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -9,17 +9,6 @@ from sdk.tools.base import ToolContext
 from src.terminal.manager import TerminalManager
 
 pytest_plugins = ["src.testing.plugin"]
-
-FIXTURES = Path(__file__).parent / "fixtures"
-
-
-@pytest.fixture
-def fixture_path() -> Callable[[str], Path]:
-    def resolve(name: str) -> Path:
-        return FIXTURES / name
-
-    return resolve
-
 
 @pytest.fixture
 def workspace(tmp_path: Path) -> Path:

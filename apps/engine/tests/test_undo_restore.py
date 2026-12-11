@@ -50,4 +50,3 @@ def test_a_file_deleted_afterwards_is_skipped_when_the_turn_edited_it(workspace:
     assert result.entries == [("skipped", "a.py", CHANGED)]
 
 
-# --- notices -----------------------------------------------------------------------------------

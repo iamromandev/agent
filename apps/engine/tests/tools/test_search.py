@@ -49,9 +49,6 @@ def _git_init(root: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)
 
 
-# --- protected paths (guardrails AC6) -------------------------------------------------
-
-
 @pytest.fixture
 def secrets(workspace: Path) -> Path:
     (workspace / ".env").write_text("password=hunter2\n")

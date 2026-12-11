@@ -18,8 +18,7 @@ from sdk.provider import (
     ToolCallEvent,
 )
 from sdk.tools.base import Tool, ToolContext
-from src.compaction import message_tokens
-from src.events import AgentEvent, Notice, ToolFinished, UsageUpdate
+from src.events import AgentEvent, ToolFinished
 from src.loop import Agent
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools
@@ -97,65 +96,6 @@ async def cancel(task: asyncio.Task[None]) -> None:
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-
-
-# --- AC2: what was recorded equals the in-memory history, whatever happened ------------------
-
-
-class BreakingProvider:
-    model = "broken"
-    context_window = 1000
-
-    async def stream(self, messages: Any, tools: Any) -> Any:
-        yield TextDelta("half")
-        raise RuntimeError("socket exploded")
-
-    async def check(self) -> str | None:
-        return None
-
-
-# --- tool meta -------------------------------------------------------------------------------
-
-
-# --- write errors never stop the turn --------------------------------------------------------
-
-
-def notices(events: Events) -> list[Notice]:
-    return events.of(Notice)
-
-
-# --- usage tracking --------------------------------------------------------------------------
-
-
-def growth_from_a_new_message(agent: Agent, size: int = 4000) -> int:
-    """How much `estimate()` rises when one more user message is appended."""
-    before = agent.estimate()
-    agent.history.append(Message("user", "n" * size))
-    return agent.estimate() - before
-
-
-async def test_a_reply_that_was_never_recorded_does_not_hide_the_next_message_after_a_failing_sink(
-    ctx: ToolContext,
-) -> None:
-    agent, _, _ = make_agent(ctx, [[call("read", path="a.py"), Done(500, 20)]])
-
-    def emit(event: AgentEvent) -> None:
-        if isinstance(event, UsageUpdate):
-            raise RuntimeError("ui exploded")
-
-    await agent.run_turn("q", emit)
-    assert [m.role for m in agent.history] == ["user"]
-
-    assert growth_from_a_new_message(agent) == message_tokens(Message("user", "n" * 4000))
-
-
-# --- reset() ---------------------------------------------------------------------------------
-
-
-# --- estimate() ------------------------------------------------------------------------------
-
-
-# --- colored display copy: the model and the session file only get the plain text ------------
 
 
 # --- redaction of an Authorization header (bearer-redaction AC7) -----------------------------

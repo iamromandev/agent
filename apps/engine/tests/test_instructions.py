@@ -41,9 +41,6 @@ def test_the_refusals_are_part_of_the_key_and_the_notice_follows_the_files(tmp_p
     assert text.startswith("Instructions: cli/AGENTS.md (~") and text.endswith("; refused: AGENTS.md (symlink)")
 
 
-# --- fitting (R5, R6, AC6, AC7, AC17) ---
-
-
 def _kept(budget: int) -> int:
     return budget * 4 - len("## AGENTS.md\n") - len("\n[AGENTS.md cut to fit the instruction budget]") - 2
 
@@ -61,10 +58,3 @@ def _tree(tmp_path: Path, sizes: list[int]) -> Path:
     return folder
 
 
-# --- the notice (R9, AC10) ---
-
-
-# --- review fixes: omitted lines, precedence, capped report ---
-
-
-# --- fingerprint (R14) -----------------------------------------------------------------------

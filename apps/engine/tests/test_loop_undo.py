@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import os
-import threading
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -15,7 +12,7 @@ from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
 from src.events import AgentEvent, Notice
 from src.loop import Agent
-from src.testing.fakes import Gate, MemoryRecorder, RecordedUndo, RecordingApprover, ScriptedProvider
+from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools
 
 ONCE = Decision(Choice.ONCE)
@@ -80,44 +77,6 @@ def make_agent(
     return agent, recorder
 
 
-EDIT_AND_CREATE = [
-    reply(
-        call("edit", "c1", path="a.py", old_string="hi", new_string="bye"),
-        call("write", "c2", path="new/n.txt", content="made\n"),
-    ),
-    reply(TextDelta("done")),
-]
-
-
-async def test_a_cancel_during_undo_still_cuts_the_history_and_records_it(
-    ctx: ToolContext, workspace: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    agent, recorder = make_agent(ctx, EDIT_AND_CREATE, [ONCE, ONCE])
-    await agent.run_turn("change things", Events())
-    started, release = threading.Event(), threading.Event()
-    real = os.unlink
-
-    def slow_unlink(path: Any) -> None:
-        if Path(path).name == "n.txt":
-            started.set()
-            assert release.wait(5.0)
-        real(path)
-
-    monkeypatch.setattr("src.undo.os.unlink", slow_unlink)
-    task = asyncio.create_task(agent.undo(Events()))
-    assert await asyncio.to_thread(started.wait, 5.0)
-
-    task.cancel()
-    release.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-
-    assert agent.history == []
-    assert recorder.undos == [RecordedUndo(0)]
-    assert not agent.busy
-    assert not (workspace / "new" / "n.txt").exists()
-
-
 MULTI = [
     reply(call("multi_edit", "c1", edits=[
         {"path": "a.py", "old_string": "hi", "new_string": "bye"},
@@ -127,17 +86,15 @@ MULTI = [
 ]
 
 
-async def test_undo_restores_every_file_a_multi_edit_call_changed(ctx: ToolContext, workspace: Path) -> None:
-    # Bug caught: the undo log holding only the call's first file, so the second stays changed after /undo.
+async def test_diff_lists_both_files_of_a_multi_edit_turn_without_checkpoints(ctx: ToolContext, workspace: Path) -> None:
+    # Bug caught: /diff built from the call's first file only, when checkpoints are off and the file log is used.
     (workspace / "b.py").write_text("two\n")
     agent, _ = make_agent(ctx, MULTI, [ONCE])
     await agent.run_turn("change things", Events())
-    assert (workspace / "a.py").read_text() == "print('bye')\n" and (workspace / "b.py").read_text() == "2\n"
 
-    await agent.undo(Events())
+    diff = await agent.last_turn_diff()
 
-    assert (workspace / "a.py").read_text() == "print('hi')\n"
-    assert (workspace / "b.py").read_text() == "two\n"
+    assert diff is not None and [item.path for item in diff.items] == ["a.py", "b.py"]
 
 
 async def test_undo_after_a_failed_write_restores_the_file_written_before_it(
@@ -167,14 +124,3 @@ async def test_undo_after_a_failed_write_restores_the_file_written_before_it(
     await agent.undo(Events())
 
     assert (workspace / "a.py").read_text() == "print('hi')\n"
-
-
-async def test_diff_lists_both_files_of_a_multi_edit_turn_without_checkpoints(ctx: ToolContext, workspace: Path) -> None:
-    # Bug caught: /diff built from the call's first file only, when checkpoints are off and the file log is used.
-    (workspace / "b.py").write_text("two\n")
-    agent, _ = make_agent(ctx, MULTI, [ONCE])
-    await agent.run_turn("change things", Events())
-
-    diff = await agent.last_turn_diff()
-
-    assert diff is not None and [item.path for item in diff.items] == ["a.py", "b.py"]

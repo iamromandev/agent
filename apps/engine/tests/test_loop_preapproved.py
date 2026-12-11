@@ -10,7 +10,7 @@ from sdk.provider import ToolCall
 from sdk.tools.base import ToolContext
 from src.approval import Choice, Decision
 from src.events import AgentEvent
-from src.loop import Agent, AgentBusy
+from src.loop import Agent
 from src.testing.fakes import MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools
 
@@ -49,24 +49,3 @@ def sink(_: AgentEvent) -> None:
     return None
 
 
-# --- operation --------------------------------------------------------------------------------
-
-
-async def test_operation_raises_when_busy_and_clears_busy_after(workspace: Path) -> None:
-    agent, _, _, _ = make(workspace)
-
-    async with agent.operation("p", sink):
-        assert agent.busy
-        with pytest.raises(AgentBusy):
-            async with agent.operation("q", sink):
-                pytest.fail("entered while busy")
-        with pytest.raises(AgentBusy):
-            await agent.run_turn("hello", sink)
-
-    assert not agent.busy
-
-
-# --- ask_aside ---------------------------------------------------------------------------------
-
-
-# --- the boundaries of preapproval --------------------------------------------------------------

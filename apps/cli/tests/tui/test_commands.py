@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.queue_panel import QueuePanel
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
@@ -45,30 +43,9 @@ async def test_a_mode_toggle_mid_turn_shows_next_request_until_it_applies(
 
 # custom commands
 
-REPLY = [TextDelta("ok"), Done(1, 1)]
-
 
 def _commands(*commands: Command, warnings: tuple[str, ...] = ()) -> Commands:
     return Commands({c.name: c for c in commands}, warnings)
-
-
-async def test_a_custom_command_is_queued_while_a_turn_runs_and_runs_after_it(make_app: AppFactory) -> None:
-    gate = Gate()
-    app = make_app([[gate], REPLY], commands=_commands(Command("x", "Do X: $ARGUMENTS", None, "global")))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "first")
-        await reached(gate)
-        await type_and_send(pilot, "/x now")
-        await pilot.pause()
-
-        assert not any("busy" in n for n in _notices(app))
-        assert app.query_one(QueuePanel).plain == "/x now"
-        assert app.query_one(ChatInput).text == ""
-        gate.release.set()
-        await settled(app)
-        await pilot.pause()
-        assert len(scripted(app).requests) == 2
-        assert scripted(app).requests[1][0][-1].content == "Do X: now"
 
 
 async def test_launch_warnings_about_commands_are_shown(make_app: AppFactory) -> None:

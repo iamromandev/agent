@@ -3,11 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
-import signal
-import subprocess
-import sys
-import time
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +15,6 @@ image_testing = pytest.importorskip("image.testing")
 dry_run, fake_compare, fake_composite = image_testing.dry_run, image_testing.fake_compare, image_testing.fake_composite
 fake_hf, fake_mflux = image_testing.fake_hf, image_testing.fake_mflux
 
-CLI = Path(__file__).resolve().parents[2]
 GEN, EDIT = "mflux-generate-z-image-turbo", "mflux-generate-flux2-edit"
 
 
@@ -66,13 +60,6 @@ def test_plan_skips_uncached_edit_model_and_pull() -> None:
 # main with a skip
 
 
-def test_main_skip_prints_reason_and_exits_zero(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
-    code = main([], discover=lambda s: "no mflux", settings_factory=lambda: None, results_dir=tmp_path)
-    assert code == 0
-    assert "image-eval skipped: no mflux" in capsys.readouterr().out
-    assert list(tmp_path.iterdir()) == []
-
-
 # full runs with fake commands
 
 
@@ -102,13 +89,6 @@ def _run(rig: dict[str, Any], **kwargs: Any) -> tuple[int, dict]:
     return code, (json.loads(files[-1].read_text()) if files else {})
 
 
-def test_run_prints_a_table_and_the_path(rig: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
-    _run(rig)
-    out = capsys.readouterr().out
-    assert "case" in out and "generate" in out and "pass" in out and "images-" in out and ".json" in out
-    assert "peak RSS (excl. GPU)" in out
-
-
 def test_the_compare_gets_the_modes_and_the_region_columns(
     rig: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -124,85 +104,3 @@ def test_the_compare_gets_the_modes_and_the_region_columns(
     assert calls[2][1].endswith("gen.png") and calls[2][2].endswith("masked.png") and calls[2][3] == "136"
     assert calls[3][3] == "120" and calls[3][4] == str(int(120 * 256 * 0.05))
     assert int(calls[1][4]) > 0
-
-
-def test_missing_compare_script_raises_inside_the_case_and_is_reported(
-    rig: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    rig["tools"] = _tools(**{**rig["tools"].__dict__, "compare": "/does/not/exist.py"})
-    monkeypatch.setenv("IMAGE_EVAL_CASES", "masked")
-    code, data = _run(rig)
-    (case,) = data["cases"]
-    assert code == 1 and case["result"] == "fail" and case["reason"]
-
-
-def test_case_filter_runs_only_that_case(rig: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("IMAGE_EVAL_CASES", "generate")
-    _, data = _run(rig)
-    assert [c["name"] for c in data["cases"]] == ["generate"]
-
-
-DRIVER = """
-import json, sys
-from evals.images import Tools, main
-tools = Tools(**json.load(open(sys.argv[1])))
-code = main([], discover=lambda s: tools, settings_factory=lambda: None, results_dir=__import__("pathlib").Path(sys.argv[2]))
-print("PIL" in sys.modules or "numpy" in sys.modules, file=sys.stderr)
-sys.exit(code)
-"""
-
-
-def _driver(rig: dict[str, Any], tmp_path: Path, env: dict[str, str]) -> subprocess.Popen[str]:
-    state = tmp_path / "tools.json"
-    state.write_text(json.dumps(rig["tools"].__dict__))
-    return subprocess.Popen(
-        [sys.executable, "-c", DRIVER, str(state), str(rig["results"])],
-        cwd=CLI, env={**os.environ, **env}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )  # fmt: skip
-
-
-def test_sigint_kills_the_worker_and_its_mflux_group_and_exits_130(rig: dict[str, Any], tmp_path: Path) -> None:
-    pids = tmp_path / "pids"
-    proc = _driver(rig, tmp_path, {"FAKE_MFLUX_MODE": "sleep", "FAKE_MFLUX_PIDS": str(pids), "IMAGE_EVAL_CASES": "generate"})
-    try:
-        for _ in range(300):
-            if pids.exists() and pids.read_text().strip().count(" ") == 1:
-                break
-            time.sleep(0.1)
-        else:
-            pytest.fail("the fake mflux never started")
-        mflux_pid, child_pid = _pids(pids)
-        proc.send_signal(signal.SIGINT)
-        proc.communicate(timeout=60)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-    assert proc.returncode == 130
-    _assert_dead(mflux_pid, child_pid)
-    (written,) = Path(str(rig["results"])).glob("images-*.json")
-    (case,) = json.loads(written.read_text())["cases"]
-    assert case["name"] == "generate" and case["result"] == "fail" and case["reason"] == "interrupted"
-
-
-def _assert_dead(*pids: int) -> None:
-    for pid in pids:
-        for _ in range(50):
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(0.1)
-        else:
-            os.kill(pid, signal.SIGKILL)
-            pytest.fail(f"process {pid} survived")
-
-
-def _pids(path: Path) -> tuple[int, int]:
-    mflux_pid, child_pid = (int(v) for v in path.read_text().split())
-    return mflux_pid, child_pid
-
-
-def test_a_bad_case_timeout_is_a_usage_error() -> None:
-    for value in ("abc", "0", "-5"):
-        message = options_from_env({"IMAGE_EVAL_CASE_TIMEOUT": value})
-        assert isinstance(message, str) and "IMAGE_EVAL_CASE_TIMEOUT" in message

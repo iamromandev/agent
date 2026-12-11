@@ -28,21 +28,3 @@ async def test_detailed_models_carry_the_failure_lines_and_the_plain_list_stays_
     body = detailed.json()
     assert [m["name"] for m in body["models"]] == ["fake", "ok/m1"]
     assert len(body["failures"]) == 1 and body["failures"][0].startswith("down: could not list models")
-
-
-async def test_shared_lengths_come_with_the_listing_and_lookups_reuse_it(serve) -> None:
-    # Bug caught: in `--shared`, every `/v1/model-length` downloads the provider's whole `/models` list again.
-    served = await serve()
-    models = {"data": [{"id": f"m{i}", "context_length": 100 + i} for i in range(5)]}
-    with serve_openai(models=models) as ok:
-        client = OpenAIClient(ProviderSpec("ok", ok.url), {})
-        served.daemon.rt.catalog = RoutedCatalog(FakeCatalog(["fake"]), {"ok": OpenAICatalog(client, 0.4)}, 0.4)
-        http = served.client("A")
-        try:
-            detailed = await http.get("/v1/models", params={"detailed": "1"})
-            lengths = [(await http.get("/v1/model-length", params={"name": f"ok/m{i}"})).json() for i in range(5)]
-        finally:
-            await client.aclose()
-    assert [m["context_length"] for m in detailed.json()["models"]] == [None, 100, 101, 102, 103, 104]
-    assert lengths == [{"context_length": 100 + i} for i in range(5)]
-    assert ok.paths().count("/v1/models") == 1

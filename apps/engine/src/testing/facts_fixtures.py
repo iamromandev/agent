@@ -231,18 +231,3 @@ jobs:
       - name: Tests
         run: bun run --cwd ui web:test
 """
-
-
-def assert_block_shape(text: str) -> None:
-    """Every line of a facts block is the intro, a blank, a section heading or a `- ` entry."""
-    import re
-
-    from src.facts import INTRO
-
-    if not text:
-        return
-    heading = re.compile(r"^(Project|Make targets|Package scripts|Layout|CI \(\.github/workflows/[^\n]*\))$")
-    for line in text.split("\n\n", 1)[0].splitlines():
-        assert line == INTRO or not line, line
-    for line in text.splitlines():
-        assert line == "" or line in INTRO or line.startswith("- ") or heading.match(line), repr(line)

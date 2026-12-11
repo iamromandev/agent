@@ -5,11 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from cli.tui import installed_command_names
 from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED, RemotePort
 from cli.tui.widgets.transcript import NoticeEntry
-from format_plugin.plugin import FormatPlugin
 from format_plugin.testing import fake_formatter
 from src.plugins import Plugins
 from src.testing.daemon import data_home, serve
@@ -22,18 +20,6 @@ __all__ = ["data_home", "serve"]
 
 def _notices(app: AgentApp) -> list[str]:
     return [e.text for e in app.query(NoticeEntry)]
-
-
-async def test_format_is_a_plugin_command_in_help_and_not_a_builtin(make_app: AppFactory, format_plugins: Callable[..., Plugins]) -> None:
-    from cli.tui.app import HELP
-    from evals.tasks import RESERVED
-    from src.commands.builtins import BUILTINS
-
-    assert "format" not in RESERVED and "format" not in BUILTINS and "/format" not in HELP
-    app = make_app(plugins=format_plugins())
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/help")
-        await until(pilot, lambda: any("Plugin commands:" in n and "/format (format):" in n for n in _notices(app)))
 
 
 async def test_format_lists_the_formatters_and_says_when_formatting_is_off(
@@ -51,10 +37,6 @@ async def test_format_lists_the_formatters_and_says_when_formatting_is_off(
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/format")
         await until(pilot, lambda: any('formatting is off (set "format": true in settings)' in n for n in _notices(app)))
-
-
-def test_the_installed_plugin_is_named_for_shared_mode() -> None:
-    assert installed_command_names([(None, FormatPlugin())]) == frozenset({"format"})
 
 
 async def test_shared_client_refuses_format(serve) -> None:

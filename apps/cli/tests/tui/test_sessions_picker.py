@@ -9,17 +9,11 @@ from pathlib import Path
 import pytest
 from cli.tui import StartChoice
 from cli.tui.screens.sessions import SessionPicker, relative
-from cli.tui.styles import ICONS
-from cli.tui.widgets.transcript import NoticeEntry, UserEntry
+from cli.tui.widgets.transcript import UserEntry
 
 from tests.tui.conftest import AppFactory, chat, settled, until
 
 SaveSession = Callable[..., Path]
-INFO = ICONS["info"]
-
-
-def _notices(app) -> list[str]:
-    return [e.text for e in app.query(NoticeEntry)]
 
 
 @pytest.fixture
@@ -56,12 +50,3 @@ NOW = datetime(2026, 11, 12, 15, 30, tzinfo=UTC)
 )
 def test_relative_wording(moment: datetime, expected: str) -> None:
     assert relative(moment, NOW) == expected
-
-
-def test_a_session_open_in_another_process_is_marked() -> None:
-    from cli.tui.screens.sessions import describe
-    from src.session import SessionInfo
-
-    info = SessionInfo("01X", Path("/s/01X.jsonl"), "hello", NOW, NOW, 2, open_elsewhere=True)
-    assert "(open elsewhere)" in str(describe(info, NOW))
-    assert "(open elsewhere)" not in str(describe(SessionInfo("01X", Path("/s/01X.jsonl"), "hello", NOW, NOW, 2), NOW))

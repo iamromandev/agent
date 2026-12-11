@@ -17,8 +17,8 @@ from src.mcp.contract import McpError
 from tests.fixtures.http_mcp import serve_mcp
 
 
-def remote_config(url: str, transport: Literal["http", "sse"] = "http", **headers: str) -> ServerConfig:
-    return ServerConfig("fake", url=url, transport=transport, headers=headers)
+def remote_config(url: str, **headers: str) -> ServerConfig:
+    return ServerConfig("fake", url=url, headers=headers)
 
 
 async def test_a_missing_variable_fails_the_connect_without_a_request(

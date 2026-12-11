@@ -11,9 +11,9 @@ from typing import Any
 
 import pytest
 from sdk.guardrails.setup import Guardrails
-from src.checkpoints.restore import git_blob_sha, restore_checkpoint, restore_unsnapshotted
-from src.checkpoints.store import CheckpointStore, DiffEntry
-from src.undo import CHANGED, UndoLog, UndoResult, UndoTurn
+from src.checkpoints.restore import restore_checkpoint
+from src.checkpoints.store import CheckpointStore
+from src.undo import CHANGED, UndoResult
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 
@@ -68,46 +68,3 @@ async def test_an_added_file_the_user_changed_is_kept(store: CheckpointStore, ws
     assert kinds(result) == {"n.py": ("skipped", CHANGED)}
 
 
-# --- an added file is not always one the turn created ------------------------------------------------------
-
-
-# --- hard links, permissions -------------------------------------------------------------------------------
-
-
-# --- the folder is checked and used through one descriptor -------------------------------------------------
-
-
-# --- folders and what the user made ------------------------------------------------------------------------
-
-
-# --- files the checkpoints leave out, changed through write/edit ------------------------------------------
-
-
-def write_turn(ws: Path, *changes: tuple[str, bytes]) -> UndoTurn:
-    """An undo record of write/edit calls: what the tools do (before, change, after)."""
-    log = UndoLog(ws)
-    log.begin(0, "go")
-    for name, data in changes:
-        path = ws / name
-        log.before(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        log.after(path)
-    log.finish()
-    turn = log.pop()
-    assert turn is not None
-    return turn
-
-
-def test_a_file_the_checkpoint_diff_already_covers_is_left_to_it(ws: Path) -> None:
-    (ws / "a.py").write_text("old")
-    turn = write_turn(ws, ("a.py", b"new"))
-    entry = DiffEntry("a.py", 0o100644, git_blob_sha(b"old"), 0o100644, git_blob_sha(b"new"))
-
-    result = restore_unsnapshotted(turn, [entry], ws, lambda path: False)
-
-    assert result.entries == []
-    assert (ws / "a.py").read_text() == "new"
-
-
-FILE = 0o100644

@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from sdk.provider import Done, Message, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import Tool, ToolContext
+from src.compaction import SUMMARY_PREFIX, SUMMARY_TRUNCATED, cap_summary
 from src.events import AgentEvent, Notice
 from src.loop import Agent
 from src.session import ToolMeta
@@ -84,43 +85,10 @@ def seed(agent: Agent, messages: list[Message], meta: dict[str, ToolMeta] | None
         agent._record(m, (meta or {}).get(m.tool_call_id or ""))
 
 
-# --- settings of the agent ---------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("bad", [1.5])
 def test_compact_at_must_be_above_zero_and_at_most_one(ctx: ToolContext, bad: float) -> None:
     with pytest.raises(ValueError, match="compact_at"):
         make_agent(ctx, [], compact_at=bad)
-
-
-# --- AC10: pruning ----------------------------------------------------------------------------
-
-
-# --- AC11: summarizing ------------------------------------------------------------------------
-
-
-# --- AC12: failures ---------------------------------------------------------------------------
-
-
-# --- every request -----------------------------------------------------------------------------
-
-
-# --- the invariant with a real file -----------------------------------------------------------
-
-
-# --- write failures ---------------------------------------------------------------------------
-
-
-# --- one failed summary per turn --------------------------------------------------------------
-
-
-# --- the notices and the record ---------------------------------------------------------------
-
-
-# --- a summary has to pay for itself ----------------------------------------------------------
-
-
-# --- the still-full warning, once --------------------------------------------------------------
 
 
 def over(call_id: str | None = None) -> list[ProviderEvent | Gate]:
@@ -129,16 +97,24 @@ def over(call_id: str | None = None) -> list[ProviderEvent | Gate]:
     return [*calls, Done(WINDOW, 100)]
 
 
-# --- AC13: Agent.compact() --------------------------------------------------------------------
-
-
-# --- AC12: interrupting the summary -----------------------------------------------------------
-
-
 async def cancel(task: asyncio.Task[None]) -> None:
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
 
 
-# --- the "compacting" signal for the UI: a summary takes about 10 s on a local model ---------------
+async def test_compact_folds_the_old_turns_into_a_capped_summary_and_keeps_the_last_ones(ctx: ToolContext) -> None:
+    # Bug caught: the summary replaces the kept turns, is never capped, or the history is left unchanged by /compact.
+    long_summary = "word " * 2000
+    agent, _, recorder = make_agent(ctx, [reply(TextDelta(long_summary))], keep_turns=2)
+    seed(agent, [m for i in range(4) for m in (Message("user", f"q{i}"), Message("assistant", f"a{i}"))])
+    events = Events()
+
+    await agent.compact(events)
+
+    assert [m.content for m in agent.history[1:]] == ["q2", "a2", "q3", "a3"]
+    summary = agent.history[0].content
+    assert summary.startswith(SUMMARY_PREFIX) and summary.endswith(SUMMARY_TRUNCATED)
+    assert summary == SUMMARY_PREFIX + cap_summary(long_summary, WINDOW) and len(summary) < len(long_summary)
+    assert any("ompact" in text or "ummar" in text for _, text in events.notices())
+    assert recorder.compactions

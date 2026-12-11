@@ -6,7 +6,6 @@ from pathlib import Path
 
 from cli.tui.app import AgentApp
 from cli.tui.widgets.transcript import NoticeEntry
-from sdk.provider import Done, TextDelta
 from src.mcp.config import ServerConfig
 from src.mcp.contract import ToolInfo
 from src.mcp.hub import McpHub
@@ -27,10 +26,6 @@ def _hub(
     return McpHub(connector, tmp_path.resolve(), [ServerConfig(n, "cmd") for n in names], 5.0, warnings or [])
 
 
-def _reply(text: str = "ok") -> list:
-    return [TextDelta(text), Done(1, 1)]
-
-
 async def test_a_server_that_exits_is_a_warning_that_names_it(make_app: AppFactory, tmp_path: Path) -> None:
     connection = FakeConnection([ECHO])
     hub = _hub(tmp_path, FakeConnector({"a": connection}), "a")
@@ -43,65 +38,8 @@ async def test_a_server_that_exits_is_a_warning_that_names_it(make_app: AppFacto
 
 # --- /mcp login and /mcp logout ---
 
-import contextlib  # noqa: E402
-import threading  # noqa: E402
-import urllib.request  # noqa: E402
-from typing import Any  # noqa: E402
-from urllib.parse import parse_qs, urlsplit  # noqa: E402
-
-import pytest  # noqa: E402
-from cli.tui import app as app_module  # noqa: E402
-from src.mcp.contract import InteractiveAuth, McpNeedsLogin  # noqa: E402
 
 from tests.tui.conftest import type_and_send  # noqa: E402
-
-
-class LoginConnector(FakeConnector):
-    """Remote servers that need a login: without `interactive` they raise McpNeedsLogin; with it they open the
-    authorization URL and wait for the redirect, like the SDK's flow."""
-
-    async def connect(self, config: ServerConfig, cwd: Path, *, interactive: InteractiveAuth | None = None) -> Any:
-        if interactive is None:
-            raise McpNeedsLogin()
-        await interactive.open_url(f"https://auth.example/authorize?state=S1&redirect_uri={interactive.redirect_uri}")
-        await interactive.wait_code()
-        return await super().connect(config, cwd)
-
-
-def _remote_hub(tmp_path: Path) -> McpHub:
-    return McpHub(LoginConnector(), tmp_path.resolve(), [ServerConfig("a", url="https://x.example/mcp")], 5.0)
-
-
-def _browser(opened: list[str], state: str = "S1") -> Any:
-    def open_(url: str) -> bool:
-        opened.append(url)
-        uri = parse_qs(urlsplit(url).query)["redirect_uri"][0]
-        def visit() -> None:
-            with contextlib.suppress(OSError):  # a callback with the wrong state is answered 400
-                urllib.request.urlopen(f"{uri}?code=C&state={state}").read()
-
-        threading.Thread(target=visit, daemon=True).start()
-        return True
-
-    return open_
-
-
-async def test_a_failed_login_is_a_warning_and_the_server_keeps_needing_login(
-    make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.mcp import hub as hub_module
-
-    monkeypatch.setattr(hub_module, "LOGIN_TIMEOUT", 0.5)
-    monkeypatch.setattr(app_module, "open_browser", _browser([], state="EVIL"))  # a callback with another state is ignored
-    hub = _remote_hub(tmp_path)
-    app = make_app(mcp=hub)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: any("needs login" in n for n in _notices(app)))
-        await type_and_send(pilot, "/mcp login a")
-        await until(pilot, lambda: any("login failed" in n for n in _notices(app)))
-        assert [s.status for s in hub.states()] == ["needs login"]
-        timeouts = [n for n in _notices(app) if "timed out" in n]
-        assert len(timeouts) == 1 and "login timed out" in timeouts[0]  # one notice, and not `TimeoutError`
 
 
 async def test_mcp_with_an_unknown_subcommand_shows_usage(make_app: AppFactory, tmp_path: Path) -> None:

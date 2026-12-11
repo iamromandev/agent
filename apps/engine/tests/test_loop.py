@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.provider import Done, ProviderEvent, ToolCall, ToolCallEvent
 from sdk.tools.base import Tool, ToolContext
 from src.events import (
     AgentEvent,
@@ -71,54 +71,7 @@ def reply(*events: ProviderEvent | Gate) -> list[ProviderEvent | Gate]:
     return [*events, Done(10, 5)]
 
 
-# --- AC6: the basic loop ---------------------------------------------------------------------
-
-
-# --- AC7: step limit -------------------------------------------------------------------------
-
-
-# --- AC10: bad calls -------------------------------------------------------------------------
-
-
-# --- NFR4: a failing tool never escapes ------------------------------------------------------
-
-
-# --- AC15: output limit ----------------------------------------------------------------------
-
-
-# --- AC17: approvals -------------------------------------------------------------------------
-
-
-# --- AC18: modes -----------------------------------------------------------------------------
-
-
-# --- AC5 loop part: provider errors ----------------------------------------------------------
-
-
-# --- N1: an approval answer that is not an allow is a denial ---------------------------------
-
-
-# --- N7: plan mode matches tool names exactly ------------------------------------------------
-
-
 # --- S3: one turn at a time ------------------------------------------------------------------
-
-
-# --- N4: a surprise never escapes run_turn ---------------------------------------------------
-
-
-class BreakingProvider:
-    """Breaks the provider contract: raises mid-stream instead of yielding ProviderError."""
-
-    model = "broken"
-    context_window = 2000
-
-    async def stream(self, messages: Any, tools: Any) -> Any:
-        yield TextDelta("half")
-        raise RuntimeError("socket exploded")
-
-    async def check(self) -> str | None:
-        return None
 
 
 async def test_a_cancel_during_multi_edit_writes_waits_for_all_of_them_then_interrupts(

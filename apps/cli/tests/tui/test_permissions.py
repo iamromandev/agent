@@ -98,12 +98,6 @@ async def _answer(pilot, option_id: str) -> None:
     await pilot.press("enter")
 
 
-def _tool_results(app: AgentApp) -> list[str]:
-    from sdk.provider import Message
-
-    return [m.content for m in app.agent.history if isinstance(m, Message) and m.role == "tool"]
-
-
 # the trust prompt
 
 
@@ -122,12 +116,3 @@ async def test_a_trust_error_notice_escapes_what_the_error_says(make_app: AppFac
         (notice,) = [n for n in _notices(app) if "could not remember" in n]
         assert "\\x1b[2J\\x0aleft" in notice
         assert "\x1b" not in notice
-
-
-# both prompts
-
-
-# warnings and /permissions
-
-
-# Always here, end to end

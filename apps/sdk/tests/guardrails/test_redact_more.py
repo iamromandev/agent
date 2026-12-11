@@ -67,10 +67,10 @@ def test_url_password_is_redacted(text: str, expected: str) -> None:
     assert count == expected.count(U)
 
 
-@pytest.mark.parametrize("text", URL_UNCHANGED)
-def test_url_without_password_is_unchanged(text: str) -> None:
+def test_url_without_password_is_unchanged() -> None:
     # Bug caught: an URL with a port, a user only, a template or a placeholder word is masked.
-    assert NONE.redact(text) == (text, 0)
+    changed = [text for text in URL_UNCHANGED if NONE.redact(text) != (text, 0)]
+    assert not changed, changed
 
 
 PARAM_REDACTED = [
@@ -141,10 +141,10 @@ def test_secret_parameter_is_redacted(text: str, expected: str) -> None:
     assert count == expected.count(P)
 
 
-@pytest.mark.parametrize("text", PARAM_UNCHANGED)
-def test_parameter_that_is_code_or_not_listed_is_unchanged(text: str) -> None:
+def test_parameter_that_is_code_or_not_listed_is_unchanged() -> None:
     # Bug caught: code reading a key, a template, a longer key or an unlisted name is masked.
-    assert NONE.redact(text) == (text, 0)
+    changed = [text for text in PARAM_UNCHANGED if NONE.redact(text) != (text, 0)]
+    assert not changed, changed
 
 
 NAMES = [
@@ -167,18 +167,16 @@ def _spellings(name: str) -> list[str]:
     return [name, name.upper(), "-".join(words), camel, "".join(words)]
 
 
-MATRIX = [
-    (f"{prefix}{spelling}", spelling)
-    for name in NAMES
-    for spelling in _spellings(name)
-    for prefix in ("", "x.", "GITHUB_", "my-")
-]
-
-
-@pytest.mark.parametrize(("key", "spelling"), MATRIX)
-def test_every_listed_name_matches_in_every_spelling(key: str, spelling: str) -> None:
+@pytest.mark.parametrize("name", NAMES)
+def test_every_listed_name_matches_in_every_spelling(name: str) -> None:
     # Bug caught: one spelling (camelCase, hyphenated, joined, or as the end of a longer key) slips through.
-    assert NONE.redact(f"{key}=abcdefgh12345678") == (f"{key}={P}", 1)
+    missed = []
+    for spelling in _spellings(name):
+        for prefix in ("", "x.", "GITHUB_", "my-"):
+            key = f"{prefix}{spelling}"
+            if NONE.redact(f"{key}=abcdefgh12345678") != (f"{key}={P}", 1):
+                missed.append(key)
+    assert not missed, missed
 
 
 def test_camel_case_boundary_after_lower_case_letter() -> None:
@@ -205,13 +203,14 @@ def test_earlier_kind_keeps_its_placeholder(text: str, expected: str) -> None:
     assert NONE.redact(text)[0] == expected
 
 
-@pytest.mark.parametrize(
-    "text", [t for t, _ in URL_REDACTED] + [t for t, _ in PARAM_REDACTED] + [t for t, _ in EARLIER_KINDS]
-)
-def test_redacting_twice_changes_nothing(text: str) -> None:
+def test_redacting_twice_changes_nothing() -> None:
     # Bug caught: a placeholder is read as a value and replaced again, or counted twice.
-    once, _ = NONE.redact(text)
-    assert NONE.redact(once) == (once, 0)
+    changed = []
+    for text in [t for t, _ in URL_REDACTED + PARAM_REDACTED + EARLIER_KINDS]:
+        once, _ = NONE.redact(text)
+        if NONE.redact(once) != (once, 0):
+            changed.append(text)
+    assert not changed, changed
 
 
 FRAGMENTS = [
@@ -255,11 +254,14 @@ def test_random_fragments_are_stable_under_a_second_redaction() -> None:
     # Bug caught: some mix of the new shapes leaves a second redaction something to change.
     rng = random.Random(0)
     with_env = Redactor({"ENVV": "ENVSECRET0123"})
+    unstable = []
     for _ in range(4000):
         text = "".join(rng.choice(FRAGMENTS) for _ in range(rng.randint(1, 12)))
         for redactor in (NONE, with_env):
             once, _ = redactor.redact(text)
-            assert redactor.redact(once)[0] == once, (text, once)
+            if redactor.redact(once)[0] != once:
+                unstable.append((text, once))
+    assert not unstable, unstable[:10]
 
 
 @pytest.mark.parametrize(
@@ -340,10 +342,10 @@ ORDINARY = [
 ]
 
 
-@pytest.mark.parametrize("text", ORDINARY)
-def test_ordinary_code_and_prose_is_unchanged(text: str) -> None:
+def test_ordinary_code_and_prose_is_unchanged() -> None:
     # Bug caught: code that builds URLs and parameters from variables is masked.
-    assert NONE.redact(text) == (text, 0)
+    changed = [text for text in ORDINARY if NONE.redact(text) != (text, 0)]
+    assert not changed, changed
 
 
 # Source lines the new passes legitimately change, with the reason. Empty: none was found.

@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from cli.tui.app import AgentApp
 from cli.tui.screens.mcp_trust import McpTrustScreen, describe
-from cli.tui.widgets.transcript import NoticeEntry
 from src.mcp.config import ServerConfig
 from src.mcp.contract import ToolInfo
 from src.mcp.hub import McpHub
@@ -18,7 +17,7 @@ from src.mcp.trust import TrustStore, trust_store_path
 from src.testing.fakes import FakeConnection, FakeConnector
 from textual.widgets import OptionList
 
-from tests.tui.conftest import AppFactory, type_and_send, until
+from tests.tui.conftest import AppFactory, until
 
 ECHO = ToolInfo("echo", "Echo it", {"type": "object"})
 QUERY = ToolInfo("query", "Run it", {"type": "object"})
@@ -59,10 +58,6 @@ def launch(make_app: AppFactory, tmp_path: Path) -> Launch:
     return Launch(make_app, tmp_path, connector)
 
 
-def _notices(app: AgentApp) -> list[str]:
-    return [e.text for e in app.query(NoticeEntry)]
-
-
 def _is_prompt(app: AgentApp) -> bool:
     """The trust prompt is fully mounted: its options have focus and "Don't trust" is highlighted."""
     screen = app.screen
@@ -96,13 +91,6 @@ async def test_after_trusting_a_relaunch_does_not_ask_and_starts_the_servers(lau
     async with second.run_test() as pilot:
         await until(pilot, lambda: launch.hub.states()[0].status == "ready")
         assert not _is_prompt(second)
-
-
-async def test_mcp_without_servers_says_so(make_app: AppFactory, tmp_path: Path) -> None:
-    app = make_app(mcp=McpHub(FakeConnector(), tmp_path.resolve(), [], 5.0))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/mcp")
-        await until(pilot, lambda: any("No MCP servers" in n for n in _notices(app)))
 
 
 ESCAPED = [

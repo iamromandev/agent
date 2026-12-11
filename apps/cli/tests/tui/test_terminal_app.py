@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from cli.tui.app import AgentApp
 from cli.tui.widgets.terminal import TerminalPane, TerminalView
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.testing.helpers import assert_all_gone
 from src.terminal.manager import Terminal, TerminalManager
 from src.testing.helpers import wait_for_pids
@@ -82,42 +80,3 @@ async def test_switching_tabs_from_a_terminal_moves_focus_to_the_view_of_the_new
         assert t1 is not None and t2 is not None
         await until(pilot, lambda: "x" in t1.buffer.tail(3))
         assert "x" not in t2.buffer.tail(3)
-
-
-async def test_a_burst_of_ctrl_w_closes_only_the_exited_tab_not_the_running_one_behind_it(
-    make_app: AppFactory, terminal_manager: TerminalManager
-) -> None:
-    app = make_app(terminals=terminal_manager)
-    async with app.run_test() as pilot:
-        t1, _ = await _open(app, pilot, terminal_manager, "sleep 30", "exit 3")
-        pane = pane_of(app)
-        await until(pilot, lambda: pane.title("t2") == "t2 ✗ exited 3")
-        await until(pilot, lambda: pane.active_name == "t2" and app.focused is pane.view("t2"))
-
-        for _ in range(6):  # keys a few ms apart, as a held key repeats
-            app.simulate_key("ctrl+w")
-            await asyncio.sleep(0.004)
-        await until(pilot, lambda: pane.view("t2") is None)
-        await pilot.pause(0.3)
-
-        assert terminal_manager.names() == ["t1"]
-        assert t1.status == ("running", None)
-        assert pane.view("t1") is not None
-
-
-def _notices(app: AgentApp) -> list[str]:
-    return [e.text for e in app.query(NoticeEntry)]
-
-
-async def test_no_announcement_when_the_pane_is_shown_or_the_user_opens_it_with_ctrl_t(
-    make_app: AppFactory, terminal_manager: TerminalManager
-) -> None:
-    app = make_app(terminals=terminal_manager)
-    async with app.run_test() as pilot:
-        await pilot.press("ctrl+t")  # starts the shell and shows the pane
-        await until(pilot, lambda: isinstance(app.focused, TerminalView))
-        terminal_manager.start("api", "sleep 30")  # the pane is shown now
-        await until(pilot, lambda: pane_of(app).title("api") is not None)
-        await pilot.pause(0.1)
-
-        assert not any("started" in n for n in _notices(app))

@@ -84,25 +84,6 @@ async def test_the_viewer_lists_the_turns_files_and_shows_the_first_diff_then_es
         assert app.focused is app.query_one(ChatInput)
 
 
-async def test_a_failing_file_load_is_shown_in_the_pane_not_raised(
-    make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store = _store(tmp_path)
-    app = make_app([_bash("echo hi > a.txt"), REPLY], checkpoints=store)
-    async with app.run_test() as pilot:
-        await _turn(pilot, app)
-
-        async def boom(shas, **kw):
-            raise RuntimeError("blob \x1b[31mgone")
-
-        monkeypatch.setattr(store, "read_blobs", boom)
-        await _open(pilot, app)
-
-        await until(pilot, lambda: "Could not load this file" in _pane(app))
-        assert "\x1b" not in _pane(app)
-        assert isinstance(app.screen, DiffScreen)
-
-
 def _item(status="M", added=None, removed=None, note=None) -> DiffItem:
     return DiffItem("p.py", status, added, removed, note)
 

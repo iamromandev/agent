@@ -49,9 +49,6 @@ async def test_stored_tokens_connect_and_are_sent(tmp_path: Path, ws: Path) -> N
         assert "Bearer AT-NEW" in remote.received("authorization")
 
 
-# --- login and logout through the hub (R9, R10, NFR2) ---
-
-
 async def make_hub(remote_url: str, ws: Path, store: OAuthStore) -> McpHub:
     hub = McpHub(SdkConnector(oauth=store), ws, [config(remote_url)], 5, start_timeout=10, oauth=store)
     hub.start()

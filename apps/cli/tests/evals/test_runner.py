@@ -17,12 +17,6 @@ def _snapshot(root: Path) -> dict[str, tuple[bool, float]]:
     return {str(p.relative_to(root)): (p.is_dir(), p.stat().st_mtime_ns) for p in root.rglob("*")}
 
 
-# options
-
-
-# reachable
-
-
 # run_task
 
 

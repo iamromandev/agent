@@ -163,22 +163,6 @@ class ChoosingApprover:
         return ApplyDecision(self.choose(request))
 
 
-class BlockingApprover:
-    """An Approver that records the request, then waits until released (default: forever)."""
-
-    def __init__(self, answer: Decision | None = None) -> None:
-        self.answer = answer or Decision(Choice.ONCE)
-        self.requests: list[ApprovalRequest] = []
-        self.asked = asyncio.Event()  # set once a request is waiting
-        self.release = asyncio.Event()
-
-    async def ask(self, request: ApprovalRequest) -> Decision:
-        self.requests.append(request)
-        self.asked.set()
-        await self.release.wait()
-        return self.answer
-
-
 @dataclass(frozen=True)
 class RecordedCompaction:
     history: list[Message]

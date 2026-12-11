@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
 from src.skills.loader import FILE, builtin_skills_dir, parse_skill
 
 NAMES = ["commit", "debug", "tdd"]
@@ -29,7 +28,6 @@ KNOWN = {
 }
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_ac6_bodies_name_only_known_words_in_backticks(name: str) -> None:
-    ticked = set(re.findall(r"`(\S+)`", body_of(name)))
-    assert not ticked - TOOLS - KNOWN
+def test_ac6_bodies_name_only_known_words_in_backticks() -> None:
+    unknown = {name: bad for name in NAMES if (bad := set(re.findall(r"`(\S+)`", body_of(name))) - TOOLS - KNOWN)}
+    assert not unknown, unknown

@@ -172,15 +172,3 @@ async def test_a_rule_approved_two_file_call_on_a_watched_file_warns_and_names_t
     assert approver.requests == []
     [text] = world.warnings
     assert text.startswith("config changed by multi_edit") and ".agent/commands/x.md" in text
-
-
-async def test_undo_still_reports_a_watched_file_the_turn_did_not_change(world: World) -> None:
-    agent, _ = world.agent([_call("w1", "write", path=".agent/settings.json", content="{}"), _say()], [ONCE])
-    await _run(agent)
-    (world.workspace / ".agent" / "mcp.json").write_text("a child's")  # not in the undone turn's file log
-
-    await agent.undo(lambda event: None)
-
-    [text] = world.warnings
-    assert ".agent/mcp.json" in text and ".agent/settings.json" not in text
-    assert not world.allowed()

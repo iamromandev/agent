@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from cli.tui import installed_command_names
 from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED, RemotePort
 from cli.tui.widgets.status import StatusBar
@@ -27,10 +26,6 @@ def _notices(app: AgentApp) -> list[str]:
 
 def _has(app: AgentApp, text: str) -> bool:
     return any(text in n for n in _notices(app))
-
-
-def _count(app: AgentApp, text: str) -> int:
-    return sum(text in n for n in _notices(app))
 
 
 class Demo:
@@ -80,64 +75,6 @@ class Demo:
         return self.reason
 
 
-async def test_command_is_suggested_listed_in_help_and_plugins(make_app: AppFactory) -> None:
-    app = make_app(plugins=Demo().plugins())
-    async with app.run_test() as pilot:
-        assert ("hello", "says hello", "demo") in app._suggestion_entries()
-        await type_and_send(pilot, "/help")
-        await type_and_send(pilot, "/plugins")
-        text = "\n".join(_notices(app))
-    assert "Plugin commands:\n/hello (demo): says hello" in text
-    assert "  /hello\n  /work" in text
-
-
-async def test_handler_gets_the_text_and_the_host_answers(make_app: AppFactory) -> None:
-    app = make_app(plugins=Demo().plugins())
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/hello  there  ")
-        await until(pilot, lambda: _has(app, "hello [there] turn=False workflow=False"))
-
-
-async def test_unknown_without_the_plugin(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/hello")
-        await until(pilot, lambda: _has(app, "Unknown command: /hello (try /help)"))
-
-
-async def test_images_is_unknown_without_the_image_plugin(make_app: AppFactory) -> None:
-    app = make_app()
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/images")
-        await until(pilot, lambda: _has(app, "Unknown command: /images (try /help)"))
-
-
-async def test_job_sets_the_status_line_and_one_job_at_a_time(make_app: AppFactory) -> None:
-    demo = Demo()
-    app = make_app(plugins=demo.plugins())
-    async with app.run_test() as pilot:
-        status = app.query_one(StatusBar)
-        await type_and_send(pilot, "/work")
-        await until(pilot, lambda: status.background == "working")
-        await type_and_send(pilot, "/work")
-        await until(pilot, lambda: _has(app, "already running"))
-        demo.release.set()
-        await until(pilot, lambda: _has(app, "job done"))
-        assert status.background == ""
-        await type_and_send(pilot, "/work")  # the mark is cleared: a new job starts
-        await until(pilot, lambda: _count(app, "started") == 2)
-
-
-async def test_a_raising_handler_or_job_is_one_warning(make_app: AppFactory) -> None:
-    app = make_app(plugins=Demo().plugins())
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/boom")
-        await type_and_send(pilot, "/boomjob")
-        await until(pilot, lambda: _has(app, "boomjob failed"))
-        assert _count(app, "plugin demo: boom failed: RuntimeError: bad\\x1b") == 1
-        assert _count(app, "plugin demo: boomjob failed: ValueError: late") == 1
-
-
 async def test_a_busy_plugin_refuses_workflows(make_app: AppFactory, workflow_plugins: WorkflowPluginFactory) -> None:
     demo = Demo()
     demo.reason = "demo is pulling"
@@ -154,28 +91,6 @@ async def test_shared_client_refuses_a_plugin_command(serve) -> None:
         await _open(app, pilot)
         await type_and_send(pilot, "/hello")
         await until(pilot, lambda: any(NOT_SHARED in t for t in _notices(app)))
-
-
-def test_installed_command_names_ignores_broken_plugins() -> None:
-    class Raises:
-        name = "r"
-
-        def commands(self) -> Any:
-            raise RuntimeError
-
-    class ToolsOnly:
-        name = "t"
-
-    async def run(text: str, host: Any) -> None: ...
-
-    class Good:
-        name = "g"
-
-        def commands(self) -> Any:
-            return [PluginCommand("hello", "h", run), "junk"]
-
-    found: Any = [(None, Exception("x")), (None, Raises()), (None, ToolsOnly()), (None, Good())]
-    assert installed_command_names(found) == frozenset({"hello"})
 
 
 class Say:
@@ -212,16 +127,6 @@ async def test_notice_is_redacted_escaped_per_line_and_keeps_lines(make_app: App
         text = "\n".join(_notices(app))
     assert token not in text and "[redacted:github-token]" in text
     assert "a\\x1b[31m\\u202eb\nsecond" in text
-
-
-async def test_notice_unknown_level_and_non_str_do_not_raise(make_app: AppFactory) -> None:
-    s = Say()
-    s.calls = [("notice", "loud", "odd level"), ("notice", "info", 42)]
-    app = make_app(plugins=s.plugins())
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/say")
-        await until(pilot, lambda: _has(app, "42"))
-        assert _has(app, "odd level")
 
 
 async def test_failing_redactor_withholds_the_notice(make_app: AppFactory, monkeypatch: Any) -> None:

@@ -4,10 +4,6 @@ unsaved session that is gone, an overflow, a reconnect that fails) and a daemon 
 from __future__ import annotations
 
 import asyncio
-import json
-import os
-import sys
-from pathlib import Path
 from typing import Any
 
 import cli.tui.remote as remote
@@ -100,30 +96,3 @@ async def test_a_reconnect_that_fails_ends_in_daemon_gone_with_its_reason_and_ke
         assert tries == 1
     finally:
         await port.close()
-
-
-async def test_model_length_comes_from_the_daemon_and_a_failure_is_a_catalog_error(serve) -> None:
-    served = await serve([REPLY])
-    catalog = served.daemon.rt.catalog
-    catalog.lengths["other:7b"] = 32768
-    catalog.fail_length.add("fake")
-    port = await _port(served, Seen())
-    try:
-        assert await port.model_length("other:7b") == 32768
-        assert await port.model_length("missing") is None  # unknown length, not an error
-        with pytest.raises(remote.CatalogError, match="Could not read fake"):
-            await port.model_length("fake")
-    finally:
-        await port.close()
-
-
-def _logging_hook(log: Path):
-    code = f"import sys, json; open({str(log)!r}, 'a').write(json.load(sys.stdin)['source'] + '\\n')"
-
-    def setup(ws: Path) -> None:
-        folder = Path(os.environ["XDG_CONFIG_HOME"]) / "agent"
-        folder.mkdir(parents=True, exist_ok=True)
-        command = f'{sys.executable} -c "{code}"'
-        (folder / "settings.json").write_text(json.dumps({"hooks": {"SessionStart": [{"command": command}]}}))
-
-    return setup

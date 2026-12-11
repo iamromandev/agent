@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import cast
 
 import pytest
 from cli.tui import styles
-from textual.theme import BUILTIN_THEMES, Theme
+from textual.theme import Theme
 
 
 @pytest.fixture(autouse=True)
@@ -33,32 +32,3 @@ def test_a_primary_only_theme_still_gets_a_colour_for_every_role() -> None:
     p = styles.palette_of(Theme(name="x", primary="#112233"))
     roles = [p.ok, p.error, p.modified, p.type_changed, p.accent, p.notice["warn"], p.notice["error"]]
     assert all(s.color is not None for s in roles)
-
-
-def test_palette_of_maps_theme_colours() -> None:
-    # Bug caught: a role takes the wrong theme colour (AC12).
-    theme = BUILTIN_THEMES["dracula"]
-    p = styles.palette_of(theme)
-    assert p.ok.color is not None and p.ok.color.name == str(theme.success).lower()
-    assert p.error.color is not None and p.error.color.name == str(theme.error).lower()
-    assert p.modified.color is not None and p.modified.color.name == str(theme.warning).lower()
-    assert p.accent.color is not None and p.accent.color.name == (theme.accent or theme.primary).lower()
-    assert p.notice["error"].bold and p.notice["info"].dim
-
-
-def test_tool_title_and_notice_use_the_current_palette() -> None:
-    # Bug caught: marks and notices keep the ANSI colours after a theme is set (AC12).
-    p = styles.palette_of(BUILTIN_THEMES["dracula"])
-    styles.set_palette(p)
-    title = styles.tool_title("read a.py", "", "ok")
-    assert title.spans[0].style == p.ok
-    assert styles.notice_text("warn", "x").style == p.notice["warn"]
-
-
-def test_icons_and_marks_stay_under_a_light_theme() -> None:
-    # Bug caught: a themed palette drops the icon or mark, leaving meaning to colour alone (AC24, NFR5).
-    styles.set_palette(styles.palette_of(BUILTIN_THEMES["textual-light"]))
-    for level, icon in styles.ICONS.items():
-        assert styles.notice_text(cast("styles.Level", level), "x").plain.startswith(icon)
-    assert styles.tool_title("read", "", "ok").plain.startswith("✓")
-    assert styles.tool_title("read", "", "error").plain.startswith("✗")

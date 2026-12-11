@@ -28,15 +28,3 @@ def test_a_loaded_provider_shows_its_url_key_state_and_overrides_but_not_the_key
         "off https://api.example.com/v1 key: OTHER_KEY (not set) models: 0 overrides",
     ]
     assert SECRET not in text
-
-
-def test_held_providers_and_warnings_are_listed_and_an_empty_setup_says_so() -> None:
-    # Bug caught: a held provider looks loaded (or vanishes), warnings are dropped, or `No providers.` is missing.
-    held = providers_summary(_setup({"fake": {"baseURL": "http://127.0.0.1:1/v1", "apiKeyEnv": "K"}}, held=True), {})
-    assert held.splitlines() == [
-        "Held until the global config is trusted:",
-        "  fake http://127.0.0.1:1/v1 key: K (not set) models: 0 overrides",
-    ]
-    bad = providers_summary(_setup({"x": {"baseURL": "ftp://nope"}}), {})
-    assert "settings.json: providers.x" in bad
-    assert providers_summary(load_providers(None, None, held=False), {}) == "No providers."

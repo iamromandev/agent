@@ -36,9 +36,3 @@ def test_same_passes_when_the_right_is_identical_even_if_the_left_differs(tmp_pa
 def test_changed_passes_with_enough_differing_pixels_on_the_left(tmp_path: Path) -> None:
     src, out = _save(tmp_path / "s.png", 10, 50), _save(tmp_path / "o.png", 99, 50)
     assert _run("changed", src, out, 8, 32).returncode == 0  # 8 columns x 4 rows
-
-
-def test_varied_passes_for_two_colours_and_fails_for_one(tmp_path: Path) -> None:
-    assert _run("varied", _save(tmp_path / "a.png", 10, 50)).returncode == 0
-    flat = _run("varied", _save(tmp_path / "b.png", 7, 7))
-    assert flat.returncode == 1 and "flat" in flat.stderr

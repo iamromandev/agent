@@ -18,9 +18,6 @@ def _write(path: Path, data: object) -> bytes:
     return raw
 
 
-DEEP = b"[" * 200_000 + b"]" * 200_000
-
-
 # add_allow
 
 

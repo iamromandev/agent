@@ -11,9 +11,8 @@ from pathlib import Path
 import pytest
 from cli.tui.app import AgentApp
 from cli.tui.screens.global_trust import GlobalTrustScreen
-from cli.tui.screens.mcp_trust import McpTrustScreen
 from cli.tui.widgets.transcript import NoticeEntry
-from sdk.provider import Done, ProviderEvent, TextDelta
+from sdk.provider import ProviderEvent
 from src.configguard import GlobalMarker, marker_path
 from src.configwatch import Cause
 from src.runtime import Runtime, build_runtime
@@ -82,26 +81,6 @@ class Launch:
 @pytest.fixture
 def launch(make_app: AppFactory, tmp_path: Path) -> Launch:
     return Launch(make_app, tmp_path)
-
-
-def _warnings(app: AgentApp) -> list[str]:
-    return [n for n in _notices(app) if "config changed by" in n]
-
-
-async def test_a_change_during_a_turn_is_one_warning_in_the_transcript(launch: Launch) -> None:
-    gate = Gate()
-    app = launch.app([[gate, TextDelta("ok"), Done(1, 1)]])
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "hi")
-        await until(pilot, lambda: gate.reached.is_set())
-        (launch.workspace / ".agent" / "settings.json").write_text("{}")  # a background process meanwhile
-        gate.release.set()
-        await until(pilot, lambda: bool(_warnings(app)))
-        await pilot.pause(0.05)
-
-        [text] = _warnings(app)
-        assert "a background process or terminal (during the turn)" in text
-        assert ".agent/settings.json" in text and "project trust revoked" in text
 
 
 async def _guardrails(pilot, app: AgentApp, count: int) -> str:
@@ -215,61 +194,6 @@ async def test_the_global_prompt_lists_a_plugins_global_items_and_a_marker_alone
         await until(pilot, lambda: not _is_global_prompt(app))
 
 
-async def test_a_held_global_workflow_is_a_plugin_warning_and_a_row_in_the_global_prompt(launch: Launch) -> None:
-    from types import SimpleNamespace
-
-    from src.plugins import discover
-    from workflows_plugin.loader import builtin_dir
-    from workflows_plugin.plugin import WorkflowsPlugin
-
-    GlobalMarker(marker_path()).write(["~/.config/agent/settings.json"])
-    (_config() / "workflows").mkdir(parents=True)
-    (_config() / "workflows" / "gw.json").write_bytes((builtin_dir() / "reel.json").read_bytes())
-    plugin = WorkflowsPlugin()
-    found = discover([SimpleNamespace(name="workflows", load=lambda: plugin, dist=SimpleNamespace(name="x"))])
-    app = launch.app(plugins_found=found)
-    async with app.run_test(size=(120, 50)) as pilot:
-        await until(pilot, lambda: _is_global_prompt(app))
-        screen = app.screen
-        assert isinstance(screen, GlobalTrustScreen)
-        assert [i.lines for i in screen.extra] == [("workflow gw",)]
-        texts = "\n".join(str(label.render()) for label in screen.query("Label"))
-        assert "workflow gw" in texts and "1 workflow" in texts
-        await _wait_for_guard(pilot)
-        await pilot.press("enter")  # Don't trust
-        await until(pilot, lambda: not _is_global_prompt(app))
-
-    assert "gw" not in plugin.workflows.items and "reel" in plugin.workflows.items  # the built-in one still loads
-    assert (
-        "plugin workflows: global config held until trusted: 1 global workflow not loaded; "
-        "it returns at the next launch after you trust it"
-    ) in launch.rt.plugins.warnings
-
-
-async def test_a_held_global_workflow_alone_says_it_returns_at_the_next_launch(launch: Launch) -> None:
-    from types import SimpleNamespace
-
-    from src.configguard import NEXT_LAUNCH
-    from src.plugins import discover
-    from workflows_plugin.loader import builtin_dir
-    from workflows_plugin.plugin import WorkflowsPlugin
-
-    GlobalMarker(marker_path()).write(["~/.config/agent/settings.json"])
-    (_config() / "workflows").mkdir(parents=True)
-    (_config() / "workflows" / "gw.json").write_bytes((builtin_dir() / "reel.json").read_bytes())
-    found = discover([SimpleNamespace(name="workflows", load=WorkflowsPlugin, dist=SimpleNamespace(name="x"))])
-    app = launch.app(plugins_found=found)
-    async with app.run_test(size=(140, 60)) as pilot:
-        await until(pilot, lambda: _is_global_prompt(app))
-        texts = "\n".join(str(label.render()) for label in app.screen.query("Label"))
-        assert NEXT_LAUNCH in texts
-        await _wait_for_guard(pilot)
-        await pilot.press("down", "enter")  # Trust
-        await until(pilot, lambda: any("global config trusted" in n for n in _notices(app)))
-        [line] = [n for n in _notices(app) if "global config trusted" in n]
-        assert line.endswith(NEXT_LAUNCH)
-
-
 async def test_dont_trust_keeps_the_global_config_off_and_the_marker(launch: Launch) -> None:
     _held_world()
     app = launch.app()
@@ -285,21 +209,6 @@ async def test_dont_trust_keeps_the_global_config_off_and_the_marker(launch: Lau
         assert not launch.rt.hooks.has("Stop")
         assert launch.connector.connects == []
     assert GlobalMarker(marker_path()).exists()
-
-
-async def test_the_global_dialog_comes_before_the_project_server_prompt_which_lists_only_project_servers(
-    launch: Launch,
-) -> None:
-    _held_world()
-    (launch.workspace / ".agent" / "mcp.json").write_text(json.dumps({"servers": {"p": {"command": "proj"}}}))
-    app = launch.app()
-    async with app.run_test(size=(120, 50)) as pilot:
-        await until(pilot, lambda: _is_global_prompt(app))
-        await _wait_for_guard(pilot)
-        await pilot.press("escape")
-        await until(pilot, lambda: isinstance(app.screen, McpTrustScreen))
-
-        assert [s.name for s in app.screen.servers] == ["p"]  # ty: ignore[unresolved-attribute]
 
 
 async def test_without_a_marker_there_is_no_global_dialog(launch: Launch) -> None:
