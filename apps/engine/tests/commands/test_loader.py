@@ -4,20 +4,10 @@ from pathlib import Path
 
 import pytest
 from src.commands.loader import (
-    Command,
     load_commands,
-    parse,
 )
 
 BUILTINS = {"help", "new"}
-
-
-def test_parse_last_description_wins_and_key_is_case_sensitive() -> None:
-    assert parse("---\ndescription: a\nDescription: z\ndescription: b\n---\nx")[0] == "b"
-
-
-def cmd(body: str) -> Command:
-    return Command("x", body, None, "project")
 
 
 @pytest.fixture

@@ -20,15 +20,6 @@ def protected(home: Path, *extra: str) -> ProtectedPaths:
     return ProtectedPaths(home, extra)
 
 
-# --- the same file under another spelling (firmlinks, hard links, Unicode forms) -------
-
-
-# --- settings patterns that name a folder ----------------------------------------------
-
-
-# --- the open file itself (a path can change between a check and the open) --------------
-
-
 # --- scan bounds, workspace names, trimmed patterns, second home -----------------------
 
 

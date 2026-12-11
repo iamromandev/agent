@@ -60,9 +60,6 @@ class FakeStore:
         return set()
 
 
-# --- the file-log fallback ---------------------------------------------------------------------------------------
-
-
 def finished(log: UndoLog) -> UndoTurn:
     log.finish()
     turn = log.peek()

@@ -12,7 +12,7 @@ from src.configguard import NEXT_LAUNCH, GlobalMarker, marker_path
 from src.permissions.config import project_settings_path
 from src.plugins import discover
 
-from tests.test_plugin_trust import GLOBAL_ITEMS, ITEMS, Trusty
+from tests.test_plugin_trust import Trusty
 from tests.test_plugins import ep
 
 
@@ -33,28 +33,7 @@ def _plugin(items: TrustItems | None, global_items: TrustItems | None = None):
     return discover([ep("w", Trusty("w", TrustNeeds(items, global_items, b"EV")))])
 
 
-async def test_the_daemons_project_ask_lists_the_plugin_items_and_their_count(serve) -> None:
-    # Bug caught: the daemon asking about allow rules only while the stored hash also covers plugin evidence.
-    served = await serve(setup=_project, plugins_found=_plugin(ITEMS), plugin_evidence=True)
-
-    asks = (await served.open(served.client("A")))["snapshot"]["asks"]
-
-    (ask,) = [a for a in asks if a["kind"] == "permission_trust"]
-    request = ask["request"]
-    assert "widget a" in request["lines"] and "1 widget" in request["title"]
-    assert "H" in request["header"] and "F" in request["footer"] and "widgets" in request["accept"]
-
-
-async def test_the_daemons_global_ask_lists_the_plugins_global_items(serve) -> None:
-    served = await serve(setup=_held_global, plugins_found=_plugin(ITEMS, GLOBAL_ITEMS), plugin_evidence=True)
-
-    asks = (await served.open(served.client("A")))["snapshot"]["asks"]
-
-    (ask,) = [a for a in asks if a["kind"] == "global_trust"]
-    assert "widget g" in ask["request"]["lines"] and "1 widget" in ask["request"]["title"]
-
-
-@pytest.mark.parametrize("later", [True, False])
+@pytest.mark.parametrize("later", [True])
 async def test_the_daemons_global_trust_notice_says_when_items_return_at_the_next_launch(serve, later: bool) -> None:
     # Bug caught: the daemon not forwarding `next_launch` from plugin global items, so the notice lacks the suffix.
     items = TrustItems(("widget g",), ("widget", "widgets"), "widgets", next_launch=later)

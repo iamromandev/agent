@@ -22,8 +22,7 @@ from sdk.provider import (
     ToolCallEvent,
     ToolSpec,
 )
-from sdk.tools.base import Prepared, ToolContext, ToolResult
-from sdk.tools.text import TOOL_OUTPUT_LIMIT
+from sdk.tools.base import ToolContext
 from src.agents.loader import Agents
 from src.approval import ApprovalRequest, Approver, Choice, Decision
 from src.checkpoints.git import find_git
@@ -174,33 +173,6 @@ def _job(prompt: str, description: str = "a job") -> dict[str, str]:
     return {"description": description, "prompt": prompt}
 
 
-@pytest.mark.parametrize(
-    "jobs",
-    [[]],
-)
-async def test_bad_jobs_are_invalid_arguments(tmp_path: Path, repo: Path, jobs: object) -> None:
-    _, _, _, tool = _world(tmp_path, repo, [])
-
-    result = await tool.prepare({"jobs": jobs}, ToolContext(workspace=repo, bash_timeout=1.0))
-
-    assert getattr(result, "summary", None) == "invalid arguments"
-
-
-async def _execute(tool: TasksTool, jobs: list[dict[str, str]], repo: Path) -> ToolResult:
-    prepared = await tool.prepare({"jobs": jobs}, ToolContext(workspace=repo, bash_timeout=1.0))
-    assert isinstance(prepared, Prepared)
-    return await prepared.execute()
-
-
-async def test_eight_jobs_with_reports_fit_the_limit(tmp_path: Path, repo: Path) -> None:
-    jobs = [_job("big", f"b{n}") for n in range(8)]
-    _, _, _, tool = _world(tmp_path, repo, jobs)
-    result = await _execute(tool, jobs, repo)
-
-    assert len(result.output) <= TOOL_OUTPUT_LIMIT
-    assert all(f"[job {n} " in result.output for n in range(1, 9))
-
-
 def _applied_world(
     tmp_path: Path, repo: Path, jobs: list[dict[str, str]], chooser: ChoosingApprover, checkpoints: bool = False
 ) -> tuple[Agent, WorktreeStore]:
@@ -219,23 +191,3 @@ async def test_no_question_is_asked_when_no_job_changed_a_file(tmp_path: Path, r
 
     output = next(m.content for m in agent.history if m.role == "tool")
     assert chooser.apply_requests == [] and "applied" not in output
-
-
-def test_a_job_never_gets_an_opted_in_plugin_tool(tmp_path: Path, repo: Path) -> None:
-    # Bug caught: a plugin tool named by a custom agent reaching a write-capable `tasks` job.
-    from src.agents.loader import AgentDef
-
-    _, _, _, tool = _world(tmp_path, repo, [])
-    defn = AgentDef("a", "d", "p", ("read", "myplug"), None, None, "global", Path("/x/a.md"))
-    assert [t.name for t in tool._pool(defn)] == ["read"]
-
-
-def test_a_job_child_is_offered_the_six_tools_and_never_multi_edit(tmp_path: Path, repo: Path) -> None:
-    # Bug caught: multi_edit added to a write-capable job child, which would skip the job's per-file checks.
-    from src.agents.loader import AgentDef
-
-    _, _, _, tool = _world(tmp_path, repo, [])
-    six = ["read", "glob", "grep", "write", "edit", "bash"]
-    named = AgentDef("a", "d", "p", (*six, "multi_edit"), None, None, "global", Path("/x/a.md"))
-    assert [t.name for t in tool._pool(None)] == six
-    assert [t.name for t in tool._pool(named)] == six

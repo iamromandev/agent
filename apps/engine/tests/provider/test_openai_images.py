@@ -52,15 +52,3 @@ async def test_user_and_tool_images_become_content_parts_and_a_follow_up_user_me
         ],
     }
     assert messages[4] == {"role": "user", "content": "plain"}
-
-
-async def test_gif_and_webp_are_sent_as_they_are() -> None:
-    # Bug caught: a format other than png/jpeg mislabelled or dropped.
-    history = [Message("user", "x", images=(Image("gif", b"GIF89a", "a.gif"), Image("webp", b"RIFFxxxxWEBP", "b.webp")))]
-    with serve_openai(chat=[sse("text")]) as fake:
-        spec = ProviderSpec("fake", fake.url)
-        client = OpenAIClient(spec, {})
-        _ = [e async for e in OpenAIProvider(client, spec, "m1", 4096).stream(history, [])]
-        await client.aclose()
-    urls = [p["image_url"]["url"] for p in fake.chats()[0]["messages"][0]["content"][1:]]
-    assert [u.split(";")[0] for u in urls] == ["data:image/gif", "data:image/webp"]

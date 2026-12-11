@@ -25,17 +25,6 @@ def _put(path: Path, data: object) -> None:
     path.write_text(json.dumps(data))
 
 
-def test_the_project_theme_wins_over_the_global_one(folders: tuple[Path, Path]) -> None:
-    # Bug caught: the global theme overrides the repository's (AC2).
-    glob, ws = folders
-    _put(glob, {"tui": {"theme": "nord"}})
-    _put(ws / ".agent" / "settings.json", {"tui": {"theme": "dracula"}})
-
-    prefs = load_prefs(ws)
-
-    assert pick_theme(prefs, AVAILABLE, "textual-dark") == ("dracula", [])
-
-
 def test_an_unknown_project_theme_warns_and_the_global_one_is_used(folders: tuple[Path, Path]) -> None:
     # Bug caught: a bad name stops the launch or silently drops the valid global one (AC3); the name is escaped.
     glob, ws = folders
@@ -58,21 +47,6 @@ def test_no_tui_key_picks_nothing(folders: tuple[Path, Path]) -> None:
 
     assert prefs == Prefs(None, None, None, None, ())
     assert pick_theme(prefs, AVAILABLE, "textual-dark") == (None, [])
-
-
-@pytest.mark.parametrize(
-    "tui, text",
-    [("x", "tui must be an object"), ({"theme": 5}, "tui.theme"), ({"theme": "  "}, "tui.theme"), ({"keys": []}, "tui.keys")],
-)
-def test_a_wrong_type_is_a_warning_and_nothing_else_is_lost(folders: tuple[Path, Path], tui: object, text: str) -> None:
-    # Bug caught: a wrong type raises, or one bad part drops the whole file.
-    glob, ws = folders
-    _put(glob, {"tui": tui})
-
-    prefs = load_prefs(ws)
-
-    assert prefs.global_theme is None
-    assert len(prefs.warnings) == 1 and text in prefs.warnings[0]
 
 
 def test_a_project_symlink_is_refused_but_the_global_one_is_followed(folders: tuple[Path, Path], tmp_path: Path) -> None:

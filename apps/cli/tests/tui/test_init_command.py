@@ -16,10 +16,6 @@ def _notices(app) -> list[str]:
     return [e.text for e in app.query(NoticeEntry)]
 
 
-def _last_user(app) -> str:
-    return scripted(app).requests[0][0][-1].content
-
-
 async def test_an_error_building_the_prompt_is_a_notice_and_starts_nothing(
     make_app: AppFactory, monkeypatch
 ) -> None:

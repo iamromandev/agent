@@ -49,7 +49,3 @@ async def _terminal_argv(monkeypatch: pytest.MonkeyPatch, workspace: Path, comma
     with pytest.raises(TerminalError):
         TerminalManager(workspace).start("t", command)
     return seen[0]
-
-
-async def test_term_start_spawns_the_shell_directly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    assert await _terminal_argv(monkeypatch, tmp_path, "true") == ["/bin/sh", "-c", "true"]

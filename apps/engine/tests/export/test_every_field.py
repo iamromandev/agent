@@ -7,7 +7,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-import pytest
 from sdk.guardrails.redact import Redactor
 from sdk.provider import Image, Message, Role, ToolCall
 from src.compaction import STOP_NOTE_PREFIX
@@ -25,6 +24,8 @@ PAYLOADS = {
     "token": (f"x {TOKEN} y", TOKEN),
     "password": (f"password={PASSWORD}", PASSWORD),
     "bearer": ("curl -H 'Authorization: Bearer s3cr3t0123456789abcdef'", "s3cr3t0123456789abcdef"),
+    "url": ("DATABASE_URL=postgres://app:s3cr3tpw@db/app", "s3cr3tpw"),
+    "param": ("GET /cb?access_token=abcdefgh12345678&state=1", "abcdefgh12345678"),
     "surrogate": ("a\ud800b", "\ud800"),
 }
 
@@ -67,22 +68,19 @@ FIELDS: dict[str, Build] = {
 }
 
 
-@pytest.mark.parametrize("payload", PAYLOADS)
-@pytest.mark.parametrize("field", FIELDS)
-def test_a_secret_planted_in_any_field_is_in_neither_output(field: str, payload: str) -> None:
+def test_a_secret_planted_in_any_field_or_argument_pair_is_in_neither_output() -> None:
     # Bug caught: one string field (or one kind of secret in it) skips the redactor in one of the two formats.
-    planted, needle = PAYLOADS[payload]
-    title, workspace, entries, models, usage = FIELDS[field](planted)
     when = datetime(2026, 12, 10, tzinfo=UTC)
-    info = SessionInfo("01AAAAAAAAAAAAAAAAAAAAAAAA", Path("/x.jsonl"), title, when, when, 1)
     redactor = Redactor({})
-    doc = build_document(info, Timeline(entries, usage, models, 0), False, lambda t: redactor.redact(t)[0], workspace)
-    for text in (render_markdown(doc), render_json(doc)):
-        assert needle not in text
-
-
-def test_a_password_argument_pair_is_in_neither_output() -> None:
-    # Bug caught: the value under a `password` key is redacted only when the key shares its string.
+    failures = []
+    for payload, (planted, needle) in PAYLOADS.items():
+        for field, build in FIELDS.items():
+            title, workspace, entries, models, usage = build(planted)
+            info = SessionInfo("01AAAAAAAAAAAAAAAAAAAAAAAA", Path("/x.jsonl"), title, when, when, 1)
+            doc = build_document(info, Timeline(entries, usage, models, 0), False, lambda t: redactor.redact(t)[0], workspace)
+            failures += [(field, payload, fmt) for fmt, text in (("md", render_markdown(doc)), ("json", render_json(doc))) if needle in text]
+    assert not failures, failures
+    # the value under a `password` key is redacted even when the key does not share its string
     args = {"password": PASSWORD, "deep": {"aws_secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"}}
     when = datetime(2026, 12, 10, tzinfo=UTC)
     info = SessionInfo("01AAAAAAAAAAAAAAAAAAAAAAAA", Path("/x.jsonl"), "t", when, when, 1)

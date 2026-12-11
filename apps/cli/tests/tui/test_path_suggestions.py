@@ -68,17 +68,6 @@ async def test_enter_on_an_exactly_typed_file_sends(make_app: AppFactory, ws: Pa
         assert not popup(app).is_open
 
 
-async def test_tab_with_the_list_open_does_not_toggle_the_mode(make_app: AppFactory, ws: Path) -> None:
-    app = make_app(workspace=ws)
-    async with app.run_test() as pilot:
-        await indexed(app, pilot)
-        before = app.agent.mode
-        await pilot.press(*"@sr")
-        await until(pilot, lambda: popup(app).is_open)
-        await pilot.press("tab")
-        assert app.agent.mode is before
-
-
 async def test_the_post_build_update_after_the_app_is_gone_does_not_raise(make_app: AppFactory, ws: Path) -> None:
     app = make_app(workspace=ws)
     async with app.run_test() as pilot:

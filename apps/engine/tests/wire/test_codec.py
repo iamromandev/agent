@@ -1,6 +1,5 @@
 import json
 
-import pytest
 from sdk.events import ToolProgress
 from sdk.tools.base import Preview, ToolResult
 from src import events as ev
@@ -8,7 +7,7 @@ from src.host import events as hev
 from src.host.queue import Queued
 from src.mode import Mode
 from src.todo import TodoItem
-from src.wire.codec import WireError, from_wire, to_wire
+from src.wire.codec import from_wire, to_wire
 
 
 def same(text: str) -> str:
@@ -36,20 +35,23 @@ EVENTS: list[ev.AgentEvent] = [
 ]
 
 
-@pytest.mark.parametrize("event", EVENTS[:3], ids=lambda e: type(e).__name__)
-def test_agent_events_round_trip(event: ev.AgentEvent) -> None:
-    data = to_wire(event, session_id="s1", seq=7, redact=same)
-    assert data["v"] == 1 and data["session_id"] == "s1" and data["seq"] == 7
-    assert from_wire(json.loads(json.dumps(data))) == event
-
-
-@pytest.mark.parametrize(
-    "patch", [{"type": "nope"}, {"v": 2}], ids=["type", "version"]
-)
-def test_unknown_type_version_or_shape_raises(patch: dict[str, object]) -> None:
-    data = to_wire(ev.Notice("info", "x"), session_id=None, seq=1, redact=same) | patch
-    with pytest.raises(WireError):
-        from_wire(data)
+def test_agent_events_round_trip_and_a_secret_in_args_or_a_diff_preview_is_redacted_on_the_wire() -> None:
+    # Bug caught: a codec branch drops a field on decode, or a tool-call arg / diff preview leaves the host unredacted.
+    failures = []
+    for event in EVENTS:
+        data = to_wire(event, session_id="s1", seq=7, redact=same)
+        ok = data["v"] == 1 and data["session_id"] == "s1" and data["seq"] == 7
+        if not ok or from_wire(json.loads(json.dumps(data))) != event:
+            failures.append(event)
+    assert not failures, failures
+    secret = "hunter2hunter2"
+    leaky: list[ev.AgentEvent] = [
+        ev.ToolStarted("c1", "bash", True, "bash", {"command": f"echo {secret}", "env": {secret: [secret]}}),
+        ev.ToolFinished("c1", ToolResult("ok"), Preview("diff", "edit a", f"+token = {secret}"), True),
+        ev.TaskProgress("c1", ev.ToolFinished("c2", ToolResult("ok"), Preview("diff", "e", f"-{secret}"), True)),
+    ]
+    leaks = [e for e in leaky if secret in json.dumps(to_wire(e, session_id=None, seq=1, redact=mask))]
+    assert not leaks, leaks
 
 
 HOST_EVENTS: list[object] = [
@@ -78,7 +80,10 @@ HOST_EVENTS: list[object] = [
 ]
 
 
-@pytest.mark.parametrize("event", HOST_EVENTS[:1], ids=lambda e: type(e).__name__)
-def test_a_host_event_round_trips(event: object) -> None:
-    data = to_wire(event, session_id="s1", seq=2, redact=same)  # ty: ignore[invalid-argument-type]
-    assert from_wire(json.loads(json.dumps(data))) == event
+def test_host_events_round_trip() -> None:
+    failures = []
+    for event in HOST_EVENTS:
+        data = to_wire(event, session_id="s1", seq=2, redact=same)  # ty: ignore[invalid-argument-type]
+        if from_wire(json.loads(json.dumps(data))) != event:
+            failures.append(event)
+    assert not failures, failures

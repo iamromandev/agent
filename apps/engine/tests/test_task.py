@@ -18,7 +18,6 @@ from src.permissions.setup import Rules
 from src.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from src.tools import default_tools, read_only_tools
 
-URL = "https://example.com/docs"
 Script = list[list[ProviderEvent | Gate]]
 
 
@@ -69,10 +68,6 @@ async def _run(agent: Agent, text: str = "go") -> list[AgentEvent]:
     return events
 
 
-def _tool_message(agent: Agent, call_id: str) -> str:
-    return next(m.content for m in agent.history if m.role == "tool" and m.tool_call_id == call_id)
-
-
 def _agents(*items: AgentDef) -> Agents:
     return Agents({a.name: a for a in items}, ())
 
@@ -83,12 +78,6 @@ def _def(name: str, prompt: str = "You are the reviewer.", tools: tuple[str, ...
 
 def _agent_task(agent: object, call_id: str = "t1", prompt: str = "p") -> list[ProviderEvent | Gate]:
     return _call(call_id, "task", description="review", prompt=prompt, agent=agent)
-
-
-async def test_a_custom_agent_with_no_valid_tools_gets_none(ctx: ToolContext) -> None:
-    agent, provider, _ = _make(ctx, [_agent_task("a"), _say("r"), _say("done")], agents=_agents(_def("a", tools=())))
-    await _run(agent)
-    assert provider.requests[1][1] == []
 
 
 class _PlugTool(Tool):

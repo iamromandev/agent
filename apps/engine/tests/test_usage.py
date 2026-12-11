@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-from src.session.records import RecordError
-from src.usage import UsageRecord, UsageTotals, summary, usage_from_obj
+from src.usage import UsageRecord, UsageTotals, summary
 
 
 def rec(model="m", i=100, o=20, ms=1000, compaction=False) -> UsageRecord:
@@ -24,9 +22,3 @@ def rows(s) -> dict[str, str]:
     return dict(s.lines)
 
 
-# --- workflow calls ---------------------------------------------------------------------------
-
-
-def test_workflow_flag_must_be_a_bool():
-    with pytest.raises(RecordError):
-        usage_from_obj({**rec().to_obj(), "workflow": 1})

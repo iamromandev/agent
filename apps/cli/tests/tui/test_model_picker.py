@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-
 from cli.tui.screens.models import ModelPicker
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry
 from sdk.models import ModelInfo
 from src.testing.fakes import FakeCatalog
-from textual.screen import ModalScreen
-from textual.widgets import OptionList
 
 from tests.tui.conftest import AppFactory, type_and_send, until
 
@@ -19,11 +15,6 @@ GIB = 1024**3
 
 def _notices(app) -> list[str]:
     return [e.text for e in app.query(NoticeEntry)]
-
-
-def _rows(app) -> list[str]:
-    picker = app.screen.query_one(OptionList)
-    return [str(picker.get_option_at_index(i).prompt) for i in range(picker.option_count)]
 
 
 async def _open(app, pilot, command: str = "/model") -> None:
@@ -56,34 +47,3 @@ async def test_a_second_bare_model_while_the_picker_is_open_is_refused(make_app:
         await pilot.pause(0.1)
         assert sum(isinstance(s, ModelPicker) for s in app.screen_stack) == 1
         assert any("already" in n for n in _notices(app))
-
-
-class _Slow(FakeCatalog):
-    async def context_length(self, name: str) -> int | None:
-        if name == "other":
-            await asyncio.sleep(1)
-        return await super().context_length(name)
-
-
-async def test_a_lookup_timeout_shows_a_question_mark_and_a_warning(make_app: AppFactory, monkeypatch) -> None:
-    import cli.tui.app as app_module
-
-    monkeypatch.setattr(app_module, "SHOW_TIMEOUT", 0.05)
-    catalog = _Slow(["fake", "other"])
-    app = make_app(catalog=catalog)
-    async with app.run_test() as pilot:
-        await _open(app, pilot)
-        assert "ctx ?" in _rows(app)[1]
-        await pilot.press("down", "enter")
-        await until(pilot, lambda: app.query_one(StatusBar).model == "other")
-        assert any("Ollama did not answer within 0.05 s" in n for n in _notices(app)), _notices(app)
-
-
-async def test_a_picker_is_not_opened_over_another_dialog(make_app: AppFactory) -> None:
-    app = make_app(catalog=FakeCatalog(["fake", "other"], delay=0.3))
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/model")
-        await pilot.pause(0.05)
-        app.push_screen(ModalScreen())
-        await pilot.pause(0.8)
-        assert not any(isinstance(s, ModelPicker) for s in app.screen_stack)

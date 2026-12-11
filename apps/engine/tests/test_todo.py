@@ -46,3 +46,14 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> ToolResult:
     result = await TodoTool().prepare(args, ctx)
     assert isinstance(result, ToolResult)
     return result
+
+
+async def test_the_tool_reports_the_list_warns_on_two_in_progress_and_refuses_a_bad_one(ctx: ToolContext) -> None:
+    # Bug caught: a bad list is stored as is, or the model gets no note when it marks two items in progress.
+    ok = await run({"items": [item("a", "done"), item("b", "in_progress")]}, ctx)
+    two = await run({"items": [item("a", "in_progress"), item("b", "in_progress")]}, ctx)
+    refused = [await run(args, ctx) for args in ({"items": [item("a", "doing")]}, {"items": "x"}, {})]
+
+    assert not ok.is_error and ok.output.startswith("Updated: ") and "keep one item in_progress" not in ok.output
+    assert not two.is_error and two.output.endswith("Note: keep one item in_progress at a time.")
+    assert [r.is_error for r in refused] == [True, True, True] and {r.summary for r in refused} == {"invalid list"}

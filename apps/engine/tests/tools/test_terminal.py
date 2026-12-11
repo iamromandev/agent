@@ -35,12 +35,6 @@ def _text(terminal: Terminal) -> str:
     return "\n".join(terminal.buffer.tail(100))
 
 
-# registry
-
-
-# term_start
-
-
 # term_read
 
 

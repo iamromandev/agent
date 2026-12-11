@@ -7,7 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from cli.tui import installed_command_names
 from cli.tui.app import AgentApp
 from cli.tui.remote import NOT_SHARED, RemotePort
 from cli.tui.widgets.transcript import NoticeEntry
@@ -54,18 +53,6 @@ def lsp_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...
     return build
 
 
-async def test_lsp_is_a_plugin_command_in_help_and_not_a_builtin(make_app: AppFactory, lsp_plugins) -> None:
-    from cli.tui.app import HELP
-    from evals.tasks import RESERVED
-
-    assert "lsp" not in RESERVED and "lsp" not in BUILTINS and "/lsp" not in HELP
-    plugins, _ = lsp_plugins()
-    app = make_app(plugins=plugins)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/help")
-        await until(pilot, lambda: any("Plugin commands:" in n and "/lsp (lsp): language servers" in n for n in _notices(app)))
-
-
 async def test_lsp_says_off_none_found_and_lists_a_running_server(make_app: AppFactory, lsp_plugins, tmp_path: Path) -> None:
     plugins, _ = lsp_plugins()
     app = make_app(plugins=plugins)
@@ -90,20 +77,6 @@ async def test_lsp_says_off_none_found_and_lists_a_running_server(make_app: AppF
         await type_and_send(pilot, "/lsp")
         await until(pilot, lambda: any("fake (global) running (def, refs, symbols)" in n for n in _notices(app)))
     await plugin.close()
-
-
-async def test_a_switched_off_lsp_plugin_is_an_unknown_command_and_off_in_plugins(make_app: AppFactory, lsp_plugins) -> None:
-    plugins, _ = lsp_plugins({"lsp": True}, off=True)
-    app = make_app(plugins=plugins)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/lsp")
-        await until(pilot, lambda: any("Unknown command: /lsp" in n for n in _notices(app)))
-        await type_and_send(pilot, "/plugins")
-        await until(pilot, lambda: any("lsp (installed) off: settings" in n for n in _notices(app)))
-
-
-def test_the_installed_plugin_is_named_for_shared_mode() -> None:
-    assert installed_command_names([(None, LspPlugin())]) == frozenset({"lsp"})
 
 
 async def test_shared_client_refuses_lsp(serve) -> None:

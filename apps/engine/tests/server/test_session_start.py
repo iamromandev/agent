@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -20,11 +19,6 @@ def _global_hook(command: str) -> Callable[[Path], None]:
         (folder / "settings.json").write_text(json.dumps({"hooks": {"SessionStart": [{"command": command, "timeout": 60}]}}))
 
     return setup
-
-
-def _logging_hook(log: Path) -> str:
-    code = f"import sys, json; d = json.load(sys.stdin); open({str(log)!r}, 'a').write(d['source'] + '\\n'); print(json.dumps({{'context': 'CTX'}}))"
-    return f"{sys.executable} -c \"{code}\""
 
 
 async def _open(served, client, source: str | None, resume: str | None = None) -> dict:

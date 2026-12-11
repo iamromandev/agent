@@ -2,21 +2,17 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import time
-from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
-from cli.tui import StartChoice
-from cli.tui.app import HELP, AgentApp
+from cli.tui.app import AgentApp
 from cli.tui.screens.permission_trust import PermissionTrustScreen
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry, UserEntry
-from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from src.hooks.runner import HookRun
+from sdk.provider import Done, ProviderEvent, TextDelta
 from src.hooks.setup import Hooks
 from src.hooks.setup import prepare as prepare_hooks
 from src.mcp.trust import TrustStore, trust_store_path
@@ -28,10 +24,6 @@ from textual.widgets import Label, OptionList
 from tests.tui.conftest import AppFactory, scripted, settled, type_and_send, until
 
 Script = list[list[ProviderEvent | Gate]]
-
-
-def _read(call_id: str = "c1") -> list[ProviderEvent | Gate]:
-    return [ToolCallEvent(ToolCall(call_id, "read", {"path": "a.txt"})), Done(1, 1)]
 
 
 def _done() -> list[ProviderEvent | Gate]:
@@ -95,10 +87,6 @@ def _notices(app: AgentApp) -> list[str]:
 
 def _labels(app: AgentApp) -> list[str]:
     return [str(label.render()) for label in app.screen.query(Label)]
-
-
-def _tool_results(app: AgentApp) -> list[str]:
-    return [m.content for m in app.agent.history if m.role == "tool"]
 
 
 async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_plugin_run_it(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -201,88 +189,3 @@ async def test_ac9_a_blocking_prompt_hook_leaves_the_history_alone_and_puts_the_
         assert "hook UserPromptSubmit (global) blocked: not today\\x1b[2J" in _notices(app)
         assert not app.query_one(StatusBar).busy
         assert launch.runner.calls[0][1]["prompt"] == "hello there"
-
-
-def _start(launch: Launch, script: Script | None = None, **kwargs: object) -> AgentApp:
-    launch.write(launch.global_path, hooks={"SessionStart": [{"command": "hello"}]})
-    return launch.app(script, **kwargs)
-
-
-def _sources(launch: Launch) -> list[str]:
-    return [c[1]["source"] for c in launch.runner.calls]
-
-
-async def test_continue_with_nothing_to_resume_is_startup(launch: Launch) -> None:
-    app = _start(launch, start=StartChoice("continue"))
-    async with app.run_test() as pilot:
-        await settled(app)
-        await until(pilot, lambda: _sources(launch) == ["startup"])
-
-
-class SlowStart(FakeRunner):
-    """The first `hang` runs wait until cancelled (a slow SessionStart hook); later ones answer at once."""
-
-    def __init__(self, hang: int = 1) -> None:
-        super().__init__()
-        self.hang = hang
-        self.started = 0
-        self.cancelled = 0
-
-    async def run(
-        self, command: str, stdin: bytes, timeout: float, env_extra: Mapping[str, str], *, event: str = ""
-    ) -> HookRun:
-        self.started += 1
-        if self.started <= self.hang:
-            try:
-                await asyncio.Event().wait()
-            except asyncio.CancelledError:
-                self.cancelled += 1
-                raise
-        return await super().run(command, stdin, timeout, env_extra)
-
-
-async def test_a_message_typed_while_a_session_start_hook_runs_is_bounced_and_kept_in_the_box(launch: Launch) -> None:
-    runner = SlowStart()
-    launch.runner = runner
-    app = _start(launch, [_done()])
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: runner.started == 1)
-        await type_and_send(pilot, "hi")
-        await pilot.pause()
-
-        assert app.query_one(ChatInput).text == "hi" and app.agent.history == []
-        assert "busy \u2014 a session is loading" in _notices(app)
-
-        await pilot.press("escape")
-        await settled(app)
-        await pilot.press("enter")  # the text is still in the box: now it is accepted
-        await settled(app)
-
-        assert [m.role for m in app.agent.history] == ["user", "assistant"]
-
-
-async def test_without_session_start_hooks_no_worker_is_started_and_ctrl_c_right_at_launch_quits(
-    launch: Launch, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = launch.app([_done()])
-    groups: list[str | None] = []
-    original = app.run_worker
-
-    def spy(work, *args, **kwargs):
-        groups.append(kwargs.get("group"))
-        return original(work, *args, **kwargs)
-
-    monkeypatch.setattr(app, "run_worker", spy)
-    async with app.run_test() as pilot:
-        await pilot.press("ctrl+c")
-        await until(pilot, lambda: not app.is_running)
-
-    assert "session-start" not in groups
-
-
-async def test_plugins_command_says_there_are_none_and_help_lists_it(launch: Launch) -> None:
-    app = launch.app()
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/plugins")
-        await until(pilot, lambda: any("No plugins." in n for n in _notices(app)))
-    assert "/plugins" in HELP

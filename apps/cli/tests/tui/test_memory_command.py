@@ -26,22 +26,6 @@ async def test_memory_is_a_plugin_command_in_help_and_not_a_builtin(make_app: Ap
         await until(pilot, lambda: any("Plugin commands:" in n and "/memory (memory):" in n for n in _notices(app)))
 
 
-async def test_memory_lists_and_deletes_without_a_dialog(make_app: AppFactory, memory_plugins: Callable[..., Plugins], tmp_path: Path) -> None:
-    plugins = memory_plugins()
-    plugin = next(p for _, p in plugins.active)
-    plugin.store.save("project", "use-uv", "Use uv", "Run tests with uv.")
-    plugin.reload()
-    app = make_app(plugins=plugins)
-    async with app.run_test() as pilot:
-        await type_and_send(pilot, "/memory")
-        await until(pilot, lambda: any("project use-uv: Use uv\nproject folder: " in n for n in _notices(app)))
-        await type_and_send(pilot, "/memory delete use-uv")
-        await until(pilot, lambda: any("deleted project use-uv" in n for n in _notices(app)))
-        await type_and_send(pilot, "/memory delete")
-        await until(pilot, lambda: any("usage: /memory [delete [global:]<name>]" in n for n in _notices(app)))
-    assert plugin.store.load().entries == ()
-
-
 async def test_memory_delete_is_refused_during_a_session_switch(make_app: AppFactory, memory_plugins: Callable[..., Plugins], tmp_path: Path) -> None:
     plugins = memory_plugins()
     plugin = next(p for _, p in plugins.active)

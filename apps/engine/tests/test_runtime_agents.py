@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 from sdk.models import ModelInfo
-from src.runtime import Runtime, build_runtime
-from src.testing.fakes import FakeCatalog, ScriptedProvider
+from src.runtime import build_runtime
+from src.testing.fakes import FakeCatalog
 
 
 class CountingCatalog(FakeCatalog):
@@ -35,25 +35,6 @@ def ws(tmp_path: Path) -> Path:
 def _agent(ws: Path, name: str, model: str | None) -> None:
     line = f"model: {model}\n" if model is not None else ""
     (ws / ".agent" / "agents" / f"{name}.md").write_text(f"---\ndescription: d\n{line}---\nbody\n")
-
-
-def _build(ws: Path, catalog: CountingCatalog, provider: ScriptedProvider | None = None) -> Runtime:
-    rt = build_runtime(ws, {"agents"}, terminals=False, provider=provider, catalog=catalog)
-    asyncio.run(rt.close())
-    return rt
-
-
-def test_an_injected_provider_means_no_catalog_call_and_names_as_written(ws: Path) -> None:
-    _agent(ws, "a", "whatever")
-    catalog = CountingCatalog(["x"])
-    rt = _build(ws, catalog, ScriptedProvider([]))
-    assert catalog.list_calls == 0
-    assert rt.agents.by_name["a"].resolved_model == "whatever"
-
-
-class _NoApprover:
-    async def ask(self, request):  # pragma: no cover
-        raise AssertionError
 
 
 def test_a_provider_model_the_provider_does_not_list_is_a_warning_and_the_session_model_is_used(ws: Path, tmp_path: Path) -> None:

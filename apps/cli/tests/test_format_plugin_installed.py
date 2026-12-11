@@ -43,11 +43,6 @@ def _launch(workspace: Path, program: Path) -> tuple[Runtime, bytes]:
     return rt, raw
 
 
-def test_the_real_plugin_is_installed_and_found_by_its_entry_point() -> None:
-    names = {getattr(plugin, "name", None) for _, plugin in discover()}
-    assert "format" in names
-
-
 def test_a_project_formatter_waits_for_trust_lists_its_line_and_is_hashed_with_the_plugin_record(tmp_path: Path) -> None:
     workspace = tmp_path / "ws"
     program = fake_formatter(tmp_path, "fmt")

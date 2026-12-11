@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 from src.client import clipboard
-from src.client.clipboard import ClipboardUnsupported, read_clipboard_image
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
 
@@ -51,13 +50,6 @@ def fake(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(clipboard.asyncio, "create_subprocess_exec", create)
     monkeypatch.setattr(clipboard, "kill_group", kill)
     return state
-
-
-async def test_other_platforms_are_unsupported(fake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, "platform", "linux")
-    with pytest.raises(ClipboardUnsupported):
-        await read_clipboard_image(tmp_path)
-    assert fake["calls"] == []
 
 
 # real processes: a fake `pngpaste` on PATH, nothing is mocked

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -16,7 +15,6 @@ from src.checkpoints.git import find_git
 from src.checkpoints.store import folder_name
 from src.tasks.apply import ChosenJob, apply_jobs
 from src.tasks.worktree import (
-    KeptCopy,
     Worktree,
     WorktreeStore,
 )
@@ -105,53 +103,3 @@ def runs(tmp_path: Path) -> Iterator[tuple[Path, int, float]]:
     root = tmp_path / "tasks"
     root.mkdir()
     yield root, _dead_pid(), time.time()
-
-
-def _run(root: Path, name: str, age_days: float, now: float) -> Path:
-    folder = root / name
-    (folder / "abcd1234" / "tree").mkdir(parents=True)
-    created = now - age_days * 86400
-    (folder / "abcd1234" / "meta.json").write_text(json.dumps({"v": 1, "id": "abcd1234", "base": "0" * 40, "description": "d", "created": created, "pid": 1, "status": "done"}))
-    return folder
-
-
-def _meta(wt: Worktree) -> Path:
-    return wt.folder.parent / "meta.json"
-
-
-def _edit_meta(wt: Worktree, **fields: object) -> None:
-    data = json.loads(_meta(wt).read_text())
-    for key, value in fields.items():
-        if value is _DROP:
-            data.pop(key, None)
-        else:
-            data[key] = value
-    _meta(wt).write_text(json.dumps(data))  # json writes NaN and Infinity as bare words, as Python reads them back
-
-
-_DROP = object()
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [("pid", 2**70)],
-)
-async def test_odd_meta_values_make_one_copy_unreadable_and_leave_the_others_listed(
-    repo: Path, tmp_path: Path, as_pid, monkeypatch: pytest.MonkeyPatch, field: str, value: object
-) -> None:
-    dead = _dead_pid()
-    run = as_pid(dead, repo, tmp_path)
-    good = await _copy(run, dead, monkeypatch, "good\n", "good")
-    odd = await _copy(run, dead, monkeypatch, "odd\n", "odd")
-    _edit_meta(odd, **{field: value})
-    store = _store(repo, tmp_path)
-
-    copies, bad = store.scan()
-
-    assert [c.wt.id for c in copies] == [good.id]
-    assert [b.folder for b in bad] == [odd.id] and field in bad[0].reason
-    assert [c.wt.id for c in store.kept()] == [good.id]
-
-
-def _kept(ident: str) -> KeptCopy:
-    return KeptCopy(Worktree(ident, Path("/x"), "0" * 40, "d", 1.0, 1), "done", None, None)

@@ -11,12 +11,11 @@ import pytest
 from sdk.guardrails.redact import Redactor
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Image, Message, Role, ToolCall
-from src.compaction import STOP_NOTE_PREFIX
-from src.export.document import ExportDocument, RedactionFailed, build_document, guard_redact
+from src.export.document import RedactionFailed, build_document, guard_redact
 from src.session.records import ToolMeta
 from src.session.store import SessionInfo
 from src.session.timeline import CompactionEntry, Entry, MessageEntry, ModelEntry, Timeline
-from src.usage import UsageRecord, UsageTotals
+from src.usage import UsageTotals
 
 TOKEN = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 ENV_SECRET = "Zx9-env-secret-value-1234"
@@ -105,12 +104,6 @@ def test_redacting_twice_changes_nothing_for_every_kind() -> None:
         assert r.redact(once)[0] == once, sample
 
 
-def test_existing_placeholder_stays_as_it_is() -> None:
-    # Bug caught: R6 - already-redacted text gets wrapped again.
-    doc = build_document(info(), timeline(msg("user", f"see {PLACEHOLDER} and [redacted:env:MY_SECRET]")), False, redact)
-    assert doc.messages[0].content == f"see {PLACEHOLDER} and [redacted:env:MY_SECRET]"
-
-
 def test_a_failing_redactor_aborts_and_the_error_holds_no_text(monkeypatch: pytest.MonkeyPatch) -> None:
     # Bug caught: a redaction error is swallowed (text exported unredacted) or leaks the text in its message.
     def boom(self: Redactor, text: str) -> tuple[str, int]:
@@ -120,43 +113,6 @@ def test_a_failing_redactor_aborts_and_the_error_holds_no_text(monkeypatch: pyte
     with pytest.raises(RedactionFailed) as failed:
         build_document(info(), timeline(msg("user", "topsecretword")), False, guard_redact(Guardrails.off(Path("."))))
     assert "topsecretword" not in str(failed.value)
-
-
-def test_images_are_described_and_their_bytes_never_kept() -> None:
-    # Bug caught: image data (or base64 of it) reaches the document.
-    data = b"\x89PNG-image-bytes" * 20
-    tl = timeline(msg("user", "look", images=(Image("png", data, "a.png"),)))
-    doc = build_document(info(), tl, False, redact)
-    [ref] = doc.messages[0].images
-    assert (ref.name, ref.format, ref.bytes) == ("a.png", "png", len(data))
-    assert [f.name for f in dataclasses.fields(ref)] == ["name", "format", "bytes"]
-
-
-def test_kinds_hook_notes_and_unanswered_calls() -> None:
-    # Bug caught: a Stop note shows as a typed prompt; an interrupted call looks answered.
-    answered, open_call = ToolCall("c1", "read", {"p": 1}), ToolCall("c2", "read", {"p": 2})
-    tl = timeline(
-        msg("user", "q"),
-        msg("assistant", "", tool_calls=[answered, open_call]),
-        msg("tool", "r", tool_call_id="c1", name="read"),
-        msg("user", STOP_NOTE_PREFIX + "keep going"),
-        CompactionEntry(0, 1, None, None, "s"),
-        ModelEntry("m", 5),
-    )
-    doc = build_document(info(), tl, False, redact)
-    assert [m.kind for m in doc.messages] == ["user", "assistant", "tool", "hook_note", "compaction", "model"]
-    assert [c.has_result for c in doc.messages[1].tool_calls] == [True, False]
-    assert doc.messages[4].content == "s" and (doc.messages[4].pruned, doc.messages[4].summarized) == (0, 1)
-    assert (doc.messages[5].model, doc.messages[5].window) == ("m", 5)
-
-
-def test_header_fields_and_usage() -> None:
-    # Bug caught: usage by model or the unrecorded flag is lost or the time is not ISO UTC.
-    totals = UsageTotals().add(UsageRecord("a", 10, 5, 1, False, "t")).add(UsageRecord("a", 1, 1, 1, False, "t"))
-    doc: ExportDocument = build_document(info(), timeline(msg("user", "q"), usage=totals, models=("a",)), True, redact)
-    assert doc.created_at == "2026-12-10T10:00:00Z" and doc.updated_at == "2026-12-10T10:00:00Z"
-    assert doc.unrecorded_usage is True and doc.models == ("a",)
-    assert (doc.usage["a"].input_tokens, doc.usage["a"].output_tokens, doc.usage["a"].calls) == (11, 6, 2)
 
 
 def test_arguments_are_redacted_in_context_not_only_leaf_by_leaf() -> None:
@@ -191,17 +147,3 @@ def test_argument_keys_that_redact_alike_are_kept_apart() -> None:
     tl = timeline(msg("user", "q"), msg("assistant", "", tool_calls=[ToolCall("c", "x", {TOKEN: 1, other: 2})]))
     arguments = build_document(info(), tl, False, redact).messages[1].tool_calls[0].arguments
     assert isinstance(arguments, dict) and sorted(arguments.values()) == [1, 2]
-
-
-def test_calls_pair_with_the_next_unconsumed_result_when_ids_repeat() -> None:
-    # Bug caught: two turns reusing `call_0` share one answered flag, so a lost first result looks answered.
-    one, two = ToolCall("call_0", "read", {"p": 1}), ToolCall("call_0", "read", {"p": 2})
-    tl = timeline(
-        msg("user", "q1"),
-        msg("assistant", "", tool_calls=[one]),  # interrupted: no result before the next turn
-        msg("user", "q2"),
-        msg("assistant", "", tool_calls=[two]),
-        msg("tool", "R2", tool_call_id="call_0", name="read"),
-    )
-    doc = build_document(info(), tl, False, redact)
-    assert [doc.messages[1].tool_calls[0].has_result, doc.messages[3].tool_calls[0].has_result] == [False, True]

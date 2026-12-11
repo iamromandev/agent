@@ -12,9 +12,6 @@ def test_a_project_key_that_is_not_a_string_falls_back_with_a_warning(bad: objec
     assert len(warnings) == 1
 
 
-# launch_model
-
-
 class Cfg:
     """The bits of Settings that launch_model reads."""
 

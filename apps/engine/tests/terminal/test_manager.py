@@ -10,9 +10,6 @@ def _text(terminal: Terminal) -> str:
     return "\n".join(terminal.buffer.tail(100))
 
 
-# --- members of the group that outlive the leader ------------------------------------------------
-
-
 # --- close keeps a terminal tracked until it is stopped ---------------------------------------------
 
 
@@ -29,10 +26,3 @@ async def test_close_all_during_a_close_still_waits_for_that_terminal(manager: T
     await closing
 
 
-# --- the number of terminals ---------------------------------------------------------------------
-
-
-# --- a leader that does not go ----------------------------------------------------------------------
-
-
-# --- jobs of the user's shell that leave its process group --------------------------------------------
