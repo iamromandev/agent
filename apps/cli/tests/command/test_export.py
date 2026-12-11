@@ -8,7 +8,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from cli.main import app
 from sdk.provider import Message, ToolCall
 from src.export import document
 from src.export.document import RedactionFailed
@@ -16,6 +15,8 @@ from src.session.paths import sessions_root, workspace_dir
 from src.session.recorder import FileRecorder
 from src.session.records import ToolMeta
 from typer.testing import CliRunner
+
+from cli.main import app
 
 runner = CliRunner()
 TOKEN = "ghp_1234567890abcdefghijklmnopqrstuvwxyzABCD"

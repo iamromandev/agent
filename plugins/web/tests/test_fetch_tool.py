@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from sdk.tools.base import Prepared, ToolContext, ToolResult
+
 from web.contract import FetchResponse
 from web.fetch_tool import WebFetch
 from web.testing import FakeFetcher

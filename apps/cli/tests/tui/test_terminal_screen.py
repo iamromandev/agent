@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pyte
+
 from cli.tui.terminal_screen import TerminalScreen
 
 

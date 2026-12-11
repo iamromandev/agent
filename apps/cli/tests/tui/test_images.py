@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.provider import Done, TextDelta
 from src.testing.fakes import FakeCatalog
 
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, settled, type_and_send, until
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 2048
@@ -24,8 +24,9 @@ def _notices(app) -> list[str]:
 
 
 import pytest  # noqa: E402
-from cli.tui.widgets.attachment_panel import AttachmentPanel  # noqa: E402
 from src.client import clipboard  # noqa: E402
+
+from cli.tui.widgets.attachment_panel import AttachmentPanel  # noqa: E402
 
 VISION_CAT = FakeCatalog(["fake"], capabilities={"fake": ("vision",)})
 

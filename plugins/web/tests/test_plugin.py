@@ -13,6 +13,7 @@ import pytest
 from sdk.plugins import Plugin, PluginContext
 from sdk.testing.tools import make_guard
 from sdk.tools.base import Tool
+
 from web.fetch_tool import WebFetch
 from web.plugin import WebPlugin
 from web.search_tool import WebSearch

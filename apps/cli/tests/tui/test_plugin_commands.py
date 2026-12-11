@@ -5,15 +5,15 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from cli.tui.app import AgentApp
-from cli.tui.remote import NOT_SHARED, RemotePort
-from cli.tui.widgets.status import StatusBar
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.plugins import CommandHost, PluginCommand
 from src.plugins import LoadedCommand, PluginRow, Plugins
 from src.testing.daemon import data_home, serve
 from workflows_plugin.testing import reel_data, workflow
 
+from cli.tui.app import AgentApp
+from cli.tui.remote import NOT_SHARED, RemotePort
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, WorkflowPluginFactory, type_and_send, until
 from tests.tui.test_shared_mode import _open
 

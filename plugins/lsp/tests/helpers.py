@@ -6,10 +6,11 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 
-from lsp_plugin.plugin import LspPlugin
-from lsp_plugin.testing import fake_lsp
 from sdk.plugins import Level, PluginContext
 from sdk.testing.tools import make_guard
+
+from lsp_plugin.plugin import LspPlugin
+from lsp_plugin.testing import fake_lsp
 
 
 class Switch:

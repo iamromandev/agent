@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 import pytest
-from cli.tui.widgets.attachment_panel import AttachmentPanel
-from cli.tui.widgets.queue_panel import QueuePanel
-from cli.tui.widgets.todo_panel import TodoPanel
 from src.host.queue import Queued
 from src.todo import TodoItem
 from textual.color import Color
 from textual.widget import Widget
 
+from cli.tui.widgets.attachment_panel import AttachmentPanel
+from cli.tui.widgets.queue_panel import QueuePanel
+from cli.tui.widgets.todo_panel import TodoPanel
 from tests.tui.conftest import AppFactory
 
 SIZES = [40, 80]

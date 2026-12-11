@@ -7,11 +7,6 @@ import time
 from pathlib import Path
 
 import pytest
-from cli.tui.app import AgentApp
-from cli.tui.screens.permission_trust import PermissionTrustScreen
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.status import StatusBar
-from cli.tui.widgets.transcript import NoticeEntry, UserEntry
 from sdk.provider import Done, ProviderEvent, TextDelta
 from src.hooks.setup import Hooks
 from src.hooks.setup import prepare as prepare_hooks
@@ -21,6 +16,11 @@ from src.permissions.setup import PermissionSetup, plugin_trust_bytes, prepare
 from src.testing.fakes import FakeRunner, Gate, exit_run
 from textual.widgets import Label, OptionList
 
+from cli.tui.app import AgentApp
+from cli.tui.screens.permission_trust import PermissionTrustScreen
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry, UserEntry
 from tests.tui.conftest import AppFactory, scripted, settled, type_and_send, until
 
 Script = list[list[ProviderEvent | Gate]]

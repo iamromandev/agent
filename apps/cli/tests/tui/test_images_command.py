@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 
 import pytest
-from cli.tui.widgets.status import StatusBar
-from cli.tui.widgets.transcript import NoticeEntry
 from workflows_plugin.testing import reel_data, workflow
 
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, ImagePluginFactory, WorkflowPluginFactory, type_and_send, until
 
 

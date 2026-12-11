@@ -4,14 +4,15 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-import cli.tui
-import cli.tui.app as tui_app
 import pytest
-from cli.tui.app import AgentApp
 from src.client import OllamaClient
 from src.config.settings import get_settings
 from src.terminal import manager as terminal_manager
 from src.terminal.manager import TerminalManager
+
+import cli.tui
+import cli.tui.app as tui_app
+from cli.tui.app import AgentApp
 
 
 @pytest.fixture(autouse=True)

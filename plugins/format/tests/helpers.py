@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from format_plugin.plugin import FormatPlugin
-from format_plugin.testing import fake_formatter
 from sdk.plugins import Level, PluginContext
 from sdk.testing.tools import make_guard
+
+from format_plugin.plugin import FormatPlugin
+from format_plugin.testing import fake_formatter
 
 
 class Switch:

@@ -7,17 +7,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from cli.tui.app import AgentApp
-from cli.tui.remote import NOT_SHARED, RemotePort
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.status import StatusBar
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.operations import Operation
 from sdk.plugins import PluginCommand
 from sdk.provider import ToolCall
 from src.plugins import LoadedCommand, PluginRow, Plugins
 from src.testing.daemon import data_home, serve
 
+from cli.tui.app import AgentApp
+from cli.tui.remote import NOT_SHARED, RemotePort
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.status import StatusBar
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, settled, type_and_send, until
 from tests.tui.test_shared_mode import _open
 

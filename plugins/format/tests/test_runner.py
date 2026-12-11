@@ -7,11 +7,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from sdk.guardrails.setup import Guardrails
+from sdk.programs import take_fingerprint
+
 from format_plugin.config import FormatSetup, FormatterSpec, Source
 from format_plugin.runner import FILE_LIMIT, FormatHub
 from format_plugin.testing import fake_formatter
-from sdk.guardrails.setup import Guardrails
-from sdk.programs import take_fingerprint
 
 EXTS = frozenset({".txt", ".pem"})
 

@@ -21,7 +21,7 @@ def _src_imports(tree: ast.AST) -> list[str]:
 
 def test_no_media_file_imports_a_sibling() -> None:
     offenders = {}
-    for folder in ("media", "tests"):
+    for folder in ("src/media", "tests"):
         for path in sorted((ROOT / folder).rglob("*.py")):
             bad = _src_imports(ast.parse(path.read_text(), filename=str(path)))
             if bad:

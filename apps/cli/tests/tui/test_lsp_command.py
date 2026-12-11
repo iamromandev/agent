@@ -7,9 +7,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from cli.tui.app import AgentApp
-from cli.tui.remote import NOT_SHARED, RemotePort
-from cli.tui.widgets.transcript import NoticeEntry
 from lsp_plugin.plugin import LspPlugin
 from lsp_plugin.testing import fake_lsp
 from sdk.guardrails.setup import Guardrails
@@ -18,6 +15,9 @@ from src.commands.builtins import BUILTINS
 from src.plugins import Plugins, discover, load_plugins
 from src.testing.daemon import data_home, serve
 
+from cli.tui.app import AgentApp
+from cli.tui.remote import NOT_SHARED, RemotePort
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until
 from tests.tui.test_shared_mode import _open
 

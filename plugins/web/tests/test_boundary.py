@@ -21,7 +21,7 @@ def _forbidden_imports(tree: ast.AST) -> list[str]:
 
 def test_no_web_file_imports_the_engine_cli_media_or_image() -> None:
     offenders = {}
-    for folder in ("web", "tests"):
+    for folder in ("src/web", "tests"):
         for path in sorted((ROOT / folder).rglob("*.py")):
             bad = _forbidden_imports(ast.parse(path.read_text(), filename=str(path)))
             if bad:

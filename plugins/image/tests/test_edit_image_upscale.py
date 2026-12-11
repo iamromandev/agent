@@ -8,12 +8,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from image.gen import EDIT_COMMAND, EDIT_EXTRA, UPSCALE_COMMAND, UPSCALE_EXTRA, MfluxGenerator
-from image.testing import fake_composite, fake_mflux
-from image.tools import EditImageTool
 from sdk.guardrails.setup import Guardrails
 from sdk.testing.image_fakes import png
 from sdk.tools.base import Prepared, ToolContext, ToolResult
+
+from image.gen import EDIT_COMMAND, EDIT_EXTRA, UPSCALE_COMMAND, UPSCALE_EXTRA, MfluxGenerator
+from image.testing import fake_composite, fake_mflux
+from image.tools import EditImageTool
 
 REGION = [{"shape": "rect", "x": 0, "y": 0, "w": 100, "h": 100}]
 

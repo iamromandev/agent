@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from cli.tui.widgets.transcript import NoticeEntry
 from src.testing.daemon import data_home, serve
 from workflows_plugin.testing import (
     AssembleVideo,
@@ -19,6 +18,7 @@ from workflows_plugin.testing import (
     workflow,
 )
 
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import (
     AppFactory,
     ImagePluginFactory,
@@ -99,7 +99,6 @@ async def test_a_run_is_refused_in_plan_mode(make_app: AppFactory, workflow_plug
 async def test_shared_client_refuses_workflow(serve) -> None:
     from cli.tui.app import AgentApp
     from cli.tui.remote import NOT_SHARED, RemotePort
-
     from tests.tui.test_shared_mode import _open
 
     served = await serve()

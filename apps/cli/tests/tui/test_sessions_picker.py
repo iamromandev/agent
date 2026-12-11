@@ -7,10 +7,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+
 from cli.tui import StartChoice
 from cli.tui.screens.sessions import SessionPicker, relative
 from cli.tui.widgets.transcript import UserEntry
-
 from tests.tui.conftest import AppFactory, chat, settled, until
 
 SaveSession = Callable[..., Path]

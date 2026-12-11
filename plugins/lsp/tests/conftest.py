@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+
 from lsp_plugin import server as server_module
 
 

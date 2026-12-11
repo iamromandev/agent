@@ -7,13 +7,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from image.gen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
-from image.testing import fake_mflux
-from image.tools import EditImageTool
 from sdk.events import ToolProgress
 from sdk.guardrails.setup import Guardrails
 from sdk.testing.image_fakes import png
 from sdk.tools.base import Prepared, ToolContext, ToolResult
+
+from image.gen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
+from image.testing import fake_mflux
+from image.tools import EditImageTool
 
 
 class Journal:

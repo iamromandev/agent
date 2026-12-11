@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import pytest
-from cli.tui.widgets.chat_input import PROMPT, ChatInput, InputRow
 from textual.widget import Widget
 
+from cli.tui.widgets.chat_input import PROMPT, ChatInput, InputRow
 from tests.tui.conftest import AppFactory
 
 BOX_CHARS = "│╭╮╰╯┌┐└┘▔▁▎▊"

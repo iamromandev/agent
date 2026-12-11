@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 import typer.rich_utils
-from cli.main import app
 from typer.testing import CliRunner
+
+from cli.main import app
 
 runner = CliRunner()
 

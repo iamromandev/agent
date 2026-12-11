@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cli.tui.screens.permission_trust import PermissionTrustScreen
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.provider import Done, TextDelta
 from src.mcp.trust import TrustStore, trust_store_path
 from src.permissions.setup import prepare
 from src.testing.fakes import FakeCatalog, Gate
 
+from cli.tui.screens.permission_trust import PermissionTrustScreen
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, reached, scripted, settled, type_and_send
 
 

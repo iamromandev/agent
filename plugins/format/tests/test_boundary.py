@@ -21,7 +21,7 @@ def _forbidden_imports(tree: ast.AST) -> list[str]:
 
 def test_no_format_file_imports_the_engine_cli_or_another_plugin() -> None:
     offenders = {}
-    for folder in ("format_plugin", "tests"):
+    for folder in ("src/format_plugin", "tests"):
         for path in sorted((ROOT / folder).rglob("*.py")):
             bad = _forbidden_imports(ast.parse(path.read_text(), filename=str(path)))
             if bad:

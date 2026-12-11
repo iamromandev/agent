@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, scripted, settled, type_and_send
 
 PLAN_REFUSAL = "/init needs BUILD mode — press Tab to switch"

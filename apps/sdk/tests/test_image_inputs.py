@@ -6,6 +6,7 @@ import struct
 from pathlib import Path
 
 import pytest
+
 from sdk.guardrails.setup import Guardrails
 from sdk.image_inputs import InputImage, image_dimensions, resolve_input
 from sdk.provider import Image

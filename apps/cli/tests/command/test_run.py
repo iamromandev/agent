@@ -8,14 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from cli.command.run import JsonRenderer, TextRenderer
-from cli.main import app
 from sdk.provider import Done, TextDelta
 from sdk.tools.base import ToolResult
 from src import headless
 from src.events import AssistantText, Notice, TaskProgress, ToolFinished, ToolStarted, UsageUpdate
 from src.testing.fakes import FakeCatalog, FakeConnector, ScriptedProvider
 from typer.testing import CliRunner
+
+from cli.command.run import JsonRenderer, TextRenderer
+from cli.main import app
 
 
 def streams() -> tuple[io.StringIO, io.StringIO]:

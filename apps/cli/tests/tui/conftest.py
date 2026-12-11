@@ -11,11 +11,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from cli.tui import NEW, StartChoice
-from cli.tui.app import AgentApp
-from cli.tui.keymap import Keymap
-from cli.tui.prefs import Prefs
-from cli.tui.themes import CustomTheme
 from sdk.guardrails.setup import Guardrails
 from sdk.plugins import PluginContext
 from sdk.provider import Message, ProviderEvent
@@ -51,6 +46,12 @@ from src.terminal.manager import TerminalManager
 from src.testing.fakes import FakeCatalog, Gate, ScriptedProvider
 from src.tools import default_tools, read_only_tools
 from textual.pilot import Pilot
+
+from cli.tui import NEW, StartChoice
+from cli.tui.app import AgentApp
+from cli.tui.keymap import Keymap
+from cli.tui.prefs import Prefs
+from cli.tui.themes import CustomTheme
 
 WAIT = 5.0  # no test waits longer than this for the app; a regression fails instead of hanging
 TEST_LIMIT = 30
@@ -421,8 +422,9 @@ def scripted(app: AgentApp) -> ScriptedProvider:
 def dialog_ready(app: AgentApp) -> bool:
     """The approval dialog is on top and ready for keys: mounted, its options mounted and focused. `push_screen` makes
     it `app.screen` before it is composed, so a key pressed earlier may land elsewhere."""
-    from cli.tui.screens.approval import ApprovalScreen
     from textual.widgets import OptionList
+
+    from cli.tui.screens.approval import ApprovalScreen
 
     screen = app.screen
     if not isinstance(screen, ApprovalScreen) or not screen.is_mounted:
@@ -440,8 +442,9 @@ async def dialog(pilot: Pilot) -> None:
 
 async def choose(pilot: Pilot, option_id: str) -> None:
     """Pick an approval option without depending on where the highlight starts, then press Enter."""
-    from cli.tui.screens.approval import ApprovalScreen
     from textual.widgets import OptionList
+
+    from cli.tui.screens.approval import ApprovalScreen
 
     await dialog(pilot)
     screen = pilot.app.screen

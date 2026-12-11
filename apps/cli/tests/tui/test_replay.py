@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from cli.tui.styles import ICONS
-from cli.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
 from src.session import TranscriptItem
 
+from cli.tui.styles import ICONS
+from cli.tui.widgets.transcript import AssistantEntry, NoticeEntry, Transcript, UserEntry
 from tests.tui.conftest import AppFactory
 
 INFO = ICONS["info"]

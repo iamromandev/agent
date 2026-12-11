@@ -8,15 +8,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from media import tools as tools_media
-from media.testing import fake_ffmpeg, fake_media, wav_bytes
-from media.tools import AssembleVideoTool
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Image
 from sdk.testing.helpers import assert_all_gone, wait_until
 from sdk.testing.image_fakes import png
 from sdk.testing.tools import make_context
 from sdk.tools.base import Prepared, ToolContext, ToolResult
+
+from media import tools as tools_media
+from media.testing import fake_ffmpeg, fake_media, wav_bytes
+from media.tools import AssembleVideoTool
 
 MP3 = b"ID3\x04\x00\x00\x00\x00\x00\x00" + b"\0" * 64
 

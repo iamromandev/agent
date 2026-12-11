@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from cli.tui.widgets.terminal import TerminalPane, TerminalView
 from src.terminal.manager import TerminalManager
 from textual import events
 from textual.app import App, ComposeResult
 from textual.pilot import Pilot
 
+from cli.tui.widgets.terminal import TerminalPane, TerminalView
 from tests.tui.conftest import until
 
 

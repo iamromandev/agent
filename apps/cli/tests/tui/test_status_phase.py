@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from cli.tui.widgets.status import StatusBar, format_phase
 from src.events import Phase
 from textual.app import App, ComposeResult
+
+from cli.tui.widgets.status import StatusBar, format_phase
 
 
 class Harness(App[None]):

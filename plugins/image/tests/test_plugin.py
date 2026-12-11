@@ -10,15 +10,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from sdk.plugins import Plugin, PluginContext
+from sdk.testing.image_fakes import png
+from sdk.testing.tools import make_context, make_guard
+from sdk.tools.base import ToolResult
+
 from image import gen
 from image.plugin import ImagePlugin
 from image.pull import REFUSED
 from image.testing import fake_mflux
 from image.tools import EditImageTool, GenerateImageTool, UpscaleImageTool
-from sdk.plugins import Plugin, PluginContext
-from sdk.testing.image_fakes import png
-from sdk.testing.tools import make_context, make_guard
-from sdk.tools.base import ToolResult
 
 
 def _finder(generate: Path | None, edit: Path | None, upscale: Path | None) -> Callable[..., Path | None]:

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cli.tui.widgets.transcript import AssistantEntry, ToolEntry
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from textual.widgets import Collapsible, Static
 
+from cli.tui.widgets.transcript import AssistantEntry, ToolEntry
 from tests.tui.conftest import AppFactory, settled, type_and_send
 
 

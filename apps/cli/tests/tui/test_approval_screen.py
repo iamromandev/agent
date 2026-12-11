@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cli.tui.screens.approval import ApprovalScreen
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from textual.widgets import OptionList, Static
 
+from cli.tui.screens.approval import ApprovalScreen
 from tests.tui.conftest import AppFactory, dialog, scripted, settled, type_and_send
 
 

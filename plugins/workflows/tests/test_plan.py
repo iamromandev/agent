@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from sdk.tools.base import Tool, ToolContext
+
 from workflows_plugin.model import Step, Workflow
 from workflows_plugin.plan import Denied, PlanError, plan_calls
 from workflows_plugin.template import Scope

@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from sdk.events import ToolProgress
 from sdk.image_inputs import image_dimensions
 from sdk.provider import Image

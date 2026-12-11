@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from format_plugin.config import FormatSetup, read_format
 
 

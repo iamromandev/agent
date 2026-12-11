@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
 from sdk.guardrails.config import GuardConfig, read_guardrails
 
 GLOBAL = Path("/cfg/settings.json")

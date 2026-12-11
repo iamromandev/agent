@@ -5,12 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from cli.tui.app import AgentApp
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.path_suggestions import PathSuggestions
 from sdk.provider import Done, TextDelta
 from textual.pilot import Pilot
 
+from cli.tui.app import AgentApp
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.path_suggestions import PathSuggestions
 from tests.tui.conftest import AppFactory, scripted, settled, until
 
 REPLY = [TextDelta("ok"), Done(1, 1)]

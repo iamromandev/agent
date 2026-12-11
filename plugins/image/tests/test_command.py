@@ -7,11 +7,12 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import pytest
+from sdk.guardrails.setup import Guardrails
+
 from image import command
 from image.gen import MfluxGenerator
 from image.pull import NOT_INSTALLED, ImagePuller, Role
 from image.testing import fake_mflux
-from sdk.guardrails.setup import Guardrails
 
 
 class FakeHost:

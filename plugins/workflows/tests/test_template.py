@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+
 from workflows_plugin.template import Scope, TemplateError, render
 
 SCENES = {"scenes": [{"narration": "one", "image_prompt": "a"}, {"narration": "two", "image_prompt": "b"}]}

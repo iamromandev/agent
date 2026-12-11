@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.guardrails.setup import Guardrails, prepare
 
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until
 
 SECRET = "ghp_thisIsTheSecretValue0123456789"

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from cli.tui.widgets.chat_input import InputRow
-from cli.tui.widgets.key_hints import KeyHints
-from cli.tui.widgets.status import StatusBar
 from textual.color import Color
 from textual.widget import Widget
 
+from cli.tui.widgets.chat_input import InputRow
+from cli.tui.widgets.key_hints import KeyHints
+from cli.tui.widgets.status import StatusBar
 from tests.tui.conftest import AppFactory, until
 
 IDLE = "enter send · ctrl+j newline · tab mode · / commands · @ files · ctrl+t terminal"

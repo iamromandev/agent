@@ -9,9 +9,6 @@ import time
 from pathlib import Path
 
 import pytest
-from cli.tui.app import AgentApp
-from cli.tui.screens.global_trust import GlobalTrustScreen
-from cli.tui.widgets.transcript import NoticeEntry
 from sdk.provider import ProviderEvent
 from src.configguard import GlobalMarker, marker_path
 from src.configwatch import Cause
@@ -19,6 +16,9 @@ from src.runtime import Runtime, build_runtime
 from src.testing.fakes import FakeCatalog, FakeConnection, FakeConnector, Gate, ScriptedProvider
 from textual.widgets import OptionList
 
+from cli.tui.app import AgentApp
+from cli.tui.screens.global_trust import GlobalTrustScreen
+from cli.tui.widgets.transcript import NoticeEntry
 from tests.tui.conftest import AppFactory, type_and_send, until
 
 

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 
 import pytest
+
 from lsp_plugin.config import LspSetup, find_on_path, read_lsp
 
 

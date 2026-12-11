@@ -7,12 +7,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from image.gen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
-from image.testing import fake_composite, fake_mflux
-from image.tools import EditImageTool
 from sdk.guardrails.setup import Guardrails
 from sdk.testing.image_fakes import png
 from sdk.tools.base import Prepared, ToolContext, ToolResult
+
+from image.gen import EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator
+from image.testing import fake_composite, fake_mflux
+from image.tools import EditImageTool
 
 REGION = [{"shape": "rect", "x": 0, "y": 0, "w": 32, "h": 48}]
 
@@ -110,7 +111,7 @@ async def test_the_real_helper_refuses_a_tiny_selection_that_blurs_away_and_mflu
     env: dict[str, Path], workspace: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     pil = pytest.importorskip("PIL.Image")
-    monkeypatch.setattr("image.tools.COMPOSITE_HELPER", Path(__file__).resolve().parents[1] / "image" / "composite_helper.py")
+    monkeypatch.setattr("image.tools.COMPOSITE_HELPER", Path(__file__).resolve().parents[1] / "src" / "image" / "composite_helper.py")
     pil.new("RGB", (100, 100), (1, 2, 3)).save(workspace / "s.png")
     ctx = ToolContext(workspace=workspace, bash_timeout=5.0, guard=Guardrails.off(workspace))
     region = [{"shape": "rect", "x": 50, "y": 50, "w": 1, "h": 1}]

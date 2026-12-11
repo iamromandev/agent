@@ -6,12 +6,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
+
 from cli.tui.app import HELP
 from cli.tui.widgets.chat_input import ChatInput
 from cli.tui.widgets.status import StatusBar
 from cli.tui.widgets.transcript import NoticeEntry
-from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
-
 from tests.tui.conftest import AppFactory, settled, type_and_send
 
 SaveSession = Callable[..., Path]

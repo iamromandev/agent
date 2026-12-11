@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from sdk.tools.base import Prepared, ToolContext, ToolResult
+
 from web.search_contract import SearchHit
 from web.search_tool import WebSearch
 from web.testing import FakeSearcher

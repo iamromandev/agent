@@ -8,13 +8,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-from cli.tui.app import AgentApp
-from cli.tui.keymap import build_keymap
-from cli.tui.screens.approval import ApprovalScreen
-from cli.tui.screens.usage import UsageScreen
-from cli.tui.widgets.chat_input import ChatInput
-from cli.tui.widgets.key_hints import KeyHints
-from cli.tui.widgets.transcript import NoticeEntry, UserEntry
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 from src.checkpoints.store import CheckpointStore
@@ -23,6 +16,13 @@ from src.testing.daemon import data_home, serve
 from src.testing.fakes import Gate
 from textual.widgets import Label
 
+from cli.tui.app import AgentApp
+from cli.tui.keymap import build_keymap
+from cli.tui.screens.approval import ApprovalScreen
+from cli.tui.screens.usage import UsageScreen
+from cli.tui.widgets.chat_input import ChatInput
+from cli.tui.widgets.key_hints import KeyHints
+from cli.tui.widgets.transcript import NoticeEntry, UserEntry
 from tests.tui.conftest import AppFactory, dialog, dialog_ready, reached, settled, type_and_send, until
 
 __all__ = ["data_home", "serve"]

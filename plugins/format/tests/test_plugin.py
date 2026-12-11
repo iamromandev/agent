@@ -7,11 +7,12 @@ import json
 from pathlib import Path
 
 import pytest
-from format_plugin.plugin import FormatPlugin
-from format_plugin.testing import fake_formatter
 from helpers import FakeHost, loaded, make_ctx, servers
 from sdk.plugins import AfterWrite, Plugin
 from sdk.testing.helpers import assert_all_gone, wait_until
+
+from format_plugin.plugin import FormatPlugin
+from format_plugin.testing import fake_formatter
 
 
 def put(workspace: Path, text: str = "hello\n") -> Path:
