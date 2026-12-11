@@ -33,7 +33,11 @@ def _watch(ws: Path, env: dict[str, str], tmp_path: Path) -> tuple[ConfigWatch, 
     return ConfigWatch(watched, seen.append), seen
 
 
-def test_a_trust_store_or_marker_change_has_its_own_area(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
+def test_a_trust_store_or_marker_change_has_its_own_area_and_a_folder_that_overlaps_the_config_is_refused(
+    ws: Path, env: dict[str, str], tmp_path: Path
+) -> None:
+    # Bug caught: a plugin or memory folder inside (or around) the agent's config being watched under its own area,
+    # which would hide project/global changes from the trust reaction.
     data = tmp_path / "data" / "agent"
     data.mkdir(parents=True)
     watch, seen = _watch(ws, env, tmp_path)
@@ -44,13 +48,7 @@ def test_a_trust_store_or_marker_change_has_its_own_area(ws: Path, env: dict[str
 
     assert seen[0].areas == frozenset({"trust", "marker"})
 
-
-# --- plugin folders ----------------------------------------------------------------------------------------------
-
-
-def test_overlapping_plugin_folder_is_refused(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
-    # Bug caught: a plugin folder inside (or around) the agent's config being watched under the plugin area, which
-    # would hide project/global changes from the trust reaction.
+    # --- plugin and memory folders
     watch, _ = _watch(ws, env, tmp_path)
     inside = ws / ".agent" / "skills" / "mine"
     around = ws / ".agent"
@@ -59,3 +57,7 @@ def test_overlapping_plugin_folder_is_refused(ws: Path, env: dict[str, str], tmp
 
     assert len(warnings) == 2 and all(w.startswith("plugin p: watched folder ") and w.endswith("overlaps the agent's config; not watched") for w in warnings)
     assert watch.watched.owners == {}
+    mine = tmp_path / "memory"
+    mine.mkdir()
+    assert watch.add_roots("memory", [mine, inside], "memory")[0].startswith("memory: watched folder ")
+    assert watch.watched.owners == {mine: "memory"} and watch.watched.area_of(mine / "a.md") == "memory"

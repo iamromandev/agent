@@ -8,8 +8,9 @@ from engine.export.document import ExportCall, ExportDocument, ExportMessage
 from engine.export.jsonfmt import render_json
 
 
-def test_controls_bidi_line_separators_and_lone_surrogates_are_escaped_in_the_text() -> None:
-    # Bug caught: raw C1, bidi, U+2028 or a lone surrogate reach the terminal or break line-based tools.
+def test_text_is_escaped_for_the_terminal_and_non_finite_numbers_are_refused() -> None:
+    # Bug caught: raw C1, bidi, U+2028 or a lone surrogate reach the terminal or break line-based tools; NaN in
+    # arguments makes output that is not valid JSON.
     nasty = "a\x9bb\u202ec\u2028d\u2029e\x7ff\ud800g\ue000h\U000e0041i\U0001f600 é"
     message = ExportMessage("user", nasty)
     d = ExportDocument("i", nasty, "/w", "c", "u", (), False, {}, (message,), 0)
@@ -19,10 +20,6 @@ def test_controls_bidi_line_separators_and_lone_surrogates_are_escaped_in_the_te
     assert "\U0001f600" in text and "é" in text  # printable characters stay readable
     assert "\\u009b" in text and "\\ud800" in text and "\\udb40\\udc41" in text
     assert json.loads(text)["messages"][0]["content"] == nasty
-
-
-def test_non_finite_numbers_are_refused_not_written() -> None:
-    # Bug caught: NaN in arguments makes output that is not valid JSON.
     import pytest
 
     message = ExportMessage("assistant", "", tool_calls=(ExportCall("c", "x", {"a": float("nan")}, True),))

@@ -14,8 +14,6 @@ MOON := moon
 	engine-sync engine-check engine-check-ci engine-test \
 	media-sync media-check media-check-ci media-test \
 	image-sync image-check image-check-ci image-test \
-	web-sync web-check web-check-ci web-test \
-	memory-sync memory-check memory-check-ci memory-test \
 	format-sync format-check format-check-ci format-test \
 	lsp-sync lsp-check lsp-check-ci lsp-test \
 	workflows-sync workflows-check workflows-check-ci workflows-test \
@@ -23,10 +21,10 @@ MOON := moon
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media:check image:check web:check memory:check format:check lsp:check workflows:check cli:check
+	$(MOON) run api:check sdk:check engine:check media:check image:check format:check lsp:check workflows:check cli:check
 
-test: # Run the API, SDK, engine, media plugin, image plugin, web plugin, memory plugin, format plugin, lsp plugin, workflows plugin and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media:test image:test web:test memory:test format:test lsp:test workflows:test cli:test
+test: # Run the API, SDK, engine, media plugin, image plugin, format plugin, lsp plugin, workflows plugin and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media:test image:test format:test lsp:test workflows:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -145,32 +143,6 @@ image-check-ci: # Lint + typecheck the image plugin without fixing anything (wha
 
 image-test: # Run the image plugin test suite
 	$(MOON) run image:test
-
-## web plugin — delegates to plugins/web/moon.yml
-web-sync: # Install the web plugin dependencies into plugins/web/.venv
-	$(MOON) run web:sync
-
-web-check: # Lint + typecheck the web plugin
-	$(MOON) run web:check
-
-web-check-ci: # Lint + typecheck the web plugin without fixing anything (what CI runs)
-	$(MOON) run web:check-ci
-
-web-test: # Run the web plugin test suite
-	$(MOON) run web:test
-
-## memory plugin — delegates to plugins/memory/moon.yml
-memory-sync: # Install the memory plugin dependencies into plugins/memory/.venv
-	$(MOON) run memory:sync
-
-memory-check: # Lint + typecheck the memory plugin
-	$(MOON) run memory:check
-
-memory-check-ci: # Lint + typecheck the memory plugin without fixing anything (what CI runs)
-	$(MOON) run memory:check-ci
-
-memory-test: # Run the memory plugin test suite
-	$(MOON) run memory:test
 
 ## format plugin — delegates to plugins/format/moon.yml
 format-sync: # Install the format plugin dependencies into plugins/format/.venv

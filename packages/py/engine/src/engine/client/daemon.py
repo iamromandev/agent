@@ -50,6 +50,7 @@ class DaemonClient:
     def __init__(self, socket: Path, client_id: str) -> None:
         self.socket = socket
         self.client_id = client_id
+        self.memory_on = False  # the daemon's last `/v1/commands` answer: memory (and so `/memory`) is on there
         self._http = httpx.AsyncClient(
             transport=httpx.AsyncHTTPTransport(uds=str(socket)),
             base_url="http://agent",
@@ -145,6 +146,7 @@ class DaemonClient:
     async def commands(self) -> tuple[list[dict[str, Any]], list[str]]:
         """The daemon's custom commands (`name`, `source`, `description`) and the warnings from loading them."""
         data = await self._object("GET", "/v1/commands")
+        self.memory_on = data.get("memory") is True  # a daemon that does not say (older) counts as off
         rows = [row for row in data.get("commands") or () if isinstance(row, dict)]
         return rows, [w for w in data.get("warnings") or () if isinstance(w, str)]
 

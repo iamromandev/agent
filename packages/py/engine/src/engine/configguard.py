@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from sdk.plugins import WatchReply
 from sdk.text import escape
@@ -27,6 +27,9 @@ from engine.fileio import parse_json, read_regular
 from engine.mcp.trust import TrustStore, trust_store_path
 from engine.permissions.setup import Rules
 from engine.plugins import Plugins
+
+if TYPE_CHECKING:
+    from engine.memory.feature import MemoryFeature
 
 MARKER = "config-changed.json"  # in the agent's data folder: {"marker": 1, "at": <iso time>, "files": [...]}
 MAX_SHOWN = 10  # files named in one warning
@@ -192,9 +195,11 @@ class ConfigGuard:
         *,
         home: Path | None = None,
         plugins: Plugins | None = None,
+        memory: MemoryFeature | None = None,
     ) -> None:
         self._workspace = workspace
         self.plugins = plugins  # asked about changes in the folders plugins watch (no trust, no marker, no MCP stop)
+        self.memory = memory  # the same for the built-in memory's two folders (area `memory`)
         self._rules = rules
         self.mcp = mcp  # may be set later: the hub is built after the guard in some setups
         self._stores = tuple(stores)
@@ -340,11 +345,31 @@ class ConfigGuard:
         except Exception:
             return []
 
+    def _memory_replies(self, change: Change) -> list[WatchReply]:
+        """What the memory feature says about the changed paths under its folders (never raises)."""
+        if self.memory is None or self._watch is None:
+            return []
+        watched = self._watch.watched
+        paths = [p for p in change.paths if watched.area_of(p) == "memory"]
+        if not paths:
+            return []
+        try:
+            reply = self.memory.watch_changed(paths, change.cause.text)
+        except Exception as exc:
+            clause = escape(f"memory failed: {type(exc).__name__}"[:200])
+            files = ", ".join(escape(str(p)) for p in paths[:5])
+            return [WatchReply(f"{files} changed by {change.cause.text}; {clause}", clause)]
+        if reply is None:
+            return []
+        return [WatchReply(escape(reply.alone[:2000]), escape(reply.clause[:200]))]
+
     def _react(self, change: Change, *, nested: bool) -> str:
         areas = change.areas
         replies = self._plugin_replies(change) if "plugin" in areas else []
-        areas = areas - {"plugin"}
-        if not areas:  # only plugin folders: the plugins' own words
+        if "memory" in areas:
+            replies = [*replies, *self._memory_replies(change)]
+        areas = areas - {"plugin", "memory"}
+        if not areas:  # only plugin or memory folders: their own words
             return "; ".join(r.alone for r in replies if r.alone)
         project = bool(areas & {"project", "trust"})
         changed_global = "global" in areas

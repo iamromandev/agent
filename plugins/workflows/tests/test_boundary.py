@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FORBIDDEN = {"engine", "src", "media", "image", "web", "memory", "format_plugin", "lsp_plugin"}
+FORBIDDEN = {"engine", "src", "media", "image", "format_plugin", "lsp_plugin"}
 
 
 def _forbidden_imports(tree: ast.AST) -> list[str]:
@@ -30,5 +30,5 @@ def test_no_workflows_file_imports_the_engine_cli_or_another_plugin() -> None:
 
 
 def test_scan_catches_nested_imports() -> None:
-    tree = ast.parse("def f():\n    from engine.loop import Agent\nimport src.x\nimport memory\nimport web\nimport lsp_plugin\n")
-    assert sorted(_forbidden_imports(tree)) == ["engine.loop", "lsp_plugin", "memory", "src.x", "web"]
+    tree = ast.parse("def f():\n    from engine.loop import Agent\nimport src.x\nimport lsp_plugin\n")
+    assert sorted(_forbidden_imports(tree)) == ["engine.loop", "lsp_plugin", "src.x"]

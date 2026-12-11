@@ -117,7 +117,7 @@ make cli-sync
 cp apps/cli/.env.example apps/cli/.env
 ```
 
-`make cli-sync` runs `uv sync` in `apps/cli/` (with `--extra image --extra media` on Apple Silicon: the `image` plugin in `plugins/image` for `generate_image`, `edit_image`, `upscale_image` and `/images`, and the `media` plugin for `speak` and `assemble_video`; the `web` plugin in `plugins/web`, for `web_fetch` and `web_search`, the `memory` plugin in `plugins/memory`, for the `memory` tool and `/memory`, the `format` plugin in `plugins/format`, for the formatters and `/format`, the `lsp` plugin in `plugins/lsp`, for language-server diagnostics, the `lsp` tool and `/lsp`, and the `workflows` plugin in `plugins/workflows`, for `/workflow` and the built-in `reel`, are installed on every platform). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
+`make cli-sync` runs `uv sync` in `apps/cli/` (with `--extra image --extra media` on Apple Silicon: the `image` plugin in `plugins/image` for `generate_image`, `edit_image`, `upscale_image` and `/images`, and the `media` plugin for `speak` and `assemble_video`; the `format` plugin in `plugins/format`, for the formatters and `/format`, the `lsp` plugin in `plugins/lsp`, for language-server diagnostics, the `lsp` tool and `/lsp`, and the `workflows` plugin in `plugins/workflows`, for `/workflow` and the built-in `reel`, are installed on every platform). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ cp apps/cli/.env.example apps/cli/.env
 | `AGENT_LSP_START_WAIT` | `10` | Seconds the first call waits for a language server to start |
 | `AGENT_LSP_MAX_DIAGNOSTICS` | `20` | Diagnostics shown per file and server (the `AGENT_LSP_*` values are read by the `lsp` plugin) |
 | `AGENT_FORMAT_TIMEOUT` | `10` | Seconds a formatter may run after a `write`/`edit` (needs `"format": true`; read by the `format` plugin) |
-| `AGENT_SEARCH_URL` | unset | SearXNG URL; turns on `web_search` (step 9; read by the `web` plugin, like `AGENT_FETCH_TIMEOUT` and `AGENT_FETCH_MAX_BYTES`) |
+| `AGENT_SEARCH_URL` | unset | SearXNG URL; turns on `web_search` (step 9; read at launch with `AGENT_FETCH_TIMEOUT` and `AGENT_FETCH_MAX_BYTES`) |
 | `AGENT_API_URL` | `http://localhost:8000` | API for `agent health check` |
 
 ### 4. Check the setup
@@ -177,7 +177,7 @@ make cli-install
 cd ~/projects/other-app && agent
 ```
 
-- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. On Apple Silicon it includes the `image` and `media` extras (the plugins in `plugins/image`, with mflux, and `plugins/media`); the `web`, `memory`, `format`, `lsp` and `workflows` plugins (`plugins/web`, `plugins/memory`, `plugins/format`, `plugins/lsp`, `plugins/workflows`) are always included. Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
+- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. On Apple Silicon it includes the `image` and `media` extras (the plugins in `plugins/image`, with mflux, and `plugins/media`); the `format`, `lsp` and `workflows` plugins (`plugins/format`, `plugins/lsp`, `plugins/workflows`) are always included. Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
 - `agent` not found: run `uv tool update-shell` and open a new shell. `command -v agent` shows which `agent` runs.
 - Uninstall: `make cli-uninstall`.
 
@@ -232,7 +232,7 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/usage` | Token totals, model calls and speed for the session |
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
 | `/init` | Have the model write `AGENTS.md` for this folder |
-| `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`memory` plugin; `AGENT_MEMORY_SHARE=0` or `{"plugins": {"memory": false}}` turns memory off) |
+| `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`AGENT_MEMORY_SHARE=0` turns memory off) |
 | `/format` | List the formatters run after `write`/`edit` (`format` plugin; formatting needs `"format": true` in settings, `{"plugins": {"format": false}}` turns the plugin off) |
 | `/lsp` | List the language servers (`lsp` plugin; diagnostics and the `lsp` tool need `"lsp": true` in settings, `{"plugins": {"lsp": false}}` turns the plugin off; not in `--shared`) |
 | `/workflow [list \| run <name> [input] \| resume [id] [--redo <step>] \| cancel]` | Run a recipe of model steps and tool calls after one approval, e.g. `/workflow run reel <topic>` (needs the image and media extras); output goes to a run folder in the workspace and one `/undo` reverts a run (`workflows` plugin; recipes in `~/.config/agent/workflows/` and `.agent/workflows/`, `{"plugins": {"workflows": false}}` turns it off; not in `--shared`) |
@@ -303,7 +303,7 @@ Web search (optional) uses your own SearXNG:
 docker run -d -p 8888:8080 -v "$PWD/searxng:/etc/searxng" searxng/searxng
 ```
 
-Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]`, otherwise SearXNG answers 403), restart the container, then set `AGENT_SEARCH_URL=http://localhost:8888`. The `web` plugin provides `web_fetch` and `web_search` (also to the `task` child and custom agents, not in `--shared`); `{"plugins": {"web": false}}` in settings turns both off.
+Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]`, otherwise SearXNG answers 403), restart the container, then set `AGENT_SEARCH_URL=http://localhost:8888`. `web_fetch` and `web_search` are built in (also for the `task` child, custom agents, `agent run` and `--shared`).
 
 ### 10. Develop and test
 

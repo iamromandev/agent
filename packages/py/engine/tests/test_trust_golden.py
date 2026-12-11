@@ -80,8 +80,9 @@ def _run(tmp_path: Path, needs: TrustNeeds, *, project: str | None) -> tuple[Rec
     return store, (project or "").encode()
 
 
-def test_a_workspace_prettier_with_no_settings_file_is_trusted_by_its_record_alone(tmp_path: Path) -> None:
-    # Changed on purpose, as above: with no file the hashed bytes are the record alone.
+def test_the_hashed_bytes_are_the_file_plus_the_plugins_record_with_and_without_a_settings_file(tmp_path: Path) -> None:
+    # Changed on purpose, as above: with no file the hashed bytes are the record alone; a code-running prettier
+    # config adds its sha to what is trusted.
     line = f"format prettier: {PRETTIER} --write '{{file}}'"
     evidence = f"\n\0formatters\0\nprettier\0program {PRETTIER} {PROGRAM_SHA}".encode()
 
@@ -91,14 +92,11 @@ def test_a_workspace_prettier_with_no_settings_file_is_trusted_by_its_record_alo
     assert store.asked == [expected] and expected.startswith(b"\x00agent-plugin\x00")
     assert store.trusted == [expected]
 
-
-def test_a_code_running_prettier_config_adds_its_sha_to_what_is_trusted(tmp_path: Path) -> None:
-    # Changed on purpose, as above.
     line = "format prettier: /usr/bin/prettier --write '{file}'"
     evidence = f"\n\0formatters\0\nprettier\0prettier.config.js {PROGRAM_SHA}".encode()
     raw = json.dumps({"format": True})
 
-    store, raw_bytes = _run(tmp_path, TrustNeeds(formatters(1, line), None, evidence), project=raw)
+    store, raw_bytes = _run(tmp_path / "second", TrustNeeds(formatters(1, line), None, evidence), project=raw)
 
     expected = raw_bytes + _record("format", (line,), evidence)
     assert store.asked == [expected]

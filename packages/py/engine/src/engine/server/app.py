@@ -40,7 +40,7 @@ PROTOCOL = "1"
 VERSION = "0.0.1"
 HEARTBEAT = 15.0  # seconds between two SSE comments on a quiet stream
 CLIENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
-INFO_NAMES = frozenset({"usage", "permissions", "mcp", "hooks", "plugins", "providers", "guardrails", "skills", "agents", "help"})
+INFO_NAMES = frozenset({"usage", "permissions", "mcp", "hooks", "plugins", "memory", "providers", "guardrails", "skills", "agents", "help"})
 
 _ANSWER: TypeAdapter[wm.Answer] = TypeAdapter(wm.Answer)
 
@@ -365,7 +365,7 @@ def build_app(daemon: Daemon) -> ASGIApp:
             for c in daemon.rt.commands.sorted()
         ]
         warnings = [daemon.redact(escape(w)) for w in daemon.rt.commands.warnings]
-        return JSONResponse({"commands": rows, "warnings": warnings})
+        return JSONResponse({"commands": rows, "warnings": warnings, "memory": daemon.rt.memory is not None})
 
     diffs = daemon.diffs  # the last list each client asked for: its files are loaded from it
 

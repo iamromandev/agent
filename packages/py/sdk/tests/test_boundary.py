@@ -13,7 +13,7 @@ from pathlib import Path
 SDK_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = SDK_ROOT / "src" / "sdk"
 REPO = SDK_ROOT.parents[2]
-FORBIDDEN = ("engine", "src", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
+FORBIDDEN = ("engine", "src", "media", "image", "format_plugin", "lsp_plugin", "workflows_plugin")
 OLD_PATHS = (
     "engine.text",
     "engine.env",
@@ -57,9 +57,9 @@ def test_no_sdk_module_imports_engine_cli_or_a_plugin() -> None:
 def test_scan_catches_nested_and_type_checking_imports() -> None:
     tree = ast.parse(
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from engine.events import X\n"
-        "def f():\n    import media.tools.core\n    from src import app\n    import image.clients.mflux\n    import web.main\n"
+        "def f():\n    import media.tools.core\n    from src import app\n    import image.clients.mflux\n    import lsp_plugin.main\n"
     )
-    assert _forbidden_imports(tree) == ["engine.events", "media.tools.core", "src", "image.clients.mflux", "web.main"]
+    assert _forbidden_imports(tree) == ["engine.events", "media.tools.core", "src", "image.clients.mflux", "lsp_plugin.main"]
 
 
 def test_importing_the_sdk_loads_no_engine_module() -> None:

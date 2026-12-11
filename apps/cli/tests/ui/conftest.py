@@ -23,6 +23,7 @@ from engine.hooks.setup import Hooks
 from engine.host.port import LocalPort
 from engine.host.session import SessionHost
 from engine.mcp.hub import McpHub
+from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
 from engine.permissions.setup import Rules
 from engine.plugins import Plugins, discover, load_plugins
@@ -143,6 +144,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         held: HeldGlobal | None = None,
         tasks: WorktreeStore | None = None,
         plugins: Plugins | None = None,
+        memory: MemoryFeature | None = None,
         providers: ProvidersSetup | None = None,
         prefs: Prefs | None = None,
         themes: Sequence[CustomTheme] = (),
@@ -167,7 +169,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         def factory(approver: Approver) -> Agent:
             return Agent(
                 provider,
-                default_tools(manager, skills=skills, extra=plugins.tools if plugins is not None else ()) if tools else [],
+                default_tools(manager, skills=skills, extra=[*(plugins.tools if plugins is not None else ()), *(memory.tools if memory is not None else ())]) if tools else [],
                 approver,
                 ToolContext(root, 5.0, guard=guard),
                 max_steps,
@@ -184,6 +186,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
                 checkpoints=checkpoints,
                 watch=watch,
                 plugins=plugins,
+                memory=memory,
             )
 
         host = SessionHost(
@@ -214,6 +217,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             held=held,
             tasks=tasks,
             plugins=plugins,
+            memory=memory,
             providers=providers,
             prefs=prefs,
             themes=themes,
@@ -266,29 +270,6 @@ def image_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImagePlugi
         return load_plugins(
             found,
             PluginContext(None, guard or Guardrails.off(root), root),
-            off=frozenset(),
-            reserved=set(),
-            reserved_commands=BUILTINS,
-        )
-
-    return build
-
-
-@pytest.fixture
-def memory_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Plugins]:
-    """`Plugins` holding only the real memory plugin (never the venv-discovered ones), over a data folder of this test."""
-    from memory.main import MemoryPlugin
-
-    def build(workspace: Path | None = None, share: str | None = None) -> Plugins:
-        root = (workspace or tmp_path).resolve()
-        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path.parent / f"{tmp_path.name}-memdata"))
-        monkeypatch.setenv("HOME", str(tmp_path.parent / f"{tmp_path.name}-home"))
-        if share is not None:
-            monkeypatch.setenv("AGENT_MEMORY_SHARE", share)
-        found = discover([SimpleNamespace(name="memory", load=lambda: MemoryPlugin(), dist=None)])
-        return load_plugins(
-            found,
-            PluginContext(None, Guardrails.off(root), root),
             off=frozenset(),
             reserved=set(),
             reserved_commands=BUILTINS,

@@ -21,6 +21,7 @@ from engine.hooks.setup import Hooks
 from engine.mcp.config import header_note, shown_url
 from engine.mcp.hub import McpHub
 from engine.mcp.names import tool_name
+from engine.memory.feature import MemoryFeature
 from engine.permissions.setup import Rules
 from engine.plugins import Plugins
 from engine.provider.config import ProviderSpec, ProvidersSetup
@@ -31,6 +32,7 @@ __all__ = [
     "guardrails_summary",
     "hooks_summary",
     "mcp_summary",
+    "memory_summary",
     "permissions_summary",
     "plugins_summary",
     "providers_summary",
@@ -58,6 +60,11 @@ def agents_summary(agents: Agents) -> str:
         lines.append(f"  tools: {', '.join(tools) or 'none'}")
     lines.extend(agents.warnings)
     return "\n".join(lines) if lines else "No agents."
+
+
+def memory_summary(memory: MemoryFeature | None) -> str:
+    """The saved memories and the two folders (what `/memory` shows), or the line that memory is off."""
+    return "memory is off in this run" if memory is None else memory.summary()
 
 
 def _provider_line(spec: ProviderSpec, env: Mapping[str, str]) -> str:
