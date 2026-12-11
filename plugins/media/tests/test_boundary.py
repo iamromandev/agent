@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-FORBIDDEN = {"engine", "cli", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin"}
+FORBIDDEN = {"engine", "src", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin"}
 ROOT = Path(__file__).resolve().parents[1]
 
 

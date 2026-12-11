@@ -1,6 +1,6 @@
 """The wiring of a run: settings, clients, rules, guardrails, hooks, tools and MCP, shared by the app and the daemon.
 
-UI-free (no Textual): `cli.tui.run` builds the app from a `Runtime`."""
+UI-free (no Textual): `src.ui.run` builds the app from a `Runtime`."""
 
 from __future__ import annotations
 

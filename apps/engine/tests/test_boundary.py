@@ -1,4 +1,4 @@
-"""The engine must never import from what depends on it: apps/cli (`cli`) or a plugin (`media`, `image`, `web`, `memory`); the CLI package never imports a plugin either."""
+"""The engine must never import from what depends on it: apps/cli (`src`) or a plugin (`media`, `image`, `web`, `memory`); the CLI package never imports a plugin either."""
 
 from __future__ import annotations
 
@@ -6,10 +6,10 @@ import ast
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "engine"
-CLI_PACKAGE = Path(__file__).resolve().parents[2] / "cli" / "src" / "cli"
+CLI_PACKAGE = Path(__file__).resolve().parents[2] / "cli" / "src"
 
 
-FORBIDDEN = ("cli", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
+FORBIDDEN = ("src", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
 PLUGINS = ("media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")
 
 

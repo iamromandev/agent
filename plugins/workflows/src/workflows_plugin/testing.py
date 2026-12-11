@@ -1,6 +1,6 @@
 """Test helpers: workflow data, fake tools and a fake `Operation`. Nothing here runs a model, a process or the network.
 
-The app's /workflow tests (`apps/cli/tests/tui/test_workflow_command.py`) use the data and the fake tools too."""
+The app's /workflow tests (`apps/cli/tests/ui/test_workflow_command.py`) use the data and the fake tools too."""
 
 from __future__ import annotations
 

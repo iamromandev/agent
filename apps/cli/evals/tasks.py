@@ -16,7 +16,7 @@ from engine.approval import ApprovalRequest
 from evals.record import RunRecord
 
 # The names of the TUI's built-in slash commands, which a custom command may not take. A copy: importing
-# `cli.tui.app` would pull in Textual. A test keeps it equal to `BUILTINS` there.
+# `src.ui.app` would pull in Textual. A test keeps it equal to `BUILTINS` there.
 RESERVED = frozenset({"agents", "clear", "compact", "diff", "export", "fork", "guardrails", "help", "hooks", "init", "keys", "mcp", "model", "new", "permissions", "plugins", "providers", "quit", "rename", "sessions", "skills", "tasks", "theme", "undo", "usage"})
 TEST_COMMAND = "python -m pytest"
 PYTEST_TIMEOUT = 60.0

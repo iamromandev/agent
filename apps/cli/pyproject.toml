@@ -38,7 +38,7 @@ agent-plugin-image = { path = "../../plugins/image", editable = true }
 agent-plugin-media = { path = "../../plugins/media", editable = true }
 
 [project.scripts]
-agent = "cli.main:main"
+agent = "src.main:main"
 
 [dependency-groups]
 dev = [
@@ -53,10 +53,10 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/cli"]
+packages = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "."]
+pythonpath = ["."]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

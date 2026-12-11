@@ -1,6 +1,6 @@
 """The HTTP client of the per-workspace daemon (`agent --shared`): JSON calls and the SSE event stream over its Unix
 socket. It only moves bytes and dicts; turning them into engine events is `engine.host.wire`'s, and what a client does
-with them is the TUI's (`cli.tui.remote`)."""
+with them is the TUI's (`src.ui.remote`)."""
 
 from __future__ import annotations
 

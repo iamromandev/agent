@@ -6,7 +6,7 @@ import pytest
 import typer.rich_utils
 from typer.testing import CliRunner
 
-from cli.main import app
+from src.main import app
 
 runner = CliRunner()
 
