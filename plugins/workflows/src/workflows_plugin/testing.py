@@ -17,8 +17,8 @@ from sdk.provider import Done, Message, ProviderError, TextDelta, ToolCall
 from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult, Work
 from sdk.tools.paths import resolve_path
 
-from workflows_plugin.loader import parse_workflow
-from workflows_plugin.model import Workflow
+from workflows_plugin.recipes.loader import parse_workflow
+from workflows_plugin.recipes.model import Workflow
 
 SCHEMA = {
     "type": "object",

@@ -57,9 +57,9 @@ def test_no_sdk_module_imports_engine_cli_or_a_plugin() -> None:
 def test_scan_catches_nested_and_type_checking_imports() -> None:
     tree = ast.parse(
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from engine.events import X\n"
-        "def f():\n    import media.core\n    from src import app\n    import image.gen\n    import web.plugin\n"
+        "def f():\n    import media.tools.core\n    from src import app\n    import image.clients.mflux\n    import web.main\n"
     )
-    assert _forbidden_imports(tree) == ["engine.events", "media.core", "src", "image.gen", "web.plugin"]
+    assert _forbidden_imports(tree) == ["engine.events", "media.tools.core", "src", "image.clients.mflux", "web.main"]
 
 
 def test_importing_the_sdk_loads_no_engine_module() -> None:

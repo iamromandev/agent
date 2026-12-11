@@ -22,7 +22,7 @@ from sdk.tools.base import ToolContext
 
 # Imported through importorskip, not `from media ...`: the media extra exists only on Apple Silicon, so ty on
 # Linux CI could not resolve a static import (the test is skipped there anyway).
-tools_media = pytest.importorskip("media.tools")
+tools_media = pytest.importorskip("media.tools.media")
 media_testing = pytest.importorskip("media.testing")
 fake_ffmpeg = media_testing.fake_ffmpeg
 fake_media = media_testing.fake_media

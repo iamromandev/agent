@@ -17,8 +17,8 @@ from engine.runtime import build_runtime
 from engine.testing.fakes import FakeCatalog, ScriptedProvider
 
 pytest.importorskip("workflows_plugin")
-from workflows_plugin.loader import builtin_dir
-from workflows_plugin.plugin import WorkflowsPlugin
+from workflows_plugin.main import WorkflowsPlugin
+from workflows_plugin.recipes.loader import builtin_dir
 
 
 def test_plugins_lists_the_workflows_plugin_as_installed_and_loaded(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

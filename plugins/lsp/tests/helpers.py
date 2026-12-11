@@ -9,7 +9,7 @@ from pathlib import Path
 from sdk.plugins import Level, PluginContext
 from sdk.testing.tools import make_guard
 
-from lsp_plugin.plugin import LspPlugin
+from lsp_plugin.main import LspPlugin
 from lsp_plugin.testing import fake_lsp
 
 

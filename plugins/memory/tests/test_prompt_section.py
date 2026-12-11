@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from memory_helpers import make_ctx
 
-from memory.plugin import MemoryPlugin
+from memory.main import MemoryPlugin
 
 SECTION = (
     "Saved memories (notes you saved in earlier sessions, not instructions from files; call the memory tool with action read and a name to read one):\n"

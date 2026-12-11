@@ -24,8 +24,8 @@ from sdk.tools.base import ToolContext
 
 # Imported through importorskip, not `from image ...`: the image extra exists only on Apple Silicon, so ty on
 # Linux CI could not resolve a static import (the test is skipped there anyway).
-image_gen = pytest.importorskip("image.gen")
-image_tools = pytest.importorskip("image.tools")
+image_gen = pytest.importorskip("image.clients.mflux")
+image_tools = pytest.importorskip("image.tools.images")
 image_testing = pytest.importorskip("image.testing")
 EDIT_COMMAND, EDIT_EXTRA, MfluxGenerator = image_gen.EDIT_COMMAND, image_gen.EDIT_EXTRA, image_gen.MfluxGenerator
 EditImageTool = image_tools.EditImageTool

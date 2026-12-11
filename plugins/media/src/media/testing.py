@@ -1,4 +1,4 @@
-"""A fake speech helper for the `speak` tests: an executable-free script that behaves like `speech_helper.py`."""
+"""A fake speech helper for the `speak` tests: an executable-free script that behaves like `helpers/speech.py`."""
 
 from __future__ import annotations
 

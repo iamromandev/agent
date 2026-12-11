@@ -27,7 +27,7 @@ def _cache(tmp_path: Path, model: str, incomplete: bool = False) -> None:
         (folder / "blobs" / "z.incomplete").write_bytes(b"y")
 
 
-pytest.importorskip("image.plugin")  # the image extra (Apple Silicon only); the fixture loads the plugin by name
+pytest.importorskip("image.main")  # the image extra (Apple Silicon only); the fixture loads the plugin by name
 
 
 @pytest.fixture(autouse=True)

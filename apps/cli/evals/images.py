@@ -115,9 +115,9 @@ def _plugin(name: str) -> Any:
 def discover(settings: Any) -> Tools | str:
     """The commands and models of this machine, or the reason the eval cannot run here."""
     try:
-        HF_COMMAND = _plugin("pull").HF_COMMAND
-        EDIT_COMMAND, find_mflux = _plugin("gen").EDIT_COMMAND, _plugin("gen").find_mflux
-        image_tools = _plugin("tools")
+        HF_COMMAND = _plugin("commands.pull").HF_COMMAND
+        EDIT_COMMAND, find_mflux = _plugin("clients.mflux").EDIT_COMMAND, _plugin("clients.mflux").find_mflux
+        image_tools = _plugin("tools.images")
     except ImportError:
         return NO_PLUGIN
 
@@ -238,7 +238,7 @@ async def _run_case(name: str, workspace: Path, tools: Tools) -> str | None:
     from sdk.guardrails.setup import prepare
     from sdk.tools.base import Prepared, ToolContext, ToolResult
 
-    pull, gen, image_tools = _plugin("pull"), _plugin("gen"), _plugin("tools")
+    pull, gen, image_tools = _plugin("commands.pull"), _plugin("clients.mflux"), _plugin("tools.images")
     ImagePuller, grey_png = pull.ImagePuller, pull.grey_png
     EDIT_EXTRA, MfluxGenerator, png_size = gen.EDIT_EXTRA, gen.MfluxGenerator, gen.png_size
     EditImageTool, GenerateImageTool = image_tools.EditImageTool, image_tools.GenerateImageTool
@@ -479,7 +479,7 @@ def main(
     try:
         if settings_factory is None:
             try:
-                config = _plugin("config")
+                config = _plugin("config.settings")
             except ImportError:
                 print(f"image-eval skipped: {NO_PLUGIN}")
                 return 0

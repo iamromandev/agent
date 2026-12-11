@@ -46,5 +46,5 @@ def test_no_module_in_the_cli_package_imports_a_plugin() -> None:
 
 
 def test_boundary_rejects_plugin_imports() -> None:
-    tree = ast.parse("import media\nfrom media.core import x\nimport engine.media\nimport image.gen\nfrom image import tools\nimport web.plugin")
-    assert _imports_cli(tree) == ["media", "media.core", "image.gen", "image", "web.plugin"]
+    tree = ast.parse("import media\nfrom media.tools.core import x\nimport engine.media\nimport image.clients.mflux\nfrom image import tools\nimport web.main")
+    assert _imports_cli(tree) == ["media", "media.tools.core", "image.clients.mflux", "image", "web.main"]

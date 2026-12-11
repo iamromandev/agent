@@ -8,7 +8,7 @@ from pathlib import Path
 from sdk.plugins import Level, PluginContext
 from sdk.testing.tools import make_guard
 
-from format_plugin.plugin import FormatPlugin
+from format_plugin.main import FormatPlugin
 from format_plugin.testing import fake_formatter
 
 

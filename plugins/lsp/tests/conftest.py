@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from lsp_plugin import server as server_module
+from lsp_plugin.clients import server as server_module
 
 
 @pytest.fixture(autouse=True)

@@ -14,9 +14,9 @@ from sdk.plugins import Plugin, PluginContext
 from sdk.testing.tools import make_guard
 from sdk.tools.base import Tool
 
-from web.fetch_tool import WebFetch
-from web.plugin import WebPlugin
-from web.search_tool import WebSearch
+from web.main import WebPlugin
+from web.tools.fetch import WebFetch
+from web.tools.search import WebSearch
 
 
 def _ctx(workspace: Path, warnings: list[str] | None = None) -> PluginContext:
@@ -128,7 +128,7 @@ _SCRIPT = textwrap.dedent(
     from pathlib import Path
     from sdk.plugins import PluginContext
     from sdk.testing.tools import make_guard
-    from web.plugin import plugin
+    from web.main import plugin
     root = Path(sys.argv[1])
     tools = plugin.tools(PluginContext(None, make_guard(root), root))
     assert [x.name for x in tools] == ["web_fetch", "web_search"]

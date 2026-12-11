@@ -9,7 +9,7 @@ import pytest
 from memory_helpers import make_ctx
 from sdk.plugins import WatchReply
 
-from memory.plugin import MemoryPlugin
+from memory.main import MemoryPlugin
 
 CLAUSE = "changed memories are left out until the next launch"
 

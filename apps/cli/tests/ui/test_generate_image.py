@@ -14,7 +14,7 @@ from src.ui.widgets.status import StatusBar
 from src.ui.widgets.transcript import Transcript
 from tests.ui.conftest import AppFactory, ImagePluginFactory, choose, dialog, type_and_send, until
 
-pytest.importorskip("image.plugin")  # the image extra (Apple Silicon only); the fixture loads the plugin by name
+pytest.importorskip("image.main")  # the image extra (Apple Silicon only); the fixture loads the plugin by name
 
 
 def _gone(pid: int) -> bool:
@@ -28,7 +28,7 @@ def _gone(pid: int) -> bool:
 async def test_the_status_bar_shows_progress_while_running_and_clears_after(
     make_app: AppFactory, image_plugins: ImagePluginFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("image.gen.PROGRESS_TICK", 0.05)
+    monkeypatch.setattr("image.clients.mflux.PROGRESS_TICK", 0.05)
     monkeypatch.setenv("FAKE_MFLUX_MODE", "progress")
     monkeypatch.setenv("FAKE_MFLUX_DELAY", "0.15")
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))

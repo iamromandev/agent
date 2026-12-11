@@ -16,7 +16,7 @@ from engine.permissions.setup import plugin_trust_bytes
 from engine.plugins import discover, trust_items_of
 from engine.runtime import Runtime, build_runtime
 from engine.testing.fakes import FakeCatalog, ScriptedProvider
-from format_plugin.plugin import FormatPlugin
+from format_plugin.main import FormatPlugin
 from format_plugin.testing import fake_formatter
 
 

@@ -13,7 +13,7 @@ from sdk.testing.image_fakes import png
 from src.ui.widgets.attachment_panel import AttachmentPanel
 from tests.ui.conftest import AppFactory, ImagePluginFactory, settled, type_and_send, until
 
-pytest.importorskip("image.plugin")  # the image extra (Apple Silicon only); the fixture loads the plugin by name
+pytest.importorskip("image.main")  # the image extra (Apple Silicon only); the fixture loads the plugin by name
 
 PASTED = png(40, 30) + b"clip"
 CALL = {"prompt": "pencil sketch", "image": "clipboard:1", "path": "sketch.png", "width": 256, "height": 256, "seed": 3}

@@ -91,7 +91,7 @@ def _labels(app: AgentApp) -> list[str]:
 
 async def test_the_prompt_lists_a_project_formatter_and_trust_lets_the_plugin_run_it(launch: Launch, monkeypatch: pytest.MonkeyPatch) -> None:
     from engine.plugins import Plugins, trust_contributions
-    from format_plugin.plugin import FormatPlugin
+    from format_plugin.main import FormatPlugin
     from sdk.guardrails.setup import Guardrails
     from sdk.plugins import PluginContext
 

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from web.contract import FetchResponse
-from web.search_contract import SearchHit
+from web.clients.contract import FetchResponse
+from web.clients.search_contract import SearchHit
 
 
 class FakeFetcher:
