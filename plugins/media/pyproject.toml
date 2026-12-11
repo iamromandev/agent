@@ -21,7 +21,7 @@ dependencies = [
 media = "media.plugin:plugin"
 
 [tool.uv]
-# The agent is Unix-only (ptys); see apps/engine/pyproject.toml. CPython only: mlx has no PyPy wheels, which the
+# The agent is Unix-only (ptys); see packages/py/engine/pyproject.toml. CPython only: mlx has no PyPy wheels, which the
 # universal lock would otherwise fail on (it fails for mlx-audio's mlx>=0.32.4 requirement).
 environments = [
     "sys_platform == 'darwin' and platform_python_implementation == 'CPython'",

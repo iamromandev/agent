@@ -5,8 +5,8 @@ layer: "application"
 dependsOn: ["engine", "sdk", "web", "memory", "format", "lsp", "workflows"]
 
 fileGroups:
-  sources: ["src/**/*", "evals/**/*", "/apps/engine/src/**/*", "/packages/py/sdk/src/sdk/**/*", "/plugins/web/src/web/**/*", "/plugins/memory/src/memory/**/*", "/plugins/format/src/format_plugin/**/*", "/plugins/lsp/src/lsp_plugin/**/*", "/plugins/workflows/src/workflows_plugin/**/*"]
-  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/apps/engine/pyproject.toml", "/packages/py/sdk/pyproject.toml", "/plugins/web/pyproject.toml", "/plugins/memory/pyproject.toml", "/plugins/format/pyproject.toml", "/plugins/lsp/pyproject.toml", "/plugins/workflows/pyproject.toml"]
+  sources: ["src/**/*", "evals/**/*", "/packages/py/engine/src/**/*", "/packages/py/sdk/src/sdk/**/*", "/plugins/web/src/web/**/*", "/plugins/memory/src/memory/**/*", "/plugins/format/src/format_plugin/**/*", "/plugins/lsp/src/lsp_plugin/**/*", "/plugins/workflows/src/workflows_plugin/**/*"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/packages/py/engine/pyproject.toml", "/packages/py/sdk/pyproject.toml", "/plugins/web/pyproject.toml", "/plugins/memory/pyproject.toml", "/plugins/format/pyproject.toml", "/plugins/lsp/pyproject.toml", "/plugins/workflows/pyproject.toml"]
 
 # Apple Silicon Macs also get the `image` extra (the agent-plugin-image plugin in plugins/image: generate_image,
 # edit_image, upscale_image, /images) and the `media` extra (agent-plugin-media in plugins/media, for speak and

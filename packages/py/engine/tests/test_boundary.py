@@ -6,7 +6,7 @@ import ast
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "engine"
-CLI_PACKAGE = Path(__file__).resolve().parents[2] / "cli" / "src"
+CLI_PACKAGE = Path(__file__).resolve().parents[4] / "apps" / "cli" / "src"
 
 
 FORBIDDEN = ("src", "media", "image", "web", "memory", "format_plugin", "lsp_plugin", "workflows_plugin")

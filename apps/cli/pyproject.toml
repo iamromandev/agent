@@ -27,7 +27,7 @@ media = ["agent-plugin-media"]
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 
 [tool.uv.sources]
-agent-engine = { path = "../engine", editable = true }
+agent-engine = { path = "../../packages/py/engine", editable = true }
 agent-sdk = { path = "../../packages/py/sdk", editable = true }
 agent-plugin-web = { path = "../../plugins/web", editable = true }
 agent-plugin-memory = { path = "../../plugins/memory", editable = true }
