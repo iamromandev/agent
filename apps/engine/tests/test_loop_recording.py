@@ -180,3 +180,27 @@ async def test_authorization_credential_is_redacted_in_result_event_and_session(
     saved = next(m for m in recorded(recorder) if m.role == "tool")
     assert "abcdefgh12345678" not in saved.content and expected in saved.content
     assert guard.redactions == 1
+
+
+# --- redaction of URL passwords and secret parameters (more-redaction Phase 1) ---------------
+
+
+async def test_url_password_is_redacted_in_result_event_and_session(workspace: Path, tmp_path: Path) -> None:
+    # Bug caught: the new passes are not in the pipeline the loop uses, so a connection string's password reaches the
+    # model, the transcript or the session file, or `/guardrails` does not count it.
+    (workspace / "e.txt").write_text("DATABASE_URL=postgres://app:s3cret@db/app\n")
+    guard = prepare_guard(workspace, None, None, {}, home=tmp_path / "home")
+    ctx = ToolContext(workspace=workspace, bash_timeout=5.0, guard=guard)
+    agent, _, recorder = make_agent(ctx, [reply(call("read", path="e.txt")), reply(TextDelta("ok"))])
+    events = Events()
+
+    await agent.run_turn("go", events)
+
+    expected = "DATABASE_URL=postgres://app:[redacted:url-password]@db/app"
+    tool = next(m for m in agent.history if m.role == "tool")
+    assert "s3cret" not in tool.content and expected in tool.content
+    (finished,) = events.of(ToolFinished)
+    assert "s3cret" not in finished.result.output and expected in finished.result.output
+    saved = next(m for m in recorded(recorder) if m.role == "tool")
+    assert "s3cret" not in saved.content and expected in saved.content
+    assert guard.redactions == 1

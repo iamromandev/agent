@@ -49,6 +49,7 @@ Scan = Callable[[str, list[int]], str]  # (text, counter) -> text; the counter g
 class _Pass:
     hint: str  # lower case text every match contains: a cheap test before running the scan
     scan: Scan
+    any_of: tuple[str, ...] = ()  # when set, the text must also hold one of these (lower case)
 
 
 def adds_placeholder(old: str, new: str) -> bool:
@@ -329,10 +330,11 @@ def _password_pass() -> _Pass:
 # key, `,` and `=>` (`setHeader("Authorization", "Bearer ..."`, `"Authorization" => "Bearer ..."`, a Python tuple), or a
 # bare `:`/`=`. Then an optional `[` or `(` (Go prints `map[Authorization:[Bearer x]]`), the value's opening quote (a
 # `b` prefix before it is Python bytes) and the scheme.
+_KEY_SEP = r"(?:(?P<key_quote>\\*+[\"'])[ \t]*(?:=>|[=:]|(?P<comma>,))|\\*+[ \t]*[=:])[ \t]*"  # after the key name
+_OPENER = r"(?P<opener>[\[(][ \t]*)?"  # Go's map[K:[v]]
+_VALUE_OPEN = r"(?P<open>(?:b(?=\\*+[\"']))?\\*+[\"']?)"  # the value's quote, with a `b` prefix
 _AUTH_HEAD = re.compile(
-    r"(?:proxy-)?authorization(?:\\*+[\"'][ \t]*(?:=>|[=:,])|\\*+[ \t]*[=:])[ \t]*(?:[\[(][ \t]*)?"
-    r"(?P<open>(?:b(?=\\*+[\"']))?\\*+[\"']?)"
-    r"(?P<scheme>bearer|basic|token)[ \t]+",
+    r"(?:proxy-)?authorization" + _KEY_SEP + _OPENER + _VALUE_OPEN + r"(?P<scheme>bearer|basic|token)[ \t]+",
     re.IGNORECASE,
 )
 _AUTH_MIN = MIN_SECRET_LENGTH
@@ -435,6 +437,240 @@ def _auth_header_pass() -> _Pass:
     return _Pass("authorization", scan)
 
 
+# --- URL passwords: `scheme://user:password@host` ---
+_SCHEME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+.-")
+_SCHEME_LOOKBACK = 32  # `://` is found with `str.find` and the scheme read back this far: no regex over the scheme
+# The authority ends at the first `/`, `?`, `#`, white space, quote, `<`, `>` or backslash.
+_AUTHORITY = re.compile(r"[^\s/?#\"'`<>\\]*+")
+_URL_WORDS = frozenset({"password", "passwd", "pass", "pwd", "pw", "secret", "token", "key", "apikey"})
+_URL_FORMATS = frozenset({"%s", "%d", "%v"})
+_URL_MASKS = frozenset("*xX\u2022#-_.")  # a one-character password that is a mask, not a secret
+
+
+def _url_password(text: str, at: int) -> tuple[int, int] | None:
+    """`at` is the index of a `://`. The span of the password after the user name, or None when it is no URL with a
+    password (or the password is a reference, a template or a placeholder word)."""
+    first = at
+    while first > 0 and at - first < _SCHEME_LOOKBACK and text[first - 1] in _SCHEME_CHARS:
+        first -= 1
+    while first < at and not text[first].isalpha():
+        first += 1
+    authority = _AUTHORITY.match(text, at + 3)
+    assert authority is not None  # it can match the empty string
+    if first == at:
+        return None
+    host = authority.group()
+    last = host.rfind("@")
+    if last == -1 or last == len(host) - 1:
+        return None
+    colon = host.find(":", 0, last)
+    if colon == -1:
+        return None
+    password = host[colon + 1 : last]
+    if (
+        not password
+        or PLACEHOLDER in password
+        or password[0] in "${[(:<"
+        or password.startswith(("%(", "%{"))
+        or password in _URL_FORMATS
+        or password in _URL_MASKS
+        or password.lower() in _URL_WORDS
+        or (len(password) > 1 and _is_placeholder_name(password))  # one character is a run, but no minimum length
+    ):
+        return None
+    start = at + 3 + colon + 1
+    return start, start + len(password)
+
+
+def _url_password_pass() -> _Pass:
+    placeholder = _placeholder("url-password")
+
+    def scan(text: str, counter: list[int]) -> str:
+        out: list[str] = []
+        done = 0
+        position = 0
+        while (at := text.find("://", position)) != -1:
+            found = _url_password(text, at)
+            if found is None:
+                position = at + 3  # an authority has no `://` in it (`/` ends it), but a failed one is cheap to skip
+                continue
+            start, end = found
+            position = end  # on, not after the authority: the next `://` may start with the `:` that ends this one
+            out.append(text[done:start])
+            out.append(placeholder)
+            counter[0] += 1
+            done = end
+        if not out:
+            return text
+        out.append(text[done:])
+        return "".join(out)
+
+    return _Pass("://", scan)
+
+
+# --- Secret parameters: a listed key name, a separator, a value ---
+# The listed names all end in one of three words, so the search is for the word and what follows it (a regex of the
+# whole names tries every letter of the text as a start, three times slower), then the name is checked backwards.
+# It runs on the lower-cased text when that keeps the length (a few characters change it), else case-insensitively.
+_SECRET_KEY_TAIL = _KEY_SEP + _OPENER + _VALUE_OPEN
+# One pattern per word, each starting with a literal (the search skips ahead to it); the scan merges them by position.
+_SECRET_KEY_HEADS = tuple(re.compile(rf"(?P<word>{word})" + _SECRET_KEY_TAIL) for word in ("token", "key", "secret"))
+_SECRET_KEY_HEADS_ANY_CASE = tuple(re.compile(head.pattern, re.IGNORECASE) for head in _SECRET_KEY_HEADS)
+# What comes before the word: `access_token`, `secret_key`, `api-secret`, `apikey`; the separator is optional.
+_SECRET_KEY_PREFIXES = {
+    "token": ("access", "refresh", "id", "auth", "private"),
+    "key": ("api", "secret"),
+    "secret": ("api", "client"),
+}
+_EXPRESSION = re.compile(r"[A-Za-z_.]+")  # a bare value of only these is a variable, a literal or a type
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+_IDENTIFIER_PART = re.compile(r"[A-Za-z]*[0-9]{0,4}")  # a word, then at most four digits: `value`, `API_KEY_1`, `token2`
+_WORDS_ONLY = re.compile(r"[A-Za-z_.\-]+")  # a quoted value that is a name, not a secret (`"client_secret"`)
+_CALL_OR_INDEX = re.compile(r"[A-Za-z_][\w.]*[(\[]")  # `get_token(`, `os.environ[`, `Optional[`
+
+
+def _is_expression(value: str) -> bool:
+    """Whether a bare value is a variable, an attribute path or a literal: letters, `_` and `.` only, or a dotted or
+    underscored identifier whose parts are words with a few digits at their end (`client_secret_value_123`,
+    `API_KEY_1`, `data.token2`), with TypeScript's `!` after a path and `?.` for optional access. A token with digits
+    inside a part (`sk_live_51HxAbC9dEf`, `a1b2c3d4e5f6a7b8`) is not one."""
+    if "." in value:
+        value = value.removesuffix("!").replace("?.", ".")
+    if _EXPRESSION.fullmatch(value):
+        return True
+    if _IDENTIFIER.fullmatch(value) is None or not ("_" in value or "." in value):
+        return False
+    return all(_IDENTIFIER_PART.fullmatch(part) for part in re.split(r"[_.]", value))
+
+
+def _key_name_start(text: str, head: re.Match[str]) -> int | None:
+    """Where the listed key name that ends with the head's word starts, or None when the word ends no listed name."""
+    word = head.start("word")
+    for separated in (1, 0):
+        end = word - separated
+        if end < 0 or (separated and text[end] not in "_-"):
+            continue
+        for prefix in _SECRET_KEY_PREFIXES[head.group("word").lower()]:
+            start = end - len(prefix)
+            if start >= 0 and text[start:end].lower() == prefix:
+                return start
+    return None
+
+
+def _name_starts_a_key(text: str, at: int) -> bool:
+    """Whether a key name at `at` starts a word of its key: at the start of the text, after a character that is no
+    letter or digit (`_`, `-`, `.`, `?`, `&`, a quote), or at a camelCase boundary (`githubAccessToken`). `android_token`
+    holds `id_token` in the middle of a word, `myapikey` holds `apikey`: neither is the listed key."""
+    if at == 0:
+        return True
+    before = text[at - 1]
+    if not (before.isascii() and before.isalnum()):  # only ASCII letters and digits join a name
+        return True
+    return text[at].isupper() and (before.islower() or before.isdigit())
+
+
+def _secret_key_value(text: str, head: re.Match[str], parity: _QuoteParity, name: int) -> tuple[int, int] | None:
+    """The span of the value after a listed key, or None when it is not a secret."""
+    if head.group("opener"):  # `api_key=[...]` and `api_key=(...)` are structures
+        return None
+    position = head.end()
+    if position >= len(text):
+        return None
+    opening = head.group("open")
+    quote = opening[-1] if opening[-1:] in ("'", '"') else ""
+    backslashes = opening[: len(opening) - len(quote)].removeprefix("b")
+    if (backslashes and not quote) or (quote == "'" and backslashes):
+        return None
+    first = text[position]
+    if (
+        text.startswith(PLACEHOLDER, position)
+        or first in "${<[("
+        or text.startswith(("%(", "#{", "\\("), position)
+        or first.isspace()
+    ):
+        return None
+    if head.group("comma") and not quote:
+        return None  # `Field(alias="api_key", description=...)`: after a comma only a quoted value is a value
+    if quote:
+        if first == quote:
+            return None
+        # `print("access_token: " + value)`: the quote after an unquoted key closes a string opened before it.
+        if not head.group("key_quote") and not backslashes and parity.odd(quote, name):
+            return None
+        end = _closing_quote(text, position, quote, len(backslashes))
+        checked = text[position : min(end, position + _BARE_CHECK)]
+        if head.group("comma") and end - position <= _BARE_CHECK and _WORDS_ONLY.fullmatch(checked):
+            return None  # `("api_key", "client_secret")`: a list of names
+    else:
+        bare = _AUTH_BARE.match(text, position)
+        if bare is None:
+            return None
+        rest = _AUTH_REST.match(text, bare.end())
+        assert rest is not None
+        end = rest.end()
+        checked = bare.group()
+        if end - position <= _BARE_CHECK and _is_expression(checked):
+            return None  # `settings.api_key`, `None`, `some_variable`
+        if _CALL_OR_INDEX.match(checked):
+            return None  # `get_token()`, `os.environ["API_KEY"]`
+    # The placeholder is looked for in the window that was read only: a long value is a secret, and a search of all of
+    # it from every key inside it would be quadratic.
+    if end - position < MIN_SECRET_LENGTH or text.find(PLACEHOLDER, position, min(end, position + _BARE_CHECK)) != -1:
+        return None
+    if end - position <= _BARE_CHECK and _is_placeholder_name(checked):
+        return None
+    return position, end
+
+
+def _secret_key_pass() -> _Pass:
+    """The value of a listed secret parameter (`access_token=...`, `"client_secret": "..."`), replaced.
+
+    Code, like the password and Authorization passes: the checks that need context run before the value is read, and
+    a rejected key costs nothing more, the search goes on right after it."""
+    placeholder = _placeholder("secret-param")
+
+    def scan(text: str, counter: list[int]) -> str:
+        out: list[str] = []
+        done = 0
+        position = 0
+        parity = _QuoteParity(text)
+        source, regexes = text.lower(), _SECRET_KEY_HEADS
+        if len(source) != len(text):
+            source, regexes = text, _SECRET_KEY_HEADS_ANY_CASE
+        nxt = [regex.search(source, 0) for regex in regexes]
+        while True:
+            for i, regex in enumerate(regexes):
+                match = nxt[i]
+                if match is not None and match.start() < position:  # inside what was consumed: search again after it
+                    nxt[i] = regex.search(source, position)
+            heads = [match for match in nxt if match is not None]
+            if not heads:
+                break
+            head = min(heads, key=lambda match: match.start())
+            position = head.end()
+            name = _key_name_start(text, head)
+            if name is None or not _name_starts_a_key(text, name):
+                continue
+            span = _secret_key_value(text, head, parity, name)
+            if span is None:
+                continue
+            start, end = span
+            out.append(text[done:start])
+            out.append(placeholder)
+            counter[0] += 1
+            done = position = end
+        if not out:
+            return text
+        out.append(text[done:])
+        return "".join(out)
+
+    return _Pass("", scan, any_of=("token", "key", "secret"))
+
+
+_MORE_PASSES: tuple[_Pass, ...] = (_url_password_pass(), _secret_key_pass())  # a tuple of their own: the corpus test
+
+_PASSWORD_PASS = _password_pass()
+
 # Order matters: the PEM block goes first (its body may hold anything), `sk-ant-` before the general `sk-`.
 # Only `sk-` keeps a check on what comes before it (`task-<20 letters>` is no key): a lookbehind after the literal,
 # so the search still skips ahead to the next `sk-`, and a rejected one never hides a real key behind it
@@ -463,7 +699,9 @@ _PASSES: tuple[_Pass, ...] = (
         re.IGNORECASE,
     ),
     _auth_header_pass(),  # after the token passes, so a GitHub token or JWT keeps its own kind
-    _password_pass(),
+    # URL first (a parameter whose value is a URL keeps the URL's placeholder); all after the specific kinds, before `password`.
+    *_MORE_PASSES,
+    _PASSWORD_PASS,
 )
 
 
@@ -494,6 +732,10 @@ def _variants(value: str) -> set[str]:
         forms.add(json.dumps(form)[1:-1])
         forms.add(json.dumps(form, ensure_ascii=False)[1:-1])
     return {form for form in forms if len(form) >= MIN_SECRET_LENGTH}
+
+
+def _applies(scan: _Pass, lowered: str) -> bool:
+    return scan.hint in lowered and (not scan.any_of or any(word in lowered for word in scan.any_of))
 
 
 @dataclass(frozen=True)
@@ -528,14 +770,33 @@ class Redactor:
         """`(new text, number of replacements)`."""
         counter = [0]
         lowered = text.lower()
+        late = -1  # the count after the URL pass: what the passes behind it change may call for another look at URLs
         for scan in _PASSES:
-            if scan.hint not in lowered:
-                continue
-            changed = scan.scan(text, counter)
-            if changed != text:
-                text, lowered = changed, changed.lower()
+            if _applies(scan, lowered):
+                changed = scan.scan(text, counter)
+                if changed != text:
+                    text, lowered = changed, changed.lower()
+            if scan is _MORE_PASSES[0]:
+                late = counter[0]
+        if late == -1:
+            late = counter[0]
+        before_env = counter[0]
         if self._env_regex is not None:
             text = self._redact_env(text, self._env_regex, counter)
+        # A value cut out of a URL's authority, or in front of a key name (`<secret>` then `api_key=...`), can make
+        # what the new passes skipped a match: look again until nothing changes (a few rounds at most), so that
+        # redacting the result changes nothing. The URL pass is cheap and goes again; the parameter pass only when an
+        # env value was cut out or the URL pass changed something.
+        keys_too = counter[0] != before_env
+        for _ in range(3):
+            if counter[0] == late:
+                break
+            late = counter[0]
+            if _applies(_MORE_PASSES[0], text.lower()):
+                text = _MORE_PASSES[0].scan(text, counter)
+            keys_too = keys_too or counter[0] != late
+            if keys_too and _applies(_MORE_PASSES[1], text.lower()):
+                text = _MORE_PASSES[1].scan(text, counter)
         return text, counter[0]
 
     def _redact_env(self, text: str, regex: re.Pattern[str], counter: list[int]) -> str:

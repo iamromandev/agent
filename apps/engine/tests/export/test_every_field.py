@@ -25,6 +25,8 @@ PAYLOADS = {
     "token": (f"x {TOKEN} y", TOKEN),
     "password": (f"password={PASSWORD}", PASSWORD),
     "bearer": ("curl -H 'Authorization: Bearer s3cr3t0123456789abcdef'", "s3cr3t0123456789abcdef"),
+    "url": ("DATABASE_URL=postgres://app:s3cr3tpw@db/app", "s3cr3tpw"),
+    "param": ("GET /cb?access_token=abcdefgh12345678&state=1", "abcdefgh12345678"),
     "surrogate": ("a\ud800b", "\ud800"),
 }
 
