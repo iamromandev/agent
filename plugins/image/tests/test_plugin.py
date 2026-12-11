@@ -15,11 +15,11 @@ from sdk.testing.image_fakes import png
 from sdk.testing.tools import make_context, make_guard
 from sdk.tools.base import ToolResult
 
-from image import gen
-from image.plugin import ImagePlugin
-from image.pull import REFUSED
+from image.clients import mflux as gen
+from image.commands.pull import REFUSED
+from image.main import ImagePlugin
 from image.testing import fake_mflux
-from image.tools import EditImageTool, GenerateImageTool, UpscaleImageTool
+from image.tools.images import EditImageTool, GenerateImageTool, UpscaleImageTool
 
 
 def _finder(generate: Path | None, edit: Path | None, upscale: Path | None) -> Callable[..., Path | None]:
@@ -196,7 +196,7 @@ from pathlib import Path
 start = time.process_time()  # CPU time: a wall clock counts the other suites of `make test`
 from sdk.plugins import PluginContext
 from sdk.testing.tools import make_guard
-from image.plugin import plugin
+from image.main import plugin
 root = Path(sys.argv[1])
 plugin.tool_types()
 plugin.tools(PluginContext(None, make_guard(root), root))

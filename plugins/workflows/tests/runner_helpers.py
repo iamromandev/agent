@@ -10,9 +10,10 @@ from typing import Any
 
 from sdk.tools.base import Tool, ToolContext
 
-from workflows_plugin.model import RunResult, Workflow
-from workflows_plugin.runner import WorkflowRunner
-from workflows_plugin.runs import RunIndex
+from workflows_plugin.recipes.model import RunResult, Workflow
+from workflows_plugin.runs.index import RunIndex
+from workflows_plugin.runs.runner import WorkflowRunner
+from workflows_plugin.runs.timings import TimingStore
 from workflows_plugin.testing import (
     AssembleVideo,
     FakeOperation,
@@ -20,7 +21,6 @@ from workflows_plugin.testing import (
     Speak,
     workflow,
 )
-from workflows_plugin.timings import TimingStore
 
 NOW = datetime(2026, 11, 20, 10, 30, tzinfo=UTC)
 RUN = "20261120-1030-cats"

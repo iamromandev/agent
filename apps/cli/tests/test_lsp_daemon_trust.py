@@ -11,8 +11,8 @@ from engine.configguard import GlobalMarker, marker_path
 from engine.permissions.config import project_settings_path
 from engine.plugins import discover
 from engine.testing.daemon import data_home, serve
-from lsp_plugin.config import BUILTINS
-from lsp_plugin.plugin import LspPlugin
+from lsp_plugin.config.table import BUILTINS
+from lsp_plugin.main import LspPlugin
 from lsp_plugin.testing import fake_lsp
 
 __all__ = ["data_home", "serve"]

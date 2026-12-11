@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.entry-points."agent.plugins"]
-media = "media.plugin:plugin"
+media = "media.main:plugin"
 
 [tool.uv]
 # The agent is Unix-only (ptys); see packages/py/engine/pyproject.toml. CPython only: mlx has no PyPy wheels, which the
@@ -51,7 +51,7 @@ allow-direct-references = true
 packages = ["src/media"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "."]
+pythonpath = ["src", ".", "tests"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

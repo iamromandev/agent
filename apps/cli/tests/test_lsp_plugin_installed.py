@@ -15,10 +15,10 @@ from engine.events import AgentEvent
 from engine.plugins import discover
 from engine.runtime import Runtime, build_runtime
 from engine.testing.fakes import FakeCatalog, Gate, RecordingApprover, ScriptedProvider
-from format_plugin.plugin import FormatPlugin
+from format_plugin.main import FormatPlugin
 from format_plugin.testing import fake_formatter
-from lsp_plugin import server as server_module
-from lsp_plugin.plugin import LspPlugin
+from lsp_plugin.clients import server as server_module
+from lsp_plugin.main import LspPlugin
 from lsp_plugin.testing import fake_lsp
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 

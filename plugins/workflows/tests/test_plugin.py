@@ -14,9 +14,9 @@ from sdk.guardrails.setup import Guardrails
 from sdk.operations import Operation
 from sdk.plugins import PluginContext
 
-from workflows_plugin.plugin import PLAN_MODE, WORKFLOW_RUNNING, WORKFLOW_USAGE, WorkflowsPlugin, parse_resume
+from workflows_plugin.main import PLAN_MODE, WORKFLOW_RUNNING, WORKFLOW_USAGE, WorkflowsPlugin, parse_resume
+from workflows_plugin.runs.timings import TimingStore
 from workflows_plugin.testing import answer, reel_data, scenes, workflow
-from workflows_plugin.timings import TimingStore
 
 FIXTURE = Path(__file__).parent / "fixtures" / "manifest_failed_run.json"
 
@@ -198,7 +198,7 @@ async def test_run_starts_one_operation_that_runs_the_workflow_and_resume_finish
 
 
 def _only(wf: Any) -> Any:
-    from workflows_plugin.loader import Workflows
+    from workflows_plugin.recipes.loader import Workflows
 
     return Workflows({wf.name: wf}, [])
 

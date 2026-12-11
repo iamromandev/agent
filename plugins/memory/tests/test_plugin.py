@@ -8,8 +8,8 @@ import pytest
 from memory_helpers import FakeHost, make_ctx
 from sdk.plugins import Plugin
 
-from memory.plugin import MEMORY_USAGE, MemoryPlugin
-from memory.tool import MemoryTool
+from memory.main import MEMORY_USAGE, MemoryPlugin
+from memory.tools.memory import MemoryTool
 
 
 @pytest.fixture(autouse=True)
@@ -128,7 +128,7 @@ async def test_long_output_is_split_so_nothing_is_lost(workspace: Path) -> None:
 
 
 def test_the_entry_point_is_a_factory_for_a_fresh_plugin() -> None:
-    from memory.plugin import plugin
+    from memory.main import plugin
 
     first, second = plugin(), plugin()
     assert isinstance(first, MemoryPlugin) and first is not second

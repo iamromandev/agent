@@ -10,7 +10,7 @@ import pytest
 from engine.commands.builtins import BUILTINS
 from engine.plugins import Plugins, discover, load_plugins
 from engine.testing.daemon import data_home, serve
-from lsp_plugin.plugin import LspPlugin
+from lsp_plugin.main import LspPlugin
 from lsp_plugin.testing import fake_lsp
 from sdk.guardrails.setup import Guardrails
 from sdk.plugins import PluginContext

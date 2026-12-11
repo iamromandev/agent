@@ -233,9 +233,9 @@ def image_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImagePlugi
 
     The plugin is loaded by name: the image extra exists only on Apple Silicon, so a static import would not resolve
     on Linux CI (the tests that use this fixture are skipped there)."""
-    pytest.importorskip("image.plugin")
-    plugin_module = importlib.import_module("image.plugin")
-    gen_module = importlib.import_module("image.gen")
+    pytest.importorskip("image.main")
+    plugin_module = importlib.import_module("image.main")
+    gen_module = importlib.import_module("image.clients.mflux")
     fakes = importlib.import_module("image.testing")
 
     def build(
@@ -277,7 +277,7 @@ def image_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImagePlugi
 @pytest.fixture
 def memory_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Plugins]:
     """`Plugins` holding only the real memory plugin (never the venv-discovered ones), over a data folder of this test."""
-    from memory.plugin import MemoryPlugin
+    from memory.main import MemoryPlugin
 
     def build(workspace: Path | None = None, share: str | None = None) -> Plugins:
         root = (workspace or tmp_path).resolve()
@@ -301,7 +301,7 @@ def memory_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[
 def format_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Plugins]:
     """`Plugins` holding only the real format plugin (never the venv-discovered ones), for these `format` settings
     (no real formatter on PATH takes part)."""
-    from format_plugin.plugin import FormatPlugin
+    from format_plugin.main import FormatPlugin
 
     empty = tmp_path.parent / f"{tmp_path.name}-emptybin"
     empty.mkdir(exist_ok=True)
@@ -330,10 +330,10 @@ WorkflowPluginFactory = Callable[..., Plugins]
 def workflow_plugins(tmp_path: Path) -> WorkflowPluginFactory:
     """`Plugins` holding the real workflows plugin (never the venv-discovered ones) with these recipes, a run index of
     this test and no real timing file; `also` merges another `Plugins` (e.g. the image plugin) in."""
-    from workflows_plugin.loader import Workflows
-    from workflows_plugin.plugin import WorkflowsPlugin
-    from workflows_plugin.runs import RunIndex
-    from workflows_plugin.timings import TimingStore
+    from workflows_plugin.main import WorkflowsPlugin
+    from workflows_plugin.recipes.loader import Workflows
+    from workflows_plugin.runs.index import RunIndex
+    from workflows_plugin.runs.timings import TimingStore
 
     def build(
         recipes: dict | None = None,

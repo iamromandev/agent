@@ -9,7 +9,7 @@ from importlib.metadata import entry_points
 def test_entry_point_names_the_media_plugin() -> None:
     start = time.perf_counter()
     found = {ep.name: ep.value for ep in entry_points(group="agent.plugins")}
-    assert found["media"] == "media.plugin:plugin"
+    assert found["media"] == "media.main:plugin"
     assert time.perf_counter() - start < 5.0  # generous: only catches a pathological slowdown
 
 
