@@ -278,32 +278,6 @@ def image_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImagePlugi
     return build
 
 
-@pytest.fixture
-def format_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Plugins]:
-    """`Plugins` holding only the real format plugin (never the venv-discovered ones), for these `format` settings
-    (no real formatter on PATH takes part)."""
-    from format_plugin.main import FormatPlugin
-
-    empty = tmp_path.parent / f"{tmp_path.name}-emptybin"
-    empty.mkdir(exist_ok=True)
-    monkeypatch.setenv("PATH", str(empty))
-
-    def build(settings: dict | None = None, workspace: Path | None = None) -> Plugins:
-        root = (workspace or tmp_path).resolve()
-        plugin = FormatPlugin()
-        plugin.trust_needs(settings, None, root)  # as the host asks before it loads
-        found = discover([SimpleNamespace(name="format", load=lambda: plugin, dist=None)])
-        return load_plugins(
-            found,
-            PluginContext(None, Guardrails.off(root), root, global_active=lambda: True, project_trusted=lambda: True),
-            off=frozenset(),
-            reserved=set(),
-            reserved_commands=BUILTINS,
-        )
-
-    return build
-
-
 WorkflowPluginFactory = Callable[..., Plugins]
 
 

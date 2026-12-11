@@ -108,6 +108,11 @@ def test_settings_switch_plugins_off_and_an_off_plugin_is_never_asked_for_tools_
     assert off == {"a", "b"} and warnings == []
     off, warnings = read_switches({"plugins": {"a": "no"}}, {"plugins": [1]})
     assert off == frozenset() and len(warnings) == 2 and "plugins.a must be true or false" in warnings[0]
+    _, warnings = read_switches({"plugins": {"format": True}}, {"plugins": {"lsp": False}})
+    assert warnings == [
+        "settings: plugins.format is no longer a plugin; use the hooks/format hook",
+        "settings: plugins.lsp is no longer a plugin; use the hooks/check hook",
+    ]
     off, warnings = read_switches({"plugins": {"web": False, "memory": True}}, {"plugins": {"web": True}})
     assert off == frozenset() and warnings == [
         "settings: plugins.web is no longer a plugin; the web tools are built in",

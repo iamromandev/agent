@@ -4,6 +4,7 @@ projects:
     - "apps/*"
     - "packages/py/*"
     - "plugins/*"
+    - "hooks"
 
 # Configures the version control system (VCS).
 vcs:
