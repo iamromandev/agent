@@ -16,7 +16,7 @@ from sdk.provider import Message, ProviderError, ProviderEvent, ToolSpec
 from engine.approval import ApplyDecision, ApplyRequest, ApprovalRequest, Choice, Decision
 from engine.hooks.runner import HookRun
 from engine.mcp.config import ServerConfig
-from engine.mcp.contract import CallResult, ToolInfo
+from engine.mcp.contract import CallResult, ProgressFn, ToolInfo
 from engine.session import SessionWriteError, ToolMeta
 from engine.usage import UsageRecord
 
@@ -303,7 +303,9 @@ class FakeConnection:
     async def list_tools(self) -> list[ToolInfo]:
         return list(self.tools)
 
-    async def call_tool(self, name: str, args: dict[str, Any], timeout: float) -> CallResult:
+    async def call_tool(
+        self, name: str, args: dict[str, Any], timeout: float, progress: ProgressFn | None = None
+    ) -> CallResult:
         self.calls.append((name, args, timeout))
         if self.call_gate is not None:
             try:

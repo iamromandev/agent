@@ -23,6 +23,7 @@ from engine.mcp.contract import (
     McpError,
     McpExited,
     McpNeedsLogin,
+    ProgressFn,
     ToolInfo,
 )
 from engine.mcp.names import tool_name
@@ -353,7 +354,9 @@ class McpHub:
     def states(self) -> list[ServerState]:
         return list(self._states.values())
 
-    async def call(self, server: str, tool: str, args: dict[str, Any]) -> CallResult:
+    async def call(
+        self, server: str, tool: str, args: dict[str, Any], progress: ProgressFn | None = None
+    ) -> CallResult:
         """Call a tool of a ready server. Raises McpError (McpTimeout, McpExited) when it cannot be done."""
         state = self._states.get(server)
         connection = self._connections.get(server)
@@ -361,7 +364,7 @@ class McpHub:
             raise McpError(f'mcp server "{server}" is not running')
         loop = asyncio.get_running_loop()
         outcome: asyncio.Future[CallResult] = loop.create_future()
-        runner = asyncio.ensure_future(connection.call_tool(tool, args, self._timeout))
+        runner = asyncio.ensure_future(connection.call_tool(tool, args, state.config.timeout or self._timeout, progress))
 
         def relay(done: asyncio.Future[CallResult]) -> None:
             if done.cancelled():
