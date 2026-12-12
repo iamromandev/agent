@@ -1,4 +1,4 @@
-"""The JSON export, schema v1 (documented in AGENTS.md). Built from the export document only, never from the
+"""The JSON export, schema v1 (documented in docs/export.md). Built from the export document only, never from the
 session records, so the internal format can change without changing this one."""
 
 from __future__ import annotations
