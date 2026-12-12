@@ -27,7 +27,7 @@ repos:
       # in files nobody was looking at.
       - id: ruff-check
         args: [--fix]
-        files: ^(apps/(api|cli)|packages/py/(sdk|engine)|plugins/(media|image|workflows)|hooks)/.*\.py$
+        files: ^(apps/(api|cli)|packages/py/(sdk|engine)|plugins/workflows|mcp/(media|image)|hooks)/.*\.py$
 
   - repo: local
     hooks:
@@ -66,20 +66,20 @@ repos:
         files: ^apps/cli/.*\.py$
         types: [python]
 
-      - id: ty-media
-        name: ty (media plugin type check)
-        entry: uv run --directory plugins/media ty check
+      - id: ty-media-mcp
+        name: ty (media MCP server type check)
+        entry: uv run --directory mcp/media ty check
         language: system
         pass_filenames: false
-        files: ^plugins/media/.*\.py$
+        files: ^mcp/media/.*\.py$
         types: [python]
 
-      - id: ty-image
-        name: ty (image plugin type check)
-        entry: uv run --directory plugins/image ty check
+      - id: ty-image-mcp
+        name: ty (image MCP server type check)
+        entry: uv run --directory mcp/image ty check
         language: system
         pass_filenames: false
-        files: ^plugins/image/.*\.py$
+        files: ^mcp/image/.*\.py$
         types: [python]
 
 

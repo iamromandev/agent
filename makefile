@@ -1,7 +1,7 @@
 ## core
 # variables
 # This is the only makefile and it owns no logic. Each target hands off to moon, which runs the project tasks defined
-# in apps/*/moon.yml and plugins/*/moon.yml.
+# in apps/*/moon.yml, plugins/*/moon.yml and mcp/*/moon.yml.
 # Variables given on the command line (TAG=..., ENV=..., ARGS=...) reach the tasks through the environment.
 # Tool versions (moon, uv) are in .prototools: run `proto install` once.
 MOON := moon
@@ -12,18 +12,18 @@ MOON := moon
 	api-migrate api-install api-install-dev api-export api-clean-all api-clean-volumes api-clean-host \
 	sdk-sync sdk-check sdk-check-ci sdk-test \
 	engine-sync engine-check engine-check-ci engine-test \
-	media-sync media-check media-check-ci media-test \
-	image-sync image-check image-check-ci image-test \
+	media-mcp-sync media-mcp-check media-mcp-check-ci media-mcp-test \
+	image-mcp-sync image-mcp-check image-mcp-check-ci image-mcp-test \
 	hooks-sync hooks-check hooks-check-ci hooks-test \
 	workflows-sync workflows-check workflows-check-ci workflows-test \
-	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-image-eval cli-uninstall cli-clean
+	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media:check image:check hooks:check workflows:check cli:check
+	$(MOON) run api:check sdk:check engine:check media-mcp:check image-mcp:check hooks:check workflows:check cli:check
 
-test: # Run the API, SDK, engine, media plugin, image plugin, hook scripts, workflows plugin and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media:test image:test hooks:test workflows:test cli:test
+test: # Run the API, SDK, engine, media MCP server, image MCP server, hook scripts, workflows plugin and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media-mcp:test image-mcp:test hooks:test workflows:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -117,31 +117,31 @@ engine-check-ci: # Lint + typecheck engine without fixing anything (what CI runs
 engine-test: # Run the engine test suite
 	$(MOON) run engine:test
 
-## media plugin — delegates to plugins/media/moon.yml
-media-sync: # Install the media plugin dependencies into plugins/media/.venv
-	$(MOON) run media:sync
+## media MCP server — delegates to mcp/media/moon.yml
+media-mcp-sync: # Install the media MCP server dependencies into mcp/media/.venv
+	$(MOON) run media-mcp:sync
 
-media-check: # Lint + typecheck the media plugin
-	$(MOON) run media:check
+media-mcp-check: # Lint + typecheck the media MCP server
+	$(MOON) run media-mcp:check
 
-media-check-ci: # Lint + typecheck the media plugin without fixing anything (what CI runs)
-	$(MOON) run media:check-ci
+media-mcp-check-ci: # Lint + typecheck the media MCP server without fixing anything (what CI runs)
+	$(MOON) run media-mcp:check-ci
 
-media-test: # Run the media plugin test suite
-	$(MOON) run media:test
+media-mcp-test: # Run the media MCP server test suite
+	$(MOON) run media-mcp:test
 
-## image plugin — delegates to plugins/image/moon.yml
-image-sync: # Install the image plugin dependencies into plugins/image/.venv
-	$(MOON) run image:sync
+## image MCP server — delegates to mcp/image/moon.yml
+image-mcp-sync: # Install the image MCP server dependencies into mcp/image/.venv
+	$(MOON) run image-mcp:sync
 
-image-check: # Lint + typecheck the image plugin
-	$(MOON) run image:check
+image-mcp-check: # Lint + typecheck the image MCP server
+	$(MOON) run image-mcp:check
 
-image-check-ci: # Lint + typecheck the image plugin without fixing anything (what CI runs)
-	$(MOON) run image:check-ci
+image-mcp-check-ci: # Lint + typecheck the image MCP server without fixing anything (what CI runs)
+	$(MOON) run image-mcp:check-ci
 
-image-test: # Run the image plugin test suite
-	$(MOON) run image:test
+image-mcp-test: # Run the image MCP server test suite
+	$(MOON) run image-mcp:test
 
 ## hooks — delegates to hooks/moon.yml (the shipped PostToolUse scripts hooks/format and hooks/check)
 hooks-sync: # Install the dev tools into hooks/.venv
@@ -173,7 +173,7 @@ workflows-test: # Run the workflows plugin test suite
 cli-sync: # Install the CLI dependencies into apps/cli/.venv
 	$(MOON) run cli:sync
 
-cli-install: # Install the agent command on your PATH (with the image and media extras on Apple Silicon)
+cli-install: # Install the agent command on your PATH
 	$(MOON) run cli:install
 
 cli-check: # Lint + typecheck the CLI
@@ -190,9 +190,6 @@ cli-run: # Run the CLI, e.g. make cli-run ARGS="health check"
 
 cli-eval: # Run the real-model smoke test (needs Ollama), e.g. make cli-eval EVAL_RUNS=1
 	$(MOON) run cli:eval
-
-cli-image-eval: # Run the real image-model smoke test (Apple Silicon + image extra; IMAGE_EVAL_CASES, IMAGE_EVAL_DOWNLOAD, IMAGE_EVAL_KEEP)
-	$(MOON) run cli:image-eval
 
 cli-uninstall: # Remove the installed agent command
 	$(MOON) run cli:uninstall

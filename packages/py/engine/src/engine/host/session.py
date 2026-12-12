@@ -383,7 +383,7 @@ class SessionHost:
             started = True
             for hook_event in hook_events:
                 emit(hook_event)
-            await self.agent.run_turn(sent_text, emit, draft=draft, context=context, images=images, pasted=tuple(pasted))
+            await self.agent.run_turn(sent_text, emit, draft=draft, context=context, images=images)
 
         try:
             if self.not_ready and not await self.check():  # re-check before giving up on the model
@@ -412,9 +412,9 @@ class SessionHost:
             self._publish(UserEntry(text, label, self._origin))
             for note in notes:
                 self._publish(Notice("info" if note.attached else "warn", note_text(note)))
-            for number, image in enumerate(pasted, 1):  # the numbers a tool's `clipboard:N` uses
+            for image in pasted:  # the pasted images that were sent (vision may have dropped some)
                 if any(image is i for i in images):
-                    self._publish(Notice("info", f"image clipboard:{number} ({describe(image)})"))
+                    self._publish(Notice("info", f"image clipboard ({describe(image)})"))
             for warning in image_warnings:
                 self._publish(Notice("warn", warning))
             self._publish(Delivering())

@@ -24,17 +24,18 @@ from sdk.tools.protected import refuse_protected
 MIN_SIDE, MAX_SIDE, SIDE_STEP = 256, 2048, 16
 MAX_REFERENCES = 3
 PASTE_PREFIX = "clipboard:"
+PASTE_REFUSED = "pasted images are not available here; save the image into the workspace and pass its path"
 _EXTENSIONS: dict[str, str] = {"png": "png", "jpeg": "jpg", "gif": "gif", "webp": "webp"}
 
 
 @dataclass(frozen=True)
 class InputImage:
-    label: str  # escaped for display: "docs/hero.png" or "clipboard:1"
+    label: str  # escaped for display: "docs/hero.png"
     fmt: ImageFormat
     data: bytes = field(repr=False)
     width: int
     height: int
-    identity: tuple[int, int] | tuple[str, int]  # (st_dev, st_ino) for a file, ("clipboard", n) for a paste
+    identity: tuple[int, int]  # (st_dev, st_ino)
 
 
 DEFAULT_LONG_SIDE = 1024
@@ -199,28 +200,12 @@ def _error(message: str, summary: str) -> ToolResult:
     return ToolResult(message, is_error=True, summary=summary)
 
 
-def _paste(ref: str, ctx: ToolContext) -> InputImage | ToolResult:
-    shown = escape_display(ref)
-    number = ref[len(PASTE_PREFIX) :]
-    index = int(number) if number.isascii() and number.isdigit() else 0
-    if not 1 <= index <= len(ctx.pasted):
-        if ctx.pasted:
-            labels = ", ".join(f"{PASTE_PREFIX}{n}" for n in range(1, len(ctx.pasted) + 1))
-            return _error(f"{shown}: no such paste; the pasted images are {labels}", "no such paste")
-        return _error(f"{shown}: no such paste; there are no pasted images in this message", "no such paste")
-    image = ctx.pasted[index - 1]
-    size = image_dimensions(image.format, image.data)
-    if size is None:
-        return _error(f"{shown} is not a readable image", "not an image")
-    return InputImage(f"{PASTE_PREFIX}{index}", image.format, image.data, size[0], size[1], ("clipboard", index))
-
-
 def resolve_input(ref: str, ctx: ToolContext, max_bytes: int = MAX_IMAGE_BYTES) -> InputImage | ToolResult:
-    """Check one input reference (a workspace path or `clipboard:N`) and read its bytes once. An error is a
-    `ToolResult`; a protected file is refused without a dialog, because its bytes go to another process. A file
+    """Check one input reference (a workspace path) and read its bytes once. `clipboard:N` is always refused: a tool
+    in another process never sees the user's pasted images. An error is a `ToolResult`; a protected file is refused without a dialog, because its bytes go to another process. A file
     over `max_bytes` (5 MB unless the caller allows more) is refused."""
     if ref.startswith(PASTE_PREFIX):
-        return _paste(ref, ctx)
+        return _error(f"{escape_display(ref)}: {PASTE_REFUSED}", "not available")
     shown = escape_display(ref)
     try:
         path = resolve_path(ctx, ref)

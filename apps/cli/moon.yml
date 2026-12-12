@@ -8,14 +8,11 @@ fileGroups:
   sources: ["src/**/*", "evals/**/*", "/packages/py/engine/src/**/*", "/packages/py/sdk/src/sdk/**/*", "/plugins/workflows/src/workflows_plugin/**/*"]
   configs: ["pyproject.toml", "ruff.toml", ".python-version", "/packages/py/engine/pyproject.toml", "/packages/py/sdk/pyproject.toml", "/plugins/workflows/pyproject.toml"]
 
-# Apple Silicon Macs also get the `image` extra (the agent-plugin-image plugin in plugins/image: generate_image,
-# edit_image, upscale_image, /images) and the `media` extra (agent-plugin-media in plugins/media, for speak and
-# assemble_video); elsewhere they are not installed.
 tasks:
   # python tools (uv)
   sync:
     # The dependencies into apps/cli/.venv
-    script: "if [ \"$(uname -s)\" = Darwin ] && [ \"$(uname -m)\" = arm64 ]; then uv sync --extra image --extra media; else uv sync; fi"
+    script: "uv sync"
     options:
       cache: false
   check:
@@ -44,16 +41,10 @@ tasks:
     options:
       cache: false
       interactive: true
-  image-eval:
-    # Real image-model smoke test (Apple Silicon + image extra, the image plugin)
-    command: "uv run python -m evals.images"
-    options:
-      cache: false
-      interactive: true
 
   # the agent command on your PATH (editable, from this checkout)
   install:
-    script: "if [ \"$(uname -s)\" = Darwin ] && [ \"$(uname -m)\" = arm64 ]; then uv tool install --editable --force '.[image,media]'; else uv tool install --editable --force .; fi"
+    script: "uv tool install --editable --force ."
     options:
       cache: false
   uninstall:

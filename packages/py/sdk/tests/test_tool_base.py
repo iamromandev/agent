@@ -1,4 +1,4 @@
-"""`Tool` defaults: a tool takes no pasted images and gives no workflow estimate unless it says so."""
+"""`Tool` defaults: a tool gives no workflow estimate unless it says so."""
 
 from __future__ import annotations
 
@@ -16,10 +16,9 @@ class _Plain(Tool):
         return ToolResult("x")
 
 
-def test_a_tool_takes_no_pasted_images_and_has_no_work_by_default(tmp_path) -> None:
+def test_a_tool_has_no_work_by_default(tmp_path) -> None:
     tool = _Plain()
     ctx = ToolContext(tmp_path, 5.0)
-    assert tool.takes_pasted is False
     assert tool.for_children is False
     assert tool.work({}, ctx) is None
     assert tool.work({}, ctx, True) is None

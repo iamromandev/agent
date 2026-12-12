@@ -9,7 +9,6 @@ import pytest
 
 from sdk.guardrails.setup import Guardrails
 from sdk.image_inputs import InputImage, image_dimensions, resolve_input
-from sdk.provider import Image
 from sdk.testing.image_fakes import png
 from sdk.tools.base import ToolContext, ToolResult
 
@@ -36,8 +35,8 @@ def workspace(tmp_path: Path) -> Path:
     return root.resolve()
 
 
-def _ctx(workspace: Path, *pasted: Image) -> ToolContext:
-    return ToolContext(workspace=workspace, bash_timeout=5.0, guard=Guardrails.off(workspace), pasted=pasted)
+def _ctx(workspace: Path) -> ToolContext:
+    return ToolContext(workspace=workspace, bash_timeout=5.0, guard=Guardrails.off(workspace))
 
 
 def _write(workspace: Path, name: str, data: bytes) -> Path:
@@ -47,12 +46,11 @@ def _write(workspace: Path, name: str, data: bytes) -> Path:
     return path
 
 
-def test_a_missing_paste_label_lists_the_ones_that_exist(workspace: Path) -> None:
-    ctx = _ctx(workspace, Image("png", png(8, 8), "clipboard"))
-    result = resolve_input("clipboard:2", ctx)
-    assert isinstance(result, ToolResult) and "clipboard:1" in result.output
-    nothing = resolve_input("clipboard:1", _ctx(workspace))
-    assert isinstance(nothing, ToolResult) and "no pasted images" in nothing.output
+@pytest.mark.parametrize("ref", ["clipboard:1", "clipboard:0", "clipboard:x"])
+def test_a_clipboard_input_says_pasted_images_are_not_available(workspace: Path, ref: str) -> None:
+    result = resolve_input(ref, _ctx(workspace))
+    assert isinstance(result, ToolResult) and result.is_error
+    assert "pasted images are not available here; save the image into the workspace and pass its path" in result.output
 
 
 def _refused(result: InputImage | ToolResult) -> ToolResult:

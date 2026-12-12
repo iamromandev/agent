@@ -30,7 +30,7 @@ def test_orientation_is_read_from_the_exif_segment(value: int, big: bool) -> Non
 
 
 def _item(fmt: ImageFormat, data: bytes, width: int, height: int) -> InputImage:
-    return InputImage("x", fmt, data, width, height, ("x", 1))
+    return InputImage("x", fmt, data, width, height, (1, 1))
 
 
 def _pillow_image(fmt: str, width: int, height: int, orientation: int) -> bytes:

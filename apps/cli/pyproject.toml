@@ -12,22 +12,14 @@ dependencies = [
     "pyte==0.8.2",
 ]
 
-[project.optional-dependencies]
-# Image and media tools (Apple Silicon Macs only): plugins/image and plugins/media, installed as plugins.
-image = ["agent-plugin-image"]
-media = ["agent-plugin-media"]
-
 [tool.uv]
-# The CLI is Unix-only (ptys). Without this, uv's universal lock fails on the `image` extra: mflux's other-platform
-# dependencies (mlx[cuda13]==0.32.2) have no cp315 wheels, even though the extra is limited to Apple Silicon.
+# The CLI is Unix-only (ptys); uv resolves one universal lock for these platforms only.
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 
 [tool.uv.sources]
 agent-engine = { path = "../../packages/py/engine", editable = true }
 agent-sdk = { path = "../../packages/py/sdk", editable = true }
 agent-plugin-workflows = { path = "../../plugins/workflows", editable = true }
-agent-plugin-image = { path = "../../plugins/image", editable = true }
-agent-plugin-media = { path = "../../plugins/media", editable = true }
 
 [project.scripts]
 agent = "src.main:main"

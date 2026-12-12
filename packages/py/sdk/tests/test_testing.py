@@ -10,7 +10,6 @@ import pytest
 
 from sdk.events import ToolProgress
 from sdk.image_inputs import image_dimensions
-from sdk.provider import Image
 from sdk.testing.helpers import assert_all_gone, wait_until
 from sdk.testing.image_fakes import png
 from sdk.testing.tools import ProgressRecorder, make_context, make_guard
@@ -25,10 +24,9 @@ def test_png_is_a_png_of_the_requested_size() -> None:
 
 def test_make_context_carries_its_arguments(tmp_path: Path) -> None:
     rec = ProgressRecorder()
-    pasted = (Image("png", png(2, 2), "clipboard"),)
     guard = make_guard(tmp_path)
-    ctx = make_context(tmp_path, guard=guard, progress=rec, pasted=pasted)
-    assert (ctx.workspace, ctx.guard, ctx.pasted) == (tmp_path, guard, pasted)
+    ctx = make_context(tmp_path, guard=guard, progress=rec)
+    assert (ctx.workspace, ctx.guard) == (tmp_path, guard)
     assert ctx.progress is not None
     ctx.progress(ToolProgress("a"))
     assert rec.events == [ToolProgress("a")]
