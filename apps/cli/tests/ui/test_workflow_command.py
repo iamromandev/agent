@@ -21,7 +21,6 @@ from workflows_plugin.testing import (
 from src.ui.widgets.transcript import NoticeEntry
 from tests.ui.conftest import (
     AppFactory,
-    ImagePluginFactory,
     WorkflowPluginFactory,
     choose,
     dialog,
@@ -65,26 +64,6 @@ async def _held(pilot, app, gate: Gate) -> None:
 def _held_app(make_app: AppFactory, workflow_plugins: WorkflowPluginFactory, tmp_path: Path, gate: Gate, **kwargs):
     tools = [GenerateImage(), Speak(), AssembleVideo(), SlowTool(gate)]
     return _make(make_app, workflow_plugins, [answer(scenes(1))], extra=tools, data=_slow(reel_data()), **kwargs)
-
-
-async def test_image_pull_is_refused_during_a_run_but_status_and_cancel_work(
-    make_app: AppFactory, workflow_plugins: WorkflowPluginFactory, image_plugins: ImagePluginFactory, tmp_path: Path
-) -> None:
-    gate = Gate()
-    plugins = image_plugins()
-    puller = plugins.active[0][1].puller
-    app, _ = _held_app(make_app, workflow_plugins, tmp_path, gate, plugins=plugins)
-    async with app.run_test() as pilot:
-        await _held(pilot, app, gate)
-        await type_and_send(pilot, "/images pull")
-        await until(pilot, lambda: any("workflow is running" in n and "/images" in n for n in _notices(app)))
-        assert not puller.busy
-        await type_and_send(pilot, "/images")
-        await until(pilot, lambda: any("generate" in n and "missing" in n for n in _notices(app)))
-        await type_and_send(pilot, "/images cancel")
-        await until(pilot, lambda: any("no image pull is running" in n for n in _notices(app)))
-        gate.release.set()
-        await until(pilot, lambda: not app.host.workflow_active)
 
 
 async def test_a_run_is_refused_in_plan_mode(make_app: AppFactory, workflow_plugins: WorkflowPluginFactory) -> None:

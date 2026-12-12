@@ -89,3 +89,13 @@ async def _block(text, emit):
     from engine.hooks.setup import HookDecision
 
     return HookDecision(True, "no", [], [])
+
+
+async def test_a_pasted_image_is_sent_with_a_plain_notice(make_app: AppFactory, clip) -> None:
+    app = make_app([REPLY], context_window=20_000, catalog=VISION_CAT)
+    async with app.run_test() as pilot:
+        await _paste(pilot, app)
+        await type_and_send(pilot, "what is this")
+        await until(pilot, lambda: any(n.startswith("image clipboard (PNG, ") for n in _notices(app)))
+        await settled(app)
+        assert [len(m.images) for m in app.agent.history if m.role == "user"] == [1]

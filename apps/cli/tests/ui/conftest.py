@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import importlib
 import os
 import signal
 import time
@@ -228,63 +227,13 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
     return build
 
 
-ImagePluginFactory = Callable[..., Plugins]
-
-
-@pytest.fixture
-def image_plugins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ImagePluginFactory:
-    """`Plugins` holding a real `ImagePlugin` whose mflux commands are fakes (`image.testing.fake_mflux`).
-
-    The plugin is loaded by name: the image extra exists only on Apple Silicon, so a static import would not resolve
-    on Linux CI (the tests that use this fixture are skipped there)."""
-    pytest.importorskip("image.main")
-    plugin_module = importlib.import_module("image.main")
-    gen_module = importlib.import_module("image.clients.mflux")
-    fakes = importlib.import_module("image.testing")
-
-    def build(
-        *,
-        generate: bool = True,
-        edit: bool = True,
-        upscale: bool = True,
-        hf: Path | None = None,
-        model: str = "org/gen",
-        workspace: Path | None = None,
-        guard: Guardrails | None = None,
-    ) -> Plugins:
-        root = (workspace or tmp_path).resolve()
-        folder = tmp_path / "bin"
-        folder.mkdir(exist_ok=True)
-        mflux = fakes.fake_mflux(folder)
-        answers = {
-            gen_module.COMMAND: mflux if generate else None,
-            gen_module.EDIT_COMMAND: mflux if edit else None,
-            gen_module.UPSCALE_COMMAND: mflux if upscale else None,
-            "hf": hf,
-        }
-        monkeypatch.setattr(gen_module, "find_mflux", lambda command=gen_module.COMMAND, **_: answers.get(command))
-        monkeypatch.setenv("AGENT_IMAGE_MODEL", model)
-        monkeypatch.setenv("AGENT_IMAGE_EDIT_MODEL", "org/edit")
-        monkeypatch.setenv("AGENT_IMAGE_UPSCALE_MODEL", "seedvr2-3b")
-        found = discover([SimpleNamespace(name="image", load=lambda: plugin_module.ImagePlugin(), dist=None)])
-        return load_plugins(
-            found,
-            PluginContext(None, guard or Guardrails.off(root), root),
-            off=frozenset(),
-            reserved=set(),
-            reserved_commands=BUILTINS,
-        )
-
-    return build
-
-
 WorkflowPluginFactory = Callable[..., Plugins]
 
 
 @pytest.fixture
 def workflow_plugins(tmp_path: Path) -> WorkflowPluginFactory:
     """`Plugins` holding the real workflows plugin (never the venv-discovered ones) with these recipes, a run index of
-    this test and no real timing file; `also` merges another `Plugins` (e.g. the image plugin) in."""
+    this test and no real timing file; `also` merges another `Plugins` in."""
     from workflows_plugin.main import WorkflowsPlugin
     from workflows_plugin.recipes.loader import Workflows
     from workflows_plugin.runs.index import RunIndex

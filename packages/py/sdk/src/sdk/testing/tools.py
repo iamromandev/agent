@@ -8,7 +8,6 @@ from typing import Any
 
 from sdk.events import ToolProgress
 from sdk.guardrails.setup import Guardrails, prepare
-from sdk.provider import Image
 from sdk.tools.base import ToolContext
 
 
@@ -25,10 +24,9 @@ def make_context(
     *,
     guard: Guardrails | None = None,
     progress: Callable[[Any], None] | None = None,
-    pasted: tuple[Image, ...] = (),
 ) -> ToolContext:
-    """A `ToolContext` for `root` (a 5 s bash timeout) with the given guard, progress sink and pasted images."""
-    return ToolContext(workspace=root, bash_timeout=5.0, guard=guard, progress=progress, pasted=pasted)
+    """A `ToolContext` for `root` (a 5 s bash timeout) with the given guard and progress sink."""
+    return ToolContext(workspace=root, bash_timeout=5.0, guard=guard, progress=progress)
 
 
 class ProgressRecorder:

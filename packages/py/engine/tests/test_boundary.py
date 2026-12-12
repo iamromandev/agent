@@ -1,4 +1,4 @@
-"""The engine must never import from what depends on it: apps/cli (`src`) or a plugin (`media`, `image`); the CLI package never imports a plugin either."""
+"""The engine must never import from what depends on it: apps/cli (`src`), a plugin (`workflows_plugin`) or the image and media MCP servers (`media`, `image`); the CLI package never imports them either."""
 
 from __future__ import annotations
 
