@@ -87,7 +87,7 @@ def _tool_message(agent: Agent, call_id: str) -> str:
 
 class TwoFiles(Tool):
     """A fake `multi_edit` that changes the files it was built with, in one call: one approval, several targets.
-    Shared with the plugin and config-watch tests. Named `multi_edit` so the accept-edits and guard rules apply to it."""
+    Shared with the config-watch tests. Named `multi_edit` so the accept-edits and guard rules apply to it."""
 
     name = "multi_edit"
     description = "fake"
@@ -191,7 +191,6 @@ async def test_the_guarded_and_linked_files_always_ask_and_never_offer_always_in
         (".agent/settings.json", True),
         (".agent/mcp.json", True),
         (".agent/agents/x.md", True),
-        (".agent/workflows/w.json", True),
     ]
     for path, _ in cases:
         target = workspace / path

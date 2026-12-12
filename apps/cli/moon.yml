@@ -2,11 +2,11 @@ id: "cli"
 language: "python"
 layer: "application"
 
-dependsOn: ["engine", "sdk", "workflows"]
+dependsOn: ["engine", "sdk"]
 
 fileGroups:
-  sources: ["src/**/*", "evals/**/*", "/packages/py/engine/src/**/*", "/packages/py/sdk/src/sdk/**/*", "/plugins/workflows/src/workflows_plugin/**/*"]
-  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/packages/py/engine/pyproject.toml", "/packages/py/sdk/pyproject.toml", "/plugins/workflows/pyproject.toml"]
+  sources: ["src/**/*", "evals/**/*", "/packages/py/engine/src/**/*", "/packages/py/sdk/src/sdk/**/*"]
+  configs: ["pyproject.toml", "ruff.toml", ".python-version", "/packages/py/engine/pyproject.toml", "/packages/py/sdk/pyproject.toml"]
 
 tasks:
   # python tools (uv)

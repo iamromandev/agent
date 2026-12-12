@@ -118,7 +118,7 @@ async def serve(data_home: Path, tmp_path: Path) -> AsyncIterator[Callable[..., 
     started: list[Served] = []
 
     async def start(script: Script | None = None, *, idle: float = 600.0, setup: Callable[[Path], None] | None = None, checkpoints: bool = True,
-        connector: Any = None, plugins_found: list[Any] | None = None, plugin_evidence: bool = False,
+        connector: Any = None,
         build: Callable[[Path], Any] | None = None,
     ) -> Served:
         ws = tmp_path / "ws"
@@ -128,7 +128,7 @@ async def serve(data_home: Path, tmp_path: Path) -> AsyncIterator[Callable[..., 
         provider = ScriptedProvider(list(script or []))
         rt = build(ws) if build is not None else build_runtime(
             ws, BUILTINS, terminals=False, provider=provider, catalog=FakeCatalog(["fake", "other:7b"]), connector=connector if connector is not None else FakeConnector(),
-            checkpoints=checkpoints, plugins_found=plugins_found, plugin_evidence=plugin_evidence, memory=True,
+            checkpoints=checkpoints, memory=True,
         )
         daemon = Daemon(rt, idle=idle)
         path = socket_path(ws)

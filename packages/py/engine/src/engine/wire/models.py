@@ -164,7 +164,7 @@ class TurnOutcome(Message):
     # The texts that go back are the user's own draft, sent as typed (never redacted): a client must get its exact
     # text back in its input box.
     type: Literal["turn_outcome"] = "turn_outcome"
-    kind: Literal["turn", "compact", "workflow"]
+    kind: Literal["turn", "compact", "workflow"]  # "workflow": a client-run job (`/tasks apply`); kept for protocol 1
     status: str | None = None
     continued: bool = False
     restore_text: str | None = None
@@ -306,12 +306,12 @@ class SessionStarting(Message):
 
 
 class Claims(Strict):
-    """Who holds the session now: a turn (or compaction, undo, workflow), a switch, and whether a message queues."""
+    """Who holds the session now: a turn (or compaction, undo, client job), a switch, and whether a message queues."""
 
     turn_active: bool = False
     switching: bool = False
     undoing: bool = False
-    workflow_active: bool = False
+    workflow_active: bool = False  # a client-run job (`/tasks apply`) holds it; the name is kept for protocol 1 peers
     queueing: bool = False
     session_starting: bool = False
 

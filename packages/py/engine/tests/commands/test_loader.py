@@ -33,3 +33,15 @@ def test_project_symlink_file_refused_global_followed(dirs, tmp_path: Path) -> N
     result = load(dirs)
     assert list(result.by_name) == ["g"]
     assert len(result.warnings) == 1 and "symlink" in result.warnings[0]
+
+
+def test_commands_named_after_the_removed_plugin_commands_load(dirs) -> None:
+    # Bug caught: `workflow` and `plugins` staying reserved after the plugin system was removed, so a
+    # user's own `/workflow` command is skipped with a clash warning.
+    from engine.commands.builtins import BUILTINS as REAL
+
+    glob, _, _ = dirs
+    for name in ("workflow", "plugins"):
+        (glob / f"{name}.md").write_text(f"run {name}")
+    result = load(dirs, REAL)
+    assert sorted(result.by_name) == ["plugins", "workflow"] and result.warnings == ()

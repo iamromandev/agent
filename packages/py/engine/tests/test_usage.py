@@ -22,3 +22,16 @@ def rows(s) -> dict[str, str]:
     return dict(s.lines)
 
 
+
+
+def test_a_record_written_by_a_workflow_run_loads_as_an_ordinary_call() -> None:
+    # Bug caught: an old session file with `"workflow": true` usage records failing to load, or /usage still showing
+    # a "Workflow calls" row for a feature that no longer exists.
+    from engine.usage import usage_from_obj
+
+    old = {"type": "usage", "model": "m", "input_tokens": 7, "output_tokens": 3, "duration_ms": 10, "compaction": False, "at": "t", "workflow": True}
+    record = usage_from_obj(old)
+    s = make(record)
+    assert rows(s)["Model calls"] == "1" and rows(s)["Total"] == "10"
+    assert "Workflow calls" not in rows(s)
+    assert "workflow" not in record.to_obj()

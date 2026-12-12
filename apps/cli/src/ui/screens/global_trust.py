@@ -12,7 +12,6 @@ from engine.mcp.config import ServerConfig
 from engine.permissions.rules import Rule
 from engine.trust import sort_rules, trust_lines
 from rich.text import Text
-from sdk.plugins import TrustItems
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
@@ -50,14 +49,12 @@ class GlobalTrustScreen(ModalScreen[bool]):
         *,
         deny: Sequence[Rule] = (),
         held: HeldGlobal | None = None,
-        extra: Sequence[TrustItems] = (),
     ) -> None:
         super().__init__()
         # What allows the most comes first, as in the project prompt.
         self.rules = sort_rules(rules)
         self.hooks = list(hooks)
         self.servers = list(servers)
-        self.extra = list(extra)  # what plugins list for the global prompt
         self.marker = marker
         self.deny = list(deny)  # shown for the full picture: deny rules apply either way
         self.held = held if held is not None else HeldGlobal()
@@ -71,7 +68,6 @@ class GlobalTrustScreen(ModalScreen[bool]):
             marker=self.marker,
             deny=self.deny,
             held=self.held,
-            extra=self.extra,
         )
         with Vertical():
             yield Label(Text(ask.title, "bold"), id="title")

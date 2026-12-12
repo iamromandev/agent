@@ -1,7 +1,7 @@
 # Agent
 
 Placeholder project: purpose to be defined. The skeleton follows the same architecture as `exateks/auth`:
-a FastAPI API, a Python CLI, its agent engine and a stdlib-only SDK (`packages/py/sdk`, package `sdk`, `agent-sdk`: the plugin contract and shared helpers; plugins depend only on it), each self-contained, with a root `makefile`
+a FastAPI API, a Python CLI, its agent engine and a stdlib-only SDK (`packages/py/sdk`, package `sdk`, `agent-sdk`: shared helpers; the MCP servers and the hook scripts depend only on it), each self-contained, with a root `makefile`
 that only delegates.
 
 ## Prerequisites
@@ -40,7 +40,7 @@ agent/
 │   │   ├── cli/            # main.py, command/, client/, config/, tui/
 │   │   ├── tests/
 │   │   └── pyproject.toml
-│   ├── sdk/                # stdlib-only SDK (package `sdk`): plugin contract, shared helpers, `sdk.testing`
+│   ├── sdk/                # stdlib-only SDK (package `sdk`): shared helpers, `sdk.testing`
 │   │   ├── sdk/
 │   │   ├── tests/
 │   │   └── pyproject.toml
@@ -48,8 +48,6 @@ agent/
 │       ├── src/
 │       ├── tests/
 │       └── pyproject.toml
-├── plugins/
-│   └── workflows/          # `workflows` plugin (`/workflow`; package `workflows_plugin`); depends only on `agent-sdk`
 ├── mcp/
 │   ├── image/              # stdio MCP server (generate_image, edit_image, upscale_image; package `image`, `agent-mcp-image`); Apple Silicon
 │   └── media/              # stdio MCP server (speak, assemble_video; package `media`, `agent-mcp-media`); Apple Silicon
@@ -113,7 +111,7 @@ make cli-sync
 cp apps/cli/.env.example apps/cli/.env
 ```
 
-`make cli-sync` runs `uv sync` in `apps/cli/` (the `workflows` plugin in `plugins/workflows`, for `/workflow` and the built-in `reel`, is installed on every platform; the image and media tools are separate MCP servers in `mcp/image` and `mcp/media`, installed with `make image-mcp-sync` and `make media-mcp-sync` and registered in `mcp.json`, see AGENTS.md). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
+`make cli-sync` runs `uv sync` in `apps/cli/` (the image and media tools are separate MCP servers in `mcp/image` and `mcp/media`, installed with `make image-mcp-sync` and `make media-mcp-sync` and registered in `mcp.json`, see AGENTS.md). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
@@ -170,7 +168,7 @@ make cli-install
 cd ~/projects/other-app && agent
 ```
 
-- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. The `workflows` plugin (`plugins/workflows`) is included; the image and media MCP servers are not (see AGENTS.md). Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
+- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. The image and media MCP servers are not included (see AGENTS.md). Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
 - `agent` not found: run `uv tool update-shell` and open a new shell. `command -v agent` shows which `agent` runs.
 - Uninstall: `make cli-uninstall`.
 
@@ -226,13 +224,12 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
 | `/init` | Have the model write `AGENTS.md` for this folder |
 | `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`AGENT_MEMORY_SHARE=0` turns memory off) |
-| `/workflow [list \| run <name> [input] \| resume [id] [--redo <step>] \| cancel]` | Run a recipe of model steps and tool calls after one approval, e.g. `/workflow run reel <topic>` (its image and media tools are MCP servers now, so the built-in `reel` finds no tool until the plugin goes); output goes to a run folder in the workspace and one `/undo` reverts a run (`workflows` plugin; recipes in `~/.config/agent/workflows/` and `.agent/workflows/`, `{"plugins": {"workflows": false}}` turns it off; not in `--shared`) |
 | `/permissions`, `/guardrails`, `/hooks`, `/mcp`, `/skills` | Show the loaded rules, sandbox, hooks, MCP servers and skills |
 | `/quit` | Exit |
 
 | Key or input | What it does |
 | --- | --- |
-| `Tab` | Cycle `BUILD → EDITS → PLAN` (accept-edits mode, shown as `EDITS`, runs `write`, `edit` and `multi_edit` inside the workspace without asking, except `.agent/settings.json`, `.agent/mcp.json`, `.agent/commands`, `.agent/skills`, `.agent/agents`, `.agent/workflows`, anything under `.git/` and the agent's own config, data and sessions folders, which still ask (names compared case-insensitively); plan mode hides `write`, `edit`, `multi_edit`, terminals and MCP tools, and skips allow rules) |
+| `Tab` | Cycle `BUILD → EDITS → PLAN` (accept-edits mode, shown as `EDITS`, runs `write`, `edit` and `multi_edit` inside the workspace without asking, except `.agent/settings.json`, `.agent/mcp.json`, `.agent/commands`, `.agent/skills`, `.agent/agents`, anything under `.git/` and the agent's own config, data and sessions folders, which still ask (names compared case-insensitively); plan mode hides `write`, `edit`, `multi_edit`, terminals and MCP tools, and skips allow rules) |
 | `Esc` | Interrupt the running turn |
 | `ctrl+c` | Interrupt, or quit when idle |
 | `@path` / `@"path with spaces"` | Attach a workspace file to the message (`@` suggests paths) |

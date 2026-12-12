@@ -53,3 +53,16 @@ def test_a_symlinked_project_file_is_not_written_through(launch: Launch, tmp_pat
         rules.save_project("bash(ls)")
 
     assert real.read_bytes() == before
+
+
+def test_retired_plugin_keys_warn_once_per_file_and_are_ignored(launch: Launch) -> None:
+    # Bug caught: a settings file that still names plugins (or the removed formatter/LSP keys) being silently ignored,
+    # or warned about once per plugin name instead of once per file.
+    launch.write(launch.global_path, plugins={"web": False, "workflows": False}, format={}, lsp={})
+    launch.write(launch.project_path, plugins={"memory": False})
+    warnings = launch.prepare().warnings
+    assert f'{launch.global_path}: "plugins" is no longer read; plugins were removed (see AGENTS.md)' in warnings
+    assert f'{launch.project_path}: "plugins" is no longer read; plugins were removed (see AGENTS.md)' in warnings
+    assert f'{launch.global_path}: "format" is no longer read; use the hooks/format hook (see AGENTS.md)' in warnings
+    assert f'{launch.global_path}: "lsp" is no longer read; use the hooks/check hook (see AGENTS.md)' in warnings
+    assert len(warnings) == 4

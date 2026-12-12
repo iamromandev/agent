@@ -9,7 +9,6 @@ from engine.hooks.config import HookEntry
 from engine.permissions.rules import Rule
 from engine.trust import TrustAsk, sort_rules, trust_lines
 from rich.text import Text
-from sdk.plugins import TrustItems
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
@@ -44,19 +43,17 @@ class PermissionTrustScreen(ModalScreen[bool]):
         hooks: Sequence[HookEntry] = (),
         *,
         ask: TrustAsk | None = None,
-        extra: Sequence[TrustItems] = (),
     ) -> None:
         """The project's rules and hooks, or (`ask`) a prompt whose texts were built elsewhere: the daemon's trust
         prompts in `--shared` mode, of any kind."""
         super().__init__()
         self.hooks = list(hooks)
-        self.extra = list(extra)  # what plugins list (their own lines, header and footer)
         # What allows the most comes first: a bare tool, a prefix; then the exact calls, in the file's order.
         self.rules = sort_rules(rules)
         self.ask = ask
 
     def compose(self) -> ComposeResult:
-        ask = self.ask or trust_lines("permission_trust", rules=self.rules, hooks=self.hooks, extra=self.extra)
+        ask = self.ask or trust_lines("permission_trust", rules=self.rules, hooks=self.hooks)
         with Vertical():
             yield Label(Text(ask.title, "bold"), id="title")
             for line in ask.header:

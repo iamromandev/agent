@@ -15,7 +15,6 @@ from textual.widgets import Static
 
 WARN_AT = 0.8
 PHASE_TICK = 0.25  # seconds between timer redraws
-WORKFLOW_SHOWN = 100  # characters of a workflow's live line
 MAX_ACTIVITY = 80  # characters of the activity part
 RATE_AFTER = 0.5  # seconds of streaming before a tokens-per-second rate is shown
 
@@ -84,9 +83,6 @@ class StatusBar(Static):
     compacting: reactive[bool] = reactive(False)  # a summary is being written: slow, and Esc cancels it
     error: reactive[str | None] = reactive(None)
     progress: reactive[str] = reactive("")  # a running tool's live line (an image tool); cleared when it ends
-    background: reactive[str] = reactive("")  # a plugin's live line: not tied to a turn, so `busy` never clears it
-
-    operation: reactive[str] = reactive("")  # the live line of a plugin operation (e.g. a `/workflow` run); cleared when it ends
 
     line: str = ""
 
@@ -98,8 +94,6 @@ class StatusBar(Static):
         self._first_text_at = 0.0
         self._chars = 0
         self._tokens: int | None = None
-        self._operation_since = 0.0
-        self._operation_on = False
 
     def on_mount(self) -> None:
         self._redraw()
@@ -128,19 +122,8 @@ class StatusBar(Static):
         self._phase, self._chars, self._tokens = None, 0, None
 
     def _tick(self) -> None:
-        if (self._phase is not None or self.operation) and self._build_line() != self.line:
+        if self._phase is not None and self._build_line() != self.line:
             self._redraw()
-
-    def _operation_clock(self) -> str:
-        seconds = max(0, int(self.clock() - self._operation_since))
-        return f"{seconds // 60}:{seconds % 60:02d}"
-
-    def watch_operation(self, text: str) -> None:
-        """The run's clock starts with its first line and stops with the last."""
-        if text and not self._operation_on:
-            self._operation_since = self.clock()
-        self._operation_on = bool(text)
-        self._redraw()
 
     def _phase_text(self, phase: Phase) -> str:
         now = self.clock()
@@ -166,10 +149,6 @@ class StatusBar(Static):
             parts.append(self._phase_text(self._phase))
         elif self.busy:
             parts.append("● working")
-        if self.operation:
-            parts.append(f"◐ {self.operation[:WORKFLOW_SHOWN]} · {self._operation_clock()}")
-        if self.background:
-            parts.append(f"◐ {self.background[:100]}")
         if self.error:
             parts.append(f"✗ {self.error}")
         if self.window and self.used / self.window >= WARN_AT:
@@ -186,4 +165,4 @@ class StatusBar(Static):
         self._redraw()
 
     watch_mode = watch_pending_mode = watch_model = watch_used = _watch_all
-    watch_window = watch_workspace = watch_error = watch_estimated = watch_compacting = watch_progress = watch_background = _watch_all
+    watch_window = watch_workspace = watch_error = watch_estimated = watch_compacting = watch_progress = _watch_all

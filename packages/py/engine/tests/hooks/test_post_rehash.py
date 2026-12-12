@@ -1,4 +1,4 @@
-"""A PostToolUse hook that rewrites the edited file: the undo log must rehash it, plugins or not."""
+"""A PostToolUse hook that rewrites the edited file: the undo log must rehash it."""
 
 from __future__ import annotations
 

@@ -8,7 +8,7 @@ from typing import Literal
 from engine.host.queue import Queued
 from engine.mode import Mode
 
-JobKind = Literal["turn", "compact", "workflow"]
+JobKind = Literal["turn", "compact", "workflow"]  # "workflow": a client-run job (`/tasks apply`); the name is on the wire
 
 
 @dataclass(frozen=True)
@@ -84,7 +84,7 @@ class EntryEnd:
 
 @dataclass(frozen=True)
 class TurnOutcome:
-    """How a turn, a compaction or a workflow ended. `continued`: the queue was sent as the next turn (busy stays on).
+    """How a turn, a compaction or a client job ended. `continued`: the queue was sent as the next turn (busy stays on).
     Otherwise `restore_text` (the message that was not sent) and `queue_restore` (the queued messages' typed text)
     go back to the input box, in that order. `delivered` False: the agent never got the message, so the images the
     client handed over for turn `turn` are its again. `ack` (not 0): the host holds the claim until a client calls

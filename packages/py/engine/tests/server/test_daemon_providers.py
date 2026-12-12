@@ -35,7 +35,6 @@ async def test_a_shared_turn_on_a_provider_model_streams_and_leaks_no_secret(ser
         get_settings.cache_clear()
         rt = await asyncio.to_thread(
             build_runtime, ws, BUILTINS, terminals=False, model="fake/m1", catalog=FakeCatalog([]), connector=FakeConnector(),
-            plugins_found=[],
         )
         served = await serve(build=lambda _: rt)
         client = served.client("A")

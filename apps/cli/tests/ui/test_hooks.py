@@ -11,7 +11,7 @@ from engine.hooks.setup import Hooks
 from engine.hooks.setup import prepare as prepare_hooks
 from engine.mcp.trust import TrustStore, trust_store_path
 from engine.permissions.config import project_settings_path
-from engine.permissions.setup import PermissionSetup, plugin_trust_bytes, prepare
+from engine.permissions.setup import PermissionSetup, prepare
 from engine.testing.fakes import FakeRunner, Gate, exit_run
 from sdk.provider import Done, ProviderEvent, TextDelta
 from textual.widgets import Label, OptionList
@@ -53,8 +53,8 @@ class Launch:
     def project(self, **keys: object) -> bytes:
         return self.write(self.project_path, **keys)
 
-    def app(self, script: Script | None = None, *, plugin_trust: object = None, **kwargs: object) -> AgentApp:
-        self.setup = prepare(self.workspace, self.global_path, self.store, plugin_trust=plugin_trust)  # ty: ignore[invalid-argument-type]
+    def app(self, script: Script | None = None, **kwargs: object) -> AgentApp:
+        self.setup = prepare(self.workspace, self.global_path, self.store)
         self.hooks = prepare_hooks(self.setup, self.workspace, self.runner)
         warnings = (*self.setup.warnings, *self.hooks.warnings)
         return self.make_app(script, permissions=self.setup.rules, permission_warnings=warnings, hooks=self.hooks, **kwargs)
@@ -87,49 +87,6 @@ def _notices(app: AgentApp) -> list[str]:
 
 def _labels(app: AgentApp) -> list[str]:
     return [str(label.render()) for label in app.screen.query(Label)]
-
-
-def _widget_plugins(count: int = 1):
-    from engine.plugins import Plugins
-    from sdk.plugins import TrustItems, TrustNeeds
-    from sdk.text import visible
-
-    items = TrustItems((visible("widget a  b"),) * count, ("widget", "widgets"), "widgets", "WIDGET HEADER", "WIDGET FOOTER")
-    contributions = [("w", TrustNeeds(items, None, b"EV"))]
-    return contributions, Plugins(trust=tuple(contributions))
-
-
-async def test_a_plugins_project_line_is_in_the_prompt_and_trust_turns_its_gate_on(launch: Launch) -> None:
-    raw = launch.project(widgets=True)
-    contributions, plugins = _widget_plugins()
-    app = launch.app(plugin_trust=lambda g, p: contributions, plugins=plugins)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        text = "\n".join(_labels(app))
-        assert "(1 widget)" in text and "widget a\u2420\u00d72b" in text
-        assert "WIDGET HEADER" in text and "WIDGET FOOTER" in text
-        options = app.screen.query_one(OptionList)
-        assert str(options.get_option("trust").prompt) == "Trust these widgets"
-        assert not launch.setup.rules.project_trusted
-
-        await _answer(pilot, "trust")
-        await until(pilot, lambda: not isinstance(app.screen, PermissionTrustScreen))
-
-        assert launch.setup.rules.project_trusted
-        assert launch.store.is_trusted(launch.workspace, raw + plugin_trust_bytes(contributions))
-
-
-async def test_declining_a_plugins_items_names_them_in_the_notice(launch: Launch) -> None:
-    launch.project(widgets=True)
-    contributions, plugins = _widget_plugins()
-    app = launch.app(plugin_trust=lambda g, p: contributions, plugins=plugins)
-    async with app.run_test() as pilot:
-        await until(pilot, lambda: _is_prompt(app))
-        await _answer(pilot, "decline")
-        await until(pilot, lambda: any("not trusted" in n for n in _notices(app)))
-
-        assert "project settings not trusted: widgets are off for this run" in _notices(app)
-        assert not launch.setup.rules.project_trusted
 
 
 # UserPromptSubmit, Stop, SessionStart

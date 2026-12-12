@@ -1,20 +1,17 @@
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import os
 import signal
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from engine import Agent
 from engine.agents.loader import Agents
 from engine.approval import Approver
 from engine.checkpoints.store import CheckpointStore
-from engine.commands.builtins import BUILTINS
 from engine.commands.loader import Commands
 from engine.configguard import ConfigGuard, HeldGlobal
 from engine.configwatch import Watch
@@ -25,7 +22,6 @@ from engine.mcp.hub import McpHub
 from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
 from engine.permissions.setup import Rules
-from engine.plugins import Plugins, discover, load_plugins
 from engine.provider.config import ProvidersSetup
 from engine.session import (
     FileRecorder,
@@ -41,7 +37,6 @@ from engine.terminal.manager import TerminalManager
 from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider
 from engine.tools import default_tools, read_only_tools
 from sdk.guardrails.setup import Guardrails
-from sdk.plugins import PluginContext
 from sdk.provider import Message, ProviderEvent
 from sdk.testing.helpers import assert_all_gone
 from sdk.tools.base import Tool, ToolContext
@@ -142,7 +137,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         watch: Watch | None = None,
         held: HeldGlobal | None = None,
         tasks: WorktreeStore | None = None,
-        plugins: Plugins | None = None,
         memory: MemoryFeature | None = None,
         providers: ProvidersSetup | None = None,
         prefs: Prefs | None = None,
@@ -168,7 +162,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         def factory(approver: Approver) -> Agent:
             return Agent(
                 provider,
-                default_tools(manager, skills=skills, extra=[*(plugins.tools if plugins is not None else ()), *(memory.tools if memory is not None else ())]) if tools else [],
+                default_tools(manager, skills=skills, extra=[*(memory.tools if memory is not None else ())]) if tools else [],
                 approver,
                 ToolContext(root, 5.0, guard=guard),
                 max_steps,
@@ -184,7 +178,6 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
                 hooks=hooks,
                 checkpoints=checkpoints,
                 watch=watch,
-                plugins=plugins,
                 memory=memory,
             )
 
@@ -215,60 +208,12 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             config_guard=config_guard,
             held=held,
             tasks=tasks,
-            plugins=plugins,
             memory=memory,
             providers=providers,
             prefs=prefs,
             themes=themes,
             save_theme=save_theme,
             keymap=keymap,
-        )
-
-    return build
-
-
-WorkflowPluginFactory = Callable[..., Plugins]
-
-
-@pytest.fixture
-def workflow_plugins(tmp_path: Path) -> WorkflowPluginFactory:
-    """`Plugins` holding the real workflows plugin (never the venv-discovered ones) with these recipes, a run index of
-    this test and no real timing file; `also` merges another `Plugins` in."""
-    from workflows_plugin.main import WorkflowsPlugin
-    from workflows_plugin.recipes.loader import Workflows
-    from workflows_plugin.runs.index import RunIndex
-    from workflows_plugin.runs.timings import TimingStore
-
-    def build(
-        recipes: dict | None = None,
-        *,
-        workspace: Path | None = None,
-        also: Plugins | None = None,
-        off: bool = False,
-    ) -> Plugins:
-        root = (workspace or tmp_path).resolve()
-        plugin = WorkflowsPlugin(
-            workflows=Workflows(recipes or {}, []),
-            index=RunIndex(tmp_path / "data" / "runs.json"),
-            timings=TimingStore(None),
-        )
-        found = discover([SimpleNamespace(name="workflows", load=lambda: plugin, dist=None)])
-        loaded = load_plugins(
-            found,
-            PluginContext(None, Guardrails.off(root), root, global_active=lambda: True, project_trusted=lambda: True),
-            off=frozenset({"workflows"}) if off else frozenset(),
-            reserved=set(),
-            reserved_commands=BUILTINS,
-        )
-        if also is None:
-            return loaded
-        return dataclasses.replace(
-            loaded,
-            rows=(*also.rows, *loaded.rows),
-            tools=(*also.tools, *loaded.tools),
-            commands=(*also.commands, *loaded.commands),
-            active=(*also.active, *loaded.active),
-            watch_roots=(*also.watch_roots, *loaded.watch_roots),
         )
 
     return build

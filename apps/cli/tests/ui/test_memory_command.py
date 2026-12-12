@@ -62,3 +62,18 @@ async def test_memory_delete_is_refused_during_a_session_switch(make_app: AppFac
         await until(pilot, lambda: any("busy — a session is loading" in n for n in _notices(app)))
         app.port.end_switch()
     assert len(memory.store.load().entries) == 1
+
+
+async def test_the_removed_plugin_commands_are_unknown_and_help_has_no_plugin_block(make_app: AppFactory) -> None:
+    # Bug caught: `/plugins` or `/workflow` still answering (or a `Plugin commands:` block in /help) after the plugin
+    # system was removed.
+    assert not {"plugins", "workflow"} & (set(BUILTINS) | set(RESERVED))
+    app = make_app()
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/plugins")
+        await until(pilot, lambda: any("Unknown command: /plugins" in n for n in _notices(app)))
+        await type_and_send(pilot, "/workflow list")
+        await until(pilot, lambda: any("Unknown command: /workflow" in n for n in _notices(app)))
+        await type_and_send(pilot, "/help")
+        await until(pilot, lambda: any("/quit exit" in n for n in _notices(app)))
+        assert not any("Plugin commands" in n or "/plugins installed" in n for n in _notices(app))

@@ -51,7 +51,7 @@ class Launch:
         self.connector = FakeConnector({"g": FakeConnection(), "p": FakeConnection()})
         self.rt: Runtime
 
-    def app(self, script: list[list[ProviderEvent | Gate]] | None = None, plugins_found: list | None = None) -> AgentApp:
+    def app(self, script: list[list[ProviderEvent | Gate]] | None = None) -> AgentApp:
         self.rt = build_runtime(
             self.workspace,
             set(),
@@ -59,8 +59,6 @@ class Launch:
             provider=ScriptedProvider([]),
             catalog=FakeCatalog(),
             connector=self.connector,
-            images=plugins_found is not None,
-            plugins_found=plugins_found,
         )
         rt = self.rt
         return self.make_app(
@@ -74,7 +72,6 @@ class Launch:
             on_close=rt.close,
             commands=rt.commands,
             held=rt.held,
-            plugins=rt.plugins,
         )
 
 
@@ -153,45 +150,8 @@ async def test_trust_says_what_returns_only_at_the_next_launch(launch: Launch) -
         await until(pilot, lambda: any("global config trusted" in n for n in _notices(app)))
 
         [line] = [n for n in _notices(app) if "global config trusted" in n]
-        assert "keepEnv and the global commands, skills, agents, providers and workflows return at the next launch" in line
+        assert "keepEnv and the global commands, skills, agents, providers return at the next launch" in line
         assert app.commands.get("gc") is None  # read once at launch: not before the next one
-
-
-class _Widgets:
-    """A plugin with only global trust items, listed while the launch marker holds the global config."""
-
-    name = "widgets"
-
-    def tool_types(self):
-        return []
-
-    def tools(self, ctx):
-        return []
-
-    def trust_needs(self, global_data, project_data, workspace):
-        from sdk.plugins import TrustItems, TrustNeeds
-
-        return TrustNeeds(None, TrustItems(("widget g",), ("widget", "widgets"), "widgets"))
-
-
-async def test_the_global_prompt_lists_a_plugins_global_items_and_a_marker_alone_triggers_it(launch: Launch) -> None:
-    from types import SimpleNamespace
-
-    from engine.plugins import discover
-
-    GlobalMarker(marker_path()).write(["~/.config/agent/settings.json"])  # no global rule, hook or server at all
-    found = discover([SimpleNamespace(name="widgets", load=lambda: _Widgets(), dist=SimpleNamespace(name="x"))])
-    app = launch.app(plugins_found=found)
-    async with app.run_test(size=(120, 50)) as pilot:
-        await until(pilot, lambda: _is_global_prompt(app))
-        screen = app.screen
-        assert isinstance(screen, GlobalTrustScreen)
-        assert [i.lines for i in screen.extra] == [("widget g",)]
-        texts = "\n".join(str(label.render()) for label in screen.query("Label"))
-        assert "widget g" in texts and "1 widget" in texts
-        await _wait_for_guard(pilot)
-        await pilot.press("enter")  # Don't trust
-        await until(pilot, lambda: not _is_global_prompt(app))
 
 
 async def test_dont_trust_keeps_the_global_config_off_and_the_marker(launch: Launch) -> None:

@@ -7,18 +7,13 @@ from __future__ import annotations
 import asyncio
 import builtins
 import contextlib
-import dataclasses
 import os
 import sys
 import tempfile
-from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
-
-from sdk.text import escape as sdk_escape
-
-from engine.plugins import Plugins
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from sdk.guardrails.setup import Guardrails
@@ -71,42 +66,6 @@ def _last_check(watch: ConfigWatch) -> None:
         watch.check(Cause.background())
 
 
-# every built-in tool name, the conditionally built ones included: a plugin may not take any of them
-_BUILTIN_TOOLS = frozenset(
-    {
-        "read", "glob", "grep", "write", "edit", "multi_edit", "bash", "todo", "term_start", "term_read", "term_stop",
-        "skill",
-        "task", "tasks",
-        "web_fetch", "web_search", "memory",
-    }
-)  # fmt: skip
-
-
-def _tool_types(plugin: Any) -> list[Any]:
-    """A plugin's tool classes for the rules probe; a plugin that raises here is reported when it loads."""
-    try:
-        return list(plugin.tool_types())
-    except Exception:
-        return []
-
-
-class FileSource:
-    """The app's workspace file list for plugins (`PluginContext.files`): `fn` is set by the app once it has an index;
-    until then, and when `fn` raises, the answer is None."""
-
-    def __init__(self) -> None:
-        self.fn: Callable[[], Sequence[str] | None] | None = None
-
-    def __call__(self) -> Sequence[str] | None:
-        fn = self.fn
-        if fn is None:
-            return None
-        try:
-            return fn()
-        except Exception:
-            return None
-
-
 def _no_providers() -> ProvidersSetup:
     from engine.provider.config import ProvidersSetup
 
@@ -148,17 +107,12 @@ class Runtime:
     close: Callable[[], Awaitable[None]]
     paste: PasteFolder
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
-    plugins: Plugins = field(default_factory=Plugins.empty)  # installed plugins (the app only): rows, tools, warnings
-    files: FileSource = field(default_factory=FileSource)  # the app's file list for plugins (`ctx.files`)
-    late_warnings: list[str] = field(default_factory=list)  # from plugin hooks at quit: printed on stderr after `kill_all`
     providers: ProvidersSetup = field(default_factory=_no_providers)  # the global `providers` key, read once at launch
     web: WebTools | None = None  # `web_fetch` and `web_search`: their clients are closed with the run
     memory: MemoryFeature | None = None  # the `memory` tool, `/memory` and the prompt index (the app and the daemon; None: off)
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
-        with contextlib.suppress(Exception):
-            self.late_warnings.extend(self.plugins.kill())  # a plugin's kill hook; a failure is a warning
         if self.web is not None:
             self.web.kill()
         self.hook_runner.kill_all()  # nor a hook (a no-op once `close` ran)
@@ -174,8 +128,6 @@ class Runtime:
 
     def abort(self) -> None:
         """Kill what a launch that failed before it could be closed started (no loop is running)."""
-        with contextlib.suppress(Exception):
-            self.plugins.kill()
         if self.web is not None:
             self.web.kill()
 
@@ -237,8 +189,6 @@ def build_runtime(
     catalog: ModelCatalog | None = None,
     images: bool = False,
     tasks: bool | None = None,
-    plugins_found: list[Any] | None = None,
-    plugin_evidence: bool = False,
     memory: bool = False,
 ) -> Runtime:
     """Read the settings files once and wire the run for `workspace` (a folder).
@@ -246,13 +196,9 @@ def build_runtime(
     `model` (`--model`) is the model for this launch only: it beats `AGENT_MODEL` and the project's `model` key.
     `builtins` are the slash commands a custom command may not shadow. With `terminals=False` there is no
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
-    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the plugins' tools. `tasks` (default: `images`) decides whether the main agent is offered the `tasks` tool (`agent run` passes False). `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`. `plugin_evidence=True` (the
-    shared daemon, which loads no plugins) still discovers them, only to take their trust items and evidence into the
-    project trust (`permissions.plugin_trust`), so the app and the daemon agree on one entry and show the same list. This means the daemon now discovers
-    (imports) the installed plugins, though it loads none of them."""
+    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the `tasks` tool by default. `tasks` (default: `images`) decides whether the main agent is offered the `tasks` tool (`agent run` passes False). `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`."""
     from sdk.guardrails.setup import prepare as prepare_guardrails
     from sdk.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
-    from sdk.plugins import PluginContext, TrustNeeds
     from sdk.tools.base import ToolContext
 
     from engine import Agent
@@ -279,7 +225,6 @@ def build_runtime(
     from engine.memory.tool import MemoryTool
     from engine.permissions import setup as permission_setup
     from engine.permissions.config import global_settings_path, project_settings_path
-    from engine.plugins import discover, load_plugins, read_switches, trust_contributions
     from engine.provider.config import OLLAMA, load_providers
     from engine.provider.names import route, unknown_prefix
     from engine.provider.ollama import OllamaProvider
@@ -289,7 +234,7 @@ def build_runtime(
     from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
     from engine.skills.loader import builtin_skills_dir, load_skills
     from engine.terminal.manager import TerminalManager
-    from engine.tools import child_capable, default_tools, read_only_tools
+    from engine.tools import default_tools, read_only_tools
     from engine.tools.web.setup import WebTools
     from engine.tools.web.tools.fetch import WebFetch
     from engine.tools.web.tools.search import WebSearch
@@ -302,39 +247,19 @@ def build_runtime(
     client = OllamaClient(settings.ollama_url)
     sessions = sessions_root(settings.sessions_dir)
     store = SessionStore(sessions, root)
-    loaded_plugins = Plugins.empty()  # for the failure path below
     web = WebTools(root)  # `web_fetch` and `web_search`: every agent run has them, settings read once here
     try:
         mcp_store = TrustStore(trust_store_path())
         permission_store = TrustStore(trust_store_path(name="permission-trust.json"))
         # An earlier run saw a command change the global config (the marker): until the user trusts it, its allow
         # rules, hooks and MCP servers are off, its keepEnv is ignored and its commands, skills and agents are not
-        # loaded, and the workflows plugin holds its global recipes the same way (the app asks). Read before any loader. Deny rules always apply.
+        # loaded. Read before any loader. Deny rules always apply.
         marker = GlobalMarker(marker_path())
         global_held = marker.active
 
         skills = load_skills(root, builtin=builtin_skills_dir(), hold_global=global_held)  # read once, like the commands
-        # Installed plugins (entry points), found once; their tools reach the app's main agent only (`images`)
-        found_plugins = (plugins_found if plugins_found is not None else discover()) if images else []
-        plugin_types = [t for _, p in found_plugins if not isinstance(p, Exception) for t in _tool_types(p)]
-        child_tools = {t.name for t in (WebFetch, WebSearch)} | {t.name for t in plugin_types if child_capable(t)}
+        child_tools = {t.name for t in (WebFetch, WebSearch)}
         agents = load_agents(root, hold_global=global_held, child_tools=child_tools)  # same; `model:` names are checked at launch in Phase 3
-        # What plugins say their settings need trusted: asked inside `prepare`, once both files are parsed. The daemon
-        # (no plugins loaded) only adds their evidence to the hashed bytes.
-        trust_found = found_plugins if images else ((plugins_found if plugins_found is not None else discover()) if plugin_evidence else [])
-        trust_failed: dict[str, str] = {}
-        trust_warnings: list[str] = []
-
-        def plugin_trust(
-            global_data: Mapping[str, object] | None, project_data: Mapping[str, object] | None
-        ) -> list[tuple[str, TrustNeeds]]:
-            if not trust_found:
-                return []
-            switched_off, _ = read_switches(global_data, project_data)
-            contributions, failed, said = trust_contributions(trust_found, global_data, project_data, root, switched_off)
-            trust_failed.update(failed)  # the daemon loads no plugin, so only the app reads this
-            trust_warnings.extend(said)
-            return contributions
 
         # The permission rules: global ones are active; the project's allow rules wait for the user's trust. "Always
         # here" and the trust writes are the agent's own (`own_write`).
@@ -344,13 +269,12 @@ def build_runtime(
             permission_store,
             # to warn about rules that never apply; the manager is only asked for its tools' names, it starts nothing
             permission_setup.tool_keys(
-                [WebFetch, WebSearch, MemoryTool, *plugin_types, *default_tools(
+                [WebFetch, WebSearch, MemoryTool, *default_tools(
                     TerminalManager(root),
                     skills=skills,
                 )],
             ),
             own_write=config_watch.own_write,
-            plugin_trust=plugin_trust,
         )
         rules = permissions.rules
         # Both MCP files are read once, here; the project's servers stay untrusted until the user says yes, and the
@@ -458,48 +382,8 @@ def build_runtime(
         # Hooks too: both files already parsed; project hooks stay off until the same trust as the allow rules.
         hook_runner = ProcessRunner(root, guard, config_watch)
         hooks = prepare_hooks(permissions, root, hook_runner)
-        # Plugins: every installed one loads unless either settings file switches it off; a failure is a warning only.
-        plugins = Plugins.empty()
-        file_source = FileSource()
-        if images:
-            off, switch_warnings = read_switches(permissions.global_data, permissions.project_data)
-            reserved = _BUILTIN_TOOLS
-            loaded = load_plugins(
-                found_plugins,
-                PluginContext(
-                    settings,
-                    guard,
-                    root,
-                    own_write=config_watch.own_write,
-                    project_trusted=lambda: permissions.rules.project_trusted,
-                    global_active=lambda: permissions.rules.global_active,
-                    files=file_source,
-                ),
-                off=off,
-                reserved=reserved,
-                reserved_commands=builtins,
-                failed=trust_failed,
-            )
-            active = {n for n, _ in loaded.active}
-            ignored = tuple(
-                sdk_escape(f"plugin {p.name}: tool {t.name} changes files and cannot be given to subagents; for_children ignored")
-                for _, p in found_plugins
-                if not isinstance(p, Exception) and getattr(p, "name", None) in active
-                for t in _tool_types(p)
-                if t.for_children and not child_capable(t)
-            )
-            root_warnings: list[str] = []
-            for owner in dict.fromkeys(o for o, _ in loaded.watch_roots):  # the baseline is the state right now
-                root_warnings += config_watch.add_roots(owner, [f for o, f in loaded.watch_roots if o == owner])
-            plugins = loaded_plugins = dataclasses.replace(
-                loaded,
-                warnings=(*switch_warnings, *trust_warnings, *loaded.warnings, *ignored, *root_warnings),
-                trust=permissions.plugin_trust,
-            )
-        elif trust_warnings:  # the daemon loads no plugin; a failing `trust_needs` is still said
-            plugins = Plugins(warnings=tuple(trust_warnings))
         # Built-in memory (the app and the daemon, `memory=True`; `agent run` has none): off with `AGENT_MEMORY_SHARE=0`.
-        # Its two folders are watched like a plugin's, under their own area.
+        # Its two folders are watched under their own area.
         memory_feature = MemoryFeature(root, config_watch.own_write) if memory else None
         memory_warnings: list[str] = list(memory_feature.warnings) if memory_feature is not None else []
         if memory_feature is not None and memory_feature.store is not None:
@@ -517,7 +401,7 @@ def build_runtime(
         # lives for the whole run; /new and session switches do not touch it
         manager = TerminalManager(root, guard=guard) if terminals else None
         # `/memory` is a built-in only while memory is on: with it off the name is free for a custom command, as before
-        reserved_commands = {*(b for b in builtins if b != "memory" or memory_feature is not None), *(c.command.name for c in plugins.commands)}
+        reserved_commands = {b for b in builtins if b != "memory" or memory_feature is not None}
         commands = load_commands(root, reserved_commands, hold_global=global_held)  # read once, like the settings files
         held = HeldGlobal(guard.held_keep_env, commands.held, skills.held, agents.held, tuple(s.held_text() for s in providers.held))
         oauth_store = OAuthStore(oauth_store_path(), root, own_write=config_watch.own_write)
@@ -538,7 +422,7 @@ def build_runtime(
             untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, plugins=plugins, memory=memory_feature)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, memory=memory_feature)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         def recorder_factory() -> Recorder:
@@ -550,7 +434,7 @@ def build_runtime(
                 default_tools(
                     manager,
                     skills=skills,
-                    extra=[*web.tools, *plugins.tools, *(memory_feature.tools if memory_feature is not None else ())],
+                    extra=[*web.tools, *(memory_feature.tools if memory_feature is not None else ())],
                 ),
                 approver,
                 ctx,
@@ -560,7 +444,7 @@ def build_runtime(
                 compact_keep_turns=settings.compact_keep_turns,
                 instructions_share=settings.instructions_share,
                 extra_tools=mcp.tools,
-                task_tools=read_only_tools(skills, extra=[*web.tools, *(t for t in plugins.tools if child_capable(t))]),
+                task_tools=read_only_tools(skills, extra=web.tools),
                 agents=agents,
                 task_max_steps=settings.task_max_steps,
                 rules=permissions.rules,
@@ -570,7 +454,6 @@ def build_runtime(
                 watch=config_watch,
                 tasks=tasks_store,
                 tasks_max_parallel=settings.tasks_max_parallel,
-                plugins=plugins,
                 memory=memory_feature,
             )
 
@@ -580,14 +463,10 @@ def build_runtime(
         # (the first listener hears it).
         _last_check(config_watch)
 
-        late_warnings: list[str] = []
-
         async def close() -> None:
             with contextlib.suppress(Exception):  # a failing check must not keep the cleanup below from running
                 config_watch.check(Cause.background())  # first: a process that outlived the last turn, before anything is stopped
                 await config_guard.settle()  # the servers the reaction stops
-            with contextlib.suppress(Exception):
-                late_warnings.extend(await plugins.close())  # a plugin may own a background job: stop it before the rest
             with contextlib.suppress(Exception):
                 await web.close()  # the HTTP clients
             paste.remove()
@@ -637,19 +516,14 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *web.warnings, *memory_warnings, *plugins.warnings, *shadow_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *web.warnings, *memory_warnings, *shadow_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,
-            files=file_source,
-            plugins=plugins,
-            late_warnings=late_warnings,
             providers=providers,
             web=web,
             memory=memory_feature,
         )
     except BaseException:
-        with contextlib.suppress(Exception):
-            loaded_plugins.kill()  # a plugin may already own a background job
         web.kill()
         raise

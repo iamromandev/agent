@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 from engine.runtime import NEW, StartChoice, build_runtime
 
-__all__ = ["NEW", "StartChoice", "installed_command_names", "run"]
+__all__ = ["NEW", "StartChoice", "run"]
 
 
 def _prefs_and_themes(workspace: Path, prefs: Any) -> tuple[Any, list[Any]]:
@@ -23,24 +22,6 @@ def _prefs_and_themes(workspace: Path, prefs: Any) -> tuple[Any, list[Any]]:
 
     themes, warnings = load_themes(global_themes_dir(), project_themes_dir(workspace), BUILTIN_THEMES)
     return dataclasses.replace(prefs, warnings=(*prefs.warnings, *warnings)), themes
-
-
-def installed_command_names(found: Sequence[tuple[Any, Any]] | None = None) -> frozenset[str]:
-    """The slash-command names of the installed plugins (`--shared` refuses them: the daemon offers no plugins).
-    A broken plugin, one without `commands` or a raising `commands()` is ignored; settings switches are not read."""
-    from engine.plugins import discover
-    from sdk.plugins import PluginCommand
-
-    names: set[str] = set()
-    for _, plugin in discover() if found is None else found:
-        offered = None if isinstance(plugin, Exception) else getattr(plugin, "commands", None)
-        if offered is None:
-            continue
-        try:
-            names.update(c.name for c in offered() if isinstance(c, PluginCommand) and isinstance(c.name, str))
-        except Exception:
-            continue
-    return frozenset(names)
 
 
 def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, shared: bool = False) -> int:
@@ -82,7 +63,6 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             hooks=rt.hooks,
         )
         index = FileIndex(rt.root, rt.guard)
-        rt.files.fn = lambda: index.files() if index.ready else None  # `PluginContext.files` for plugins
         # Closed by the app on unmount, inside the loop that owns the connections and the terminals' readers.
         app = AgentApp(
             LocalPort(host, index),
@@ -100,7 +80,6 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             tasks=rt.tasks,
             config_guard=rt.config_guard,
             held=rt.held,
-            plugins=rt.plugins,
             memory=rt.memory,
             providers=rt.providers,
             prefs=prefs,
@@ -120,14 +99,12 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             # Config watch warnings the quit checks saw after the transcript was gone (already escaped).
             for text in rt.config_guard.undelivered():
                 print(f"warning: {text}", file=sys.stderr)
-            for text in rt.late_warnings:  # plugin hooks that failed at quit (already escaped)
-                print(f"warning: {text}", file=sys.stderr)
     return app.return_code or 0
 
 
 def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = None) -> int:
     """`agent --shared`: make sure the folder's daemon runs, then open the app on a `RemotePort` to it. No runtime is
-    built here: terminals, image tools and pasted images are refused in this mode."""
+    built here: terminals and pasted images are refused in this mode."""
     from engine.server.paths import RunDirError
     from engine.server.serve import ensure_daemon
 
@@ -149,7 +126,6 @@ def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = No
         port,
         start=start,
         model=model,
-        plugin_command_names=installed_command_names(),
         prefs=prefs,
         themes=themes,
         save_theme=port.save_theme,  # the daemon writes, under its own config watch

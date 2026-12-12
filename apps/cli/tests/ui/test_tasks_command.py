@@ -10,8 +10,10 @@ from pathlib import Path
 
 import pytest
 from engine.checkpoints.git import find_git
+from engine.host.session import TASKS_APPLY_RUNNING
 from engine.tasks.worktree import Worktree, WorktreeStore
 from sdk.guardrails.setup import Guardrails
+from sdk.provider import Done, TextDelta
 from textual.widgets import Button, Static
 
 from src.ui.screens.apply_tasks import ApplyTasksScreen
@@ -91,6 +93,25 @@ async def test_apply_by_prefix_writes_the_files_removes_the_copy_and_one_undo_re
         await until(pilot, lambda: _has(app, "Undid the last turn"))
         assert (ws / "a.txt").read_text() == "a\n"
         assert app.query_one(ChatInput).text == f"/tasks apply {wt.id}"
+
+
+async def test_a_message_during_a_tasks_apply_is_refused_with_its_text_and_skip_releases_the_claim(
+    make_app: AppFactory, store: WorktreeStore, ws: Path
+) -> None:
+    wt = await _copy(store)
+    app = make_app([[TextDelta("ok"), Done(1, 1)]], tasks=store)
+    async with app.run_test() as pilot:
+        await _open_apply(app, pilot, wt.id)
+        assert app.host.turn_active and app.host.workflow_active
+        assert app.host.send("hello").status == "refused"
+        assert app.host.message_refusal() == TASKS_APPLY_RUNNING == "a /tasks apply is running"
+        await pilot.click("#skip")
+        await until(pilot, lambda: not app.host.turn_active)
+        await settled(app)
+        assert not app.host.workflow_active
+        assert (ws / "a.txt").read_text() == "a\n"
+        assert app.host.send("hello").status == "started"
+        await settled(app)
 
 
 async def test_discard_all_asks_first_cancel_keeps_discard_removes_and_the_first_keys_are_ignored(

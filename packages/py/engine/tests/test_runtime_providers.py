@@ -41,7 +41,7 @@ def _global(providers: dict) -> None:
 
 def _launch(workspace: Path, catalog: FakeCatalog | None = None, **kwargs: object) -> Runtime:
     get_settings.cache_clear()
-    rt = build_runtime(workspace, set(), terminals=False, catalog=catalog or FakeCatalog([DEFAULT]), plugins_found=[], **kwargs)  # ty: ignore[invalid-argument-type]
+    rt = build_runtime(workspace, set(), terminals=False, catalog=catalog or FakeCatalog([DEFAULT]), **kwargs)  # ty: ignore[invalid-argument-type]
     return rt
 
 

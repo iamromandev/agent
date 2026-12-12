@@ -1,6 +1,6 @@
 """Run a helper process the way the media tools do: filtered environment, own process group, bounded stderr.
 
-UI-free and stdlib only. Plugins use `run_helper` for their own helpers and ffmpeg.
+UI-free and stdlib only. The MCP servers use `run_helper` for their own helpers and ffmpeg.
 """
 
 from __future__ import annotations

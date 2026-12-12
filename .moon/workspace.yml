@@ -3,7 +3,6 @@ projects:
   globs:
     - "apps/*"
     - "packages/py/*"
-    - "plugins/*"
     - "mcp/*"
     - "hooks"
 

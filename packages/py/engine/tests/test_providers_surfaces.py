@@ -40,7 +40,6 @@ def test_agent_run_on_a_provider_model_needs_no_ollama(workspace: Path, monkeypa
         code = run_headless(
             HeadlessOptions(workspace=workspace, prompt="hi", model="fake/m1", no_save=True),
             HeadlessCallbacks(on_event=events.append),
-            plugins_found=[],
         )
 
     assert code == 0

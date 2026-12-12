@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 
 def child_capable(tool: Tool | type[Tool]) -> bool:
-    """Whether a plugin tool opted in to read-only children: `for_children`, and it never changes files (`mutating`
+    """Whether a tool (the web tools) opted in to read-only children: `for_children`, and it never changes files (`mutating`
     False and no `is_mutating` override, which may say yes for some calls)."""
     cls = tool if isinstance(tool, type) else type(tool)
     return cls.for_children and not cls.mutating and cls.is_mutating is Tool.is_mutating
@@ -28,7 +28,7 @@ def read_only_tools(
     skills: Skills | None = None,
     extra: Sequence[Tool] = (),
 ) -> list[Tool]:
-    """What a `task` child may use: reading and searching, then `extra` (plugin tools that opted in), then skill."""
+    """What a `task` child may use: reading and searching, then `extra` (tools that opted in, the web tools), then skill."""
     tools: list[Tool] = [ReadTool(), GlobTool(), GrepTool()]
     tools += extra
     if skills is not None and skills.by_name:
@@ -41,7 +41,7 @@ def default_tools(
     skills: Skills | None = None,
     extra: Sequence[Tool] = (),
 ) -> list[Tool]:
-    """The built-in tools; the terminal and skill tools only when there is a manager or skills to use, then `extra` (plugin tools) last."""
+    """The built-in tools; the terminal and skill tools only when there is a manager or skills to use, then `extra` (the web and memory tools) last."""
     tools: list[Tool] = [ReadTool(), GlobTool(), GrepTool(), WriteTool(), EditTool(), MultiEditTool(), BashTool(), TodoTool()]
     if terminals is not None:
         tools += [TermStart(terminals), TermRead(terminals), TermStop(terminals)]

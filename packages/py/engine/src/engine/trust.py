@@ -8,7 +8,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
-from sdk.plugins import TrustItems
 from sdk.text import escape, visible
 
 from engine.configguard import MAX_SHOWN, NEXT_LAUNCH, HeldGlobal, MarkerInfo
@@ -104,7 +103,6 @@ def trust_lines(
     marker: MarkerInfo | None = None,
     deny: Sequence[Rule] = (),
     held: HeldGlobal | None = None,
-    extra: Sequence[TrustItems] = (),
 ) -> TrustAsk:
     """What the prompt of `kind` lists, in the order the screens show it, with its title, texts and choices."""
     if kind == "mcp_trust":
@@ -119,14 +117,11 @@ def trust_lines(
     lines = [f"allow {visible(rule.text)}" for rule in sort_rules(rules)]
     lines += [hook_line(hook) for hook in hooks]
     if kind == "permission_trust":
-        for more in extra:
-            lines += more.lines
         parts = [
             _count(len(items), what)
             for items, what in ((rules, "allow rule"), (hooks, "hook"))
             if items
         ]
-        parts += [_count_of(more) for more in extra if more.lines]
         header, footer = [], []
         if rules:
             header.append(".agent/settings.json in this folder wants to allow these calls without asking:")
@@ -134,15 +129,7 @@ def trust_lines(
         if hooks:
             header.append(".agent/settings.json in this folder wants to run these commands at these events:")
             footer.append("Hooks run in this folder like bash, and can refuse your tool calls. Tab scrolls the list.")
-        for more in extra:
-            if more.lines and more.header:
-                header.append(more.header)
-            if more.lines and more.footer:
-                footer.append(more.footer)
-        what = " and ".join(
-            [name for name, items in (("rules", rules), ("hooks", hooks)) if items]
-            + [more.plural for more in extra if more.lines]
-        )
+        what = " and ".join(name for name, items in (("rules", rules), ("hooks", hooks)) if items)
         return TrustAsk(
             kind,
             lines,
@@ -162,7 +149,6 @@ def trust_lines(
         )
         if items
     ]
-    parts += [_count_of(more) for more in extra if more.lines]
     parts += [_count(len(names), f"global {label}") for label, names in held.kinds()]
     if held.keep_env:
         parts.append(_count(len(held.keep_env), "keepEnv name"))
@@ -174,13 +160,11 @@ def trust_lines(
         else "It holds no allow rules, hooks or MCP servers now.",
     ]
     footer = ["Deny rules and protected paths apply either way. Tab scrolls the list."]
-    if held.any or any(more.next_launch for more in extra):
-        footer.append(f"Trust turns the allow rules, hooks, MCP servers and language servers on now; {NEXT_LAUNCH}.")
+    if held.any:
+        footer.append(f"Trust turns the allow rules, hooks and MCP servers on now; {NEXT_LAUNCH}.")
     for server in servers:
         env = f" {env_note(server)}" if env_note(server) else ""
         lines.append(f"mcp {visible(server.name)}  {visible(command_line(server))}{env}")
-    for more in extra:
-        lines += more.lines
     lines += [f"keepEnv {visible(name)}" for name in held.keep_env]
     for label, names in held.kinds():
         lines += [f"{label} {visible(name)}" for name in names]
@@ -201,11 +185,6 @@ def _count(n: int, what: str) -> str:
     return f"{n} {what}{'s' if n != 1 else ''}"
 
 
-def _count_of(items: TrustItems) -> str:
-    n = len(items.lines)
-    return f"{n} {items.noun[0] if n == 1 else items.noun[1]}"
-
-
 def apply_trust(
     kind: TrustKind,
     yes: bool,
@@ -215,10 +194,8 @@ def apply_trust(
     mcp_trust: Callable[[], None] | None = None,
     servers: Sequence[str] = (),
     held_any: bool = False,
-    next_launch: bool = False,
     has_rules: bool = True,
     has_hooks: bool = False,
-    extra_plurals: Sequence[str] = (),
 ) -> TrustOutcome:
     """What a yes or a no does. Blocking (writes the trust stores): call it off the event loop. The caller shows the
     notices and starts `start` (MCP servers) itself."""
@@ -226,7 +203,7 @@ def apply_trust(
     if kind == "global_trust":
         if not yes:
             out.notices.append(
-                ("info", "global config not trusted: global allow rules, hooks, MCP servers and language servers are off for this run")
+                ("info", "global config not trusted: global allow rules, hooks and MCP servers are off for this run")
             )
             return out
         if guard is None:
@@ -237,9 +214,9 @@ def apply_trust(
             out.notices.append(("warn", escape(f"global config: {exc}")))
             return out
         out.start = list(servers)
-        later = f"; {NEXT_LAUNCH}" if held_any or next_launch else ""
+        later = f"; {NEXT_LAUNCH}" if held_any else ""
         out.notices.append(
-            ("info", f"global config trusted: global allow rules, hooks, MCP servers and language servers are on{later}")
+            ("info", f"global config trusted: global allow rules, hooks and MCP servers are on{later}")
         )
     elif kind == "mcp_trust":
         if not yes:
@@ -256,11 +233,7 @@ def apply_trust(
         out.start = list(servers)
     else:
         if not yes:
-            if extra_plurals:
-                off = [name for name, on in (("allow rules", has_rules), ("hooks", has_hooks)) if on]
-                off += list(extra_plurals)
-                text = f"project settings not trusted: {', '.join(off)} are off for this run"
-            elif has_rules and has_hooks:
+            if has_rules and has_hooks:
                 text = "project permission rules and hooks not trusted: allow rules and hooks are off for this run"
             elif has_hooks:
                 text = "project hooks not trusted: hooks are off for this run"

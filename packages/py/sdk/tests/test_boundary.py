@@ -1,4 +1,4 @@
-"""The SDK owns the plugin contract: it must never import the engine, the CLI or a plugin, and nothing may re-export
+"""The SDK must never import the engine, the CLI or an MCP server package, and nothing may re-export
 what moved into it."""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from pathlib import Path
 SDK_ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = SDK_ROOT / "src" / "sdk"
 REPO = SDK_ROOT.parents[2]
-FORBIDDEN = ("engine", "src", "media", "image", "workflows_plugin")
+FORBIDDEN = ("engine", "src", "media", "image")
 OLD_PATHS = (
     "engine.text",
     "engine.env",
@@ -45,7 +45,7 @@ def _forbidden_imports(tree: ast.AST) -> list[str]:
     return found
 
 
-def test_no_sdk_module_imports_engine_cli_or_a_plugin() -> None:
+def test_no_sdk_module_imports_engine_or_the_cli() -> None:
     offenders = {}
     for path in sorted(PACKAGE.rglob("*.py")):
         bad = _forbidden_imports(ast.parse(path.read_text(), filename=str(path)))
@@ -57,14 +57,14 @@ def test_no_sdk_module_imports_engine_cli_or_a_plugin() -> None:
 def test_scan_catches_nested_and_type_checking_imports() -> None:
     tree = ast.parse(
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from engine.events import X\n"
-        "def f():\n    import media.tools.core\n    from src import app\n    import image.clients.mflux\n    import workflows_plugin.main\n"
+        "def f():\n    import media.tools.core\n    from src import app\n    import image.clients.mflux\n"
     )
-    assert _forbidden_imports(tree) == ["engine.events", "media.tools.core", "src", "image.clients.mflux", "workflows_plugin.main"]
+    assert _forbidden_imports(tree) == ["engine.events", "media.tools.core", "src", "image.clients.mflux"]
 
 
 def test_importing_the_sdk_loads_no_engine_module() -> None:
     code = (
-        "import sdk.tools.base, sdk.plugins, sdk.helper, sdk.hfcache, sdk.image_inputs, sdk.guardrails.setup; "
+        "import sdk.tools.base, sdk.helper, sdk.hfcache, sdk.image_inputs, sdk.guardrails.setup; "
         "import sys; print([m for m in sys.modules if m == 'engine' or m.startswith('engine.')])"
     )
     env = {**os.environ, "PYTHONPATH": str(SDK_ROOT / "src")}

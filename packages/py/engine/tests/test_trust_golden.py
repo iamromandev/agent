@@ -1,30 +1,15 @@
-"""Golden tests: the project and global trust prompts for formatters, and the exact bytes `prepare` hands to the trust
-store. The formatters moved into the format plugin: the prompt texts below are the contract and did not change (the
-plugin hands the engine the same lines, header and footer as `TrustItems`); the hashed bytes did, on purpose: they are
-now the raw file plus the engine's framed record for the plugin `format` instead of the old `\\n\\0formatters\\0\\n` tail,
-so a project that uses formatters is asked for its trust once more. The plugin's own tests pin the lines and the
-evidence it produces."""
+"""Golden test: the exact bytes `prepare` hands to the trust store. They are the project settings file's own bytes,
+as they were before the plugin system existed and again after its removal, so a project whose trust involved no plugin
+items stays trusted. (A project whose trust included formatter or LSP items is asked once more: expected; workflows only ever added global items.)"""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
-from sdk.plugins import TrustItems, TrustNeeds
-
+from engine.mcp.trust import TrustStore
 from engine.permissions.setup import prepare
-
-SPEC_LINE = "format my\\x1bfmt: '/opt/bin/fmt p' --write 'a\u2420\u00d75b'  (env: K)"
-FORMAT_HEADER = ".agent/settings.json in this folder wants to run these formatters on files the agent writes:"
-FORMAT_FOOTER = "Formatters run in this folder like bash, on every file you edit that they match."
-
-
-def formatters(count: int = 1, line: str = SPEC_LINE) -> TrustItems:
-    """What the format plugin lists, as it hands it to the engine."""
-    return TrustItems((line,) * count, ("formatter", "formatters"), "formatters", FORMAT_HEADER, FORMAT_FOOTER)
-
-
-# --- the bytes prepare hands to the trust store ------------------------------------------------------------------
 
 
 class RecordingStore:
@@ -46,58 +31,34 @@ class RecordingStore:
         self.trusted.append(content)
 
 
-PROGRAM_SHA = "ab" * 32
-PRETTIER = "/ws/node_modules/.bin/prettier"
-
-
-def _record(name: str, lines: tuple[str, ...], evidence: bytes) -> bytes:
-    """The framed record the engine adds for one plugin, written out byte by byte (so a change of the framing shows)."""
-
-    def field(data: bytes) -> bytes:
-        return len(data).to_bytes(8, "big") + data
-
-    return (
-        b"\x00agent-plugin\x00"
-        + field(name.encode())
-        + len(lines).to_bytes(8, "big")
-        + b"".join(field(line.encode()) for line in lines)
-        + field(evidence)
-    )
-
-
-def _run(tmp_path: Path, needs: TrustNeeds, *, project: str | None) -> tuple[RecordingStore, bytes]:
-    """`prepare` with the format plugin answering `needs`; the bytes it asked about and then trusted."""
+def test_the_hashed_bytes_are_exactly_the_project_settings_file(tmp_path: Path) -> None:
+    # Bug caught: anything appended to (or framed around) the bytes would silently re-ask every trusted project.
     ws = tmp_path / "ws"
-    (ws / ".agent").mkdir(parents=True, exist_ok=True)
-    if project is not None:
-        (ws / ".agent" / "settings.json").write_text(project)
-    glob = tmp_path / "cfg" / "settings.json"
-    glob.parent.mkdir(parents=True, exist_ok=True)
+    (ws / ".agent").mkdir(parents=True)
+    raw = json.dumps({"permissions": {"allow": ["bash(ls)"]}, "hooks": {"Stop": [{"command": "true"}]}}).encode()
+    (ws / ".agent" / "settings.json").write_bytes(raw)
     store = RecordingStore(tmp_path)
-    setup = prepare(ws, glob, store, plugin_trust=lambda g, p: [("format", needs)])  # ty: ignore[invalid-argument-type]
+
+    setup = prepare(ws, tmp_path / "cfg" / "settings.json", store)  # ty: ignore[invalid-argument-type]
     assert not setup.rules.project_trusted
     setup.rules.trust_project()
-    return store, (project or "").encode()
+
+    assert store.asked == [raw]
+    assert store.trusted == [raw]
 
 
-def test_the_hashed_bytes_are_the_file_plus_the_plugins_record_with_and_without_a_settings_file(tmp_path: Path) -> None:
-    # Changed on purpose, as above: with no file the hashed bytes are the record alone; a code-running prettier
-    # config adds its sha to what is trusted.
-    line = f"format prettier: {PRETTIER} --write '{{file}}'"
-    evidence = f"\n\0formatters\0\nprettier\0program {PRETTIER} {PROGRAM_SHA}".encode()
+def test_an_entry_written_by_the_previous_release_still_trusts_the_project(tmp_path: Path) -> None:
+    # Bug caught: a changed digest or key format would make every already-trusted project ask again after the upgrade.
+    ws = tmp_path / "ws"
+    (ws / ".agent").mkdir(parents=True)
+    raw = json.dumps({"permissions": {"allow": ["bash(ls)"]}, "hooks": {"Stop": [{"command": "true"}]}}).encode()
+    (ws / ".agent" / "settings.json").write_bytes(raw)
+    path = tmp_path / "data" / "permission-trust.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({str(ws): hashlib.sha256(raw).hexdigest()}))  # {workspace: sha256 hex of the file's bytes}
 
-    store, raw_bytes = _run(tmp_path, TrustNeeds(formatters(1, line), None, evidence), project=None)
+    setup = prepare(ws, tmp_path / "cfg" / "settings.json", TrustStore(path))
 
-    expected = raw_bytes + _record("format", (line,), evidence)
-    assert store.asked == [expected] and expected.startswith(b"\x00agent-plugin\x00")
-    assert store.trusted == [expected]
-
-    line = "format prettier: /usr/bin/prettier --write '{file}'"
-    evidence = f"\n\0formatters\0\nprettier\0prettier.config.js {PROGRAM_SHA}".encode()
-    raw = json.dumps({"format": True})
-
-    store, raw_bytes = _run(tmp_path / "second", TrustNeeds(formatters(1, line), None, evidence), project=raw)
-
-    expected = raw_bytes + _record("format", (line,), evidence)
-    assert store.asked == [expected]
-    assert store.trusted == [expected]
+    assert setup.rules.project_trusted
+    assert not setup.rules.untrusted_allow
+    assert setup.rules.allow("bash", {"command": "ls"}, "command") is not None

@@ -74,7 +74,6 @@ from engine.mode import Mode
 from engine.permissions.config import agent_config_files
 from engine.permissions.rules import RuleError, exact_rule_text, resolve_key
 from engine.permissions.setup import Rules, RuleSavedNotTrusted
-from engine.plugins import Plugins
 from engine.prompt import build_system_prompt, build_task_prompt
 from engine.provider.vision import VisionCheck
 from engine.session import NullRecorder, Recorder, ToolMeta
@@ -106,17 +105,14 @@ from engine.usage import UsageRecord, UsageTotals
 # little after it is still seen whole; one that has no end in sight is replaced to the end of what is read. The rest of
 # the output is dropped before redaction, because redaction must not cost more than the model could ever see.
 REDACT_MARGIN = 4_000
-NOTE_LIMIT = 200  # characters of one plugin `after_write` note, after escaping
-MAX_PLUGIN_NOTES = 50  # notes read from one plugin answer
-MAX_PLUGIN_WARNINGS = 20  # warnings shown from one plugin answer, then one `and N more` line
 AGENT_FILE_SCAN_LIMIT = 1_000  # entries of `.agent/agents` compared by identity for a hard-linked target
 ACCEPTED_EDIT_TOOLS: frozenset[str] = frozenset({"write", "edit", "multi_edit"})  # approved without a dialog in accept-edits mode
 # Workspace-relative names, case-folded: the config files no rule, grant or mode may approve, and the folders loaded
 # at launch without a trust prompt, which accept-edits mode leaves to the dialog too.
 AGENT_CONFIG_PARTS: frozenset[tuple[str, ...]] = frozenset({(".agent", "settings.json"), (".agent", "mcp.json")})
-# Folders whose files are guarded like the config files (a dialog in every mode, no Always): agents and workflows
-# both name tools and run without a trust prompt.
-AGENT_GUARDED_FOLDERS: frozenset[tuple[str, ...]] = frozenset({(".agent", "agents"), (".agent", "workflows")})
+# Folders whose files are guarded like the config files (a dialog in every mode, no Always): agents name tools and run
+# without a trust prompt.
+AGENT_GUARDED_FOLDERS: frozenset[tuple[str, ...]] = frozenset({(".agent", "agents")})
 AGENT_ASKING_PARTS: frozenset[tuple[str, ...]] = AGENT_CONFIG_PARTS | AGENT_GUARDED_FOLDERS | {
     (".agent", "commands"),
     (".agent", "skills"),
@@ -242,7 +238,6 @@ class Agent:
         undo: UndoLog | None = None,
         mode_source: Callable[[], Mode] | None = None,
         vision: VisionCheck | None = None,
-        approved_calls: Callable[[ToolCall], bool] | None = None,
         watch: Watch | None = None,
         ledger: TurnLedger | None = None,
         owner: str = "",
@@ -250,7 +245,6 @@ class Agent:
         subagent_label: str = "",
         tasks: WorktreeStore | None = None,
         tasks_max_parallel: int = 4,
-        plugins: Plugins | None = None,
         memory: MemoryFeature | None = None,
     ) -> None:
         self.provider = provider
@@ -264,13 +258,8 @@ class Agent:
         self._ledger_entry: LedgerEntry | None = None
         # The config watch: checked around every tool call and at the end of a turn; a child shares its parent's.
         self.watch: Watch = watch if watch is not None else NullWatch()
-        # Plugin hooks (prompt sections, session reset): the main agent only, never a child or a custom agent.
-        self.plugins = plugins if role == "main" and not subagent else None
         # Built-in memory (its prompt index and the reload at every reset): also the main agent only.
         self.memory = memory if role == "main" and not subagent else None
-        # A child that runs the calls of an approved workflow plan: the approval dialog is skipped for a call this
-        # says yes to (never for a protected-path ask or a guarded settings write).
-        self.approved_calls = approved_calls
         self.vision = vision  # whether the model has vision; None: never (the callers ask it before they send images)
         self.subagent = subagent  # the custom agent this child runs, "" otherwise
         self.role_prompt = role_prompt  # a custom child's own system prompt, in place of the research role
@@ -287,9 +276,6 @@ class Agent:
             self.tools.append(TaskTool(self, list(task_tools), task_max_steps, agents))
         if tasks is not None and role == "main" and not subagent:
             self.tools.append(TasksTool(self, tasks, tasks_max_parallel, task_max_steps, agents))
-        if self.plugins is not None and self.plugins.has_session_hook:
-            self.watch.check(Cause.background())  # before the plugins read their files: a changed one is held first
-            self.plugins.session_reset()
         if self.memory is not None:
             self.watch.check(Cause.background())  # before memory reads its folders: a changed entry is held first
             self.memory.session_reset()
@@ -327,7 +313,6 @@ class Agent:
         self._save_error: str | None = None  # a write failure not yet shown to the UI
         self._save_failing = False  # inside a failure streak: no new notice until a write succeeds
         self._busy = False
-        self._cut_result: ToolResult | None = None  # the result `_after_write` had built when Esc cut it short
         self._inflight: str | None = None  # id of the tool call being run, for the interrupt repair
         self._summary_failed = False  # a summary failed in this turn: automatic compaction does not retry it
         self._warned_full = False  # "still full" was shown in this turn
@@ -386,9 +371,6 @@ class Agent:
         self._save_error = None
         self._save_failing = False
         self._summary_failed = self._warned_full = False
-        if self.plugins is not None and self.plugins.has_session_hook:
-            self.watch.check(Cause.background())  # before the plugins read their files: a changed one is held first
-            self.plugins.session_reset()
         if self.memory is not None:
             self.watch.check(Cause.background())  # before memory reads its folders: a changed entry is held first
             self.memory.session_reset()
@@ -468,13 +450,11 @@ class Agent:
         return Notice(*shown)
 
     def _sections(self) -> list[str]:
-        """The prompt sections after the skills: the memory index, then the plugins' (name order)."""
+        """The prompt sections after the skills: the memory index."""
         window = self.provider.context_window
         sections: list[str] = []
         if self.memory is not None and (text := self.memory.prompt_section(window, CHARS_PER_TOKEN)):
             sections.append(text)
-        if self.plugins is not None:
-            sections.extend(self.plugins.prompt_sections(window, CHARS_PER_TOKEN))
         return sections
 
     def _system(self, mode: Mode, instructions: Instructions | None = None) -> Message:
@@ -538,7 +518,7 @@ class Agent:
             self._save_failing = False
 
     def _record_usage(
-        self, prompt_tokens: int, completion_tokens: int, started: float, *, compaction: bool, workflow: bool = False
+        self, prompt_tokens: int, completion_tokens: int, started: float, *, compaction: bool
     ) -> None:
         """One finished model call of the main agent: add it to the totals, then save it (a failed save is a notice)."""
         if self.role != "main":
@@ -550,7 +530,6 @@ class Agent:
             duration_ms=max(int((time.monotonic() - started) * 1000), 0),
             compaction=compaction,
             at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            workflow=workflow,
         )
         self.usage = self.usage.add(record)
         self._save(lambda: self._recorder.usage(record))
@@ -794,20 +773,6 @@ class Agent:
                 self._busy = False
                 self._inflight = None
 
-    async def run_call(self, call: ToolCall, emit: EventSink) -> ToolResult:
-        """Run one tool call through every check of a model's call (deny rules, mode, arguments, hooks, protected-path
-        and approval dialogs, redaction, limits), in the current mode, and return its result. The call and the result
-        are recorded in this agent's own history; a cancel is let through after they were."""
-        finished: list[ToolResult] = []
-
-        def tap(event: AgentEvent) -> None:
-            if isinstance(event, ToolFinished) and event.call_id == call.id:
-                finished.append(event.result)
-            emit(event)
-
-        await self._run_tool_call(call, self.mode, tap)
-        return finished[-1] if finished else ToolResult(f"{call.name} gave no result", True, "failed")
-
     @contextlib.asynccontextmanager
     async def operation(self, prompt: str, emit: EventSink) -> AsyncGenerator[Operation]:
         """A stretch of work that is one undo unit with its checkpoints but no model turn: `/undo` gives back `prompt`.
@@ -829,25 +794,6 @@ class Agent:
                 self._finish_undo(keep=op.keep)
                 self._busy = False
                 self._inflight = None
-
-    async def ask_aside(self, messages: list[Message]) -> str | ProviderError:
-        """One model request outside the history, no tools: the reply text, or the provider's error. Not a step of a
-        turn: its `Done` is only recorded as usage (a workflow call). A provider that breaks its contract is an error."""
-        parts: list[str] = []
-        started = time.monotonic()
-        try:
-            async with contextlib.aclosing(self.provider.stream(list(messages), [])) as events:
-                async for event in events:
-                    match event:
-                        case TextDelta(text):
-                            parts.append(text)
-                        case Done(prompt_tokens, completion_tokens):
-                            self._record_usage(prompt_tokens, completion_tokens, started, compaction=False, workflow=True)
-                        case ProviderError():
-                            return event
-        except Exception as exc:
-            return ProviderError(f"{type(exc).__name__}: {exc}")
-        return "".join(parts)
 
     async def _checkpoint(self, emit: EventSink, *, end: bool) -> None:
         """Snapshot the workspace into the turn's undo record (`end`: when the turn is over, never raising: a cancel or
@@ -1173,9 +1119,6 @@ class Agent:
         dropped must not make the next message look already counted.
         """
         system = self._system(mode)
-        if self.plugins is not None:
-            for text in self.plugins.take_warnings():  # a plugin hook failed since the last request
-                emit(Notice("warn", text))
         if self.memory is not None:
             for text in self.memory.take_warnings():  # the memory reload or index failed since the last request
                 emit(Notice("warn", text))
@@ -1275,7 +1218,6 @@ class Agent:
                     self.ctx,
                     progress=lambda event: emit(TaskProgress(call.id, event)),
                     notify=emit,
-                    warn=lambda text: emit(Notice("warn", text)),
                     protected_ok=gate,
                 )
                 if call.name == "read":  # asked only when `read` has found an image, about the model that gets it
@@ -1294,16 +1236,6 @@ class Agent:
             result = ToolResult(f"{call.name} failed: {exc}", True, "failed")
             applied = False
         edited = ran and bool(targets) and not result.is_error and call.name in ACCEPTED_EDIT_TOOLS
-        if self.plugins is not None and self.plugins.has_after_write and edited and cancel is None:
-            self._cut_result = None
-            try:
-                for target in targets:  # one file after another: a note names its file when there are several
-                    result = await self._after_write(target, result, emit, named=len(targets) > 1)
-            except asyncio.CancelledError as exc:  # Esc while a plugin works: keep the result with the notes so far
-                cancel = cancel or exc
-                result = self._cut_result or result
-            except Exception as exc:  # a broken plugin step never costs the result the tool produced
-                emit(Notice("warn", f"plugin hook failed: {escape(str(exc))[:200]}"))
         # Redaction first, the limit after it: a secret that straddles the cut must not leave its first characters.
         guard = guard_of(self.ctx)
         result, hidden = _window(result)
@@ -1340,74 +1272,6 @@ class Agent:
         if cancel is not None:
             raise cancel
 
-    async def _after_write(self, target: Path, result: ToolResult, emit: EventSink, *, named: bool = False) -> ToolResult:
-        """Let the plugins that offer `after_write` act on the file a write/edit just changed (never a file the config
-        watch guards). One note line per note they return, appended to the result; when one rewrote the file the undo
-        log rehashes it, so undo, the diff and the next call's checks see what it left. `named`: the call changed
-        several files, so the note lines and the block's first line start with the file's shown path."""
-        assert self.plugins is not None
-        if self.watch.watches(target):
-            return result
-        text = result.output
-        prefix = f"{escape_display(self._shown(target))}: " if named else ""
-
-        def room() -> int:
-            return max(0, TOOL_OUTPUT_LIMIT - len(text) - 2)
-
-        def notice(line: str) -> Notice:
-            return Notice("warn", self._plugin_text(line))
-
-        try:
-            async for name, outcome in self.plugins.after_write(target, room):
-                if isinstance(outcome, Exception):
-                    emit(notice(self.plugins.failure(name, outcome)))
-                    continue
-                if outcome is None:
-                    continue
-                notes: list[str] = []
-                lines: list[str] = []
-                bad: Exception | None = None
-                try:  # take the notes whole, so one odd answer costs only its own notes
-                    said = (outcome.notes,) if isinstance(outcome.notes, str) else tuple(outcome.notes)  # a bare str is one note
-                    notes = [_clip(note, NOTE_LIMIT) for note in said[:MAX_PLUGIN_NOTES] if isinstance(note, str)]
-                except Exception as exc:
-                    bad = exc
-                free = max(0, TOOL_OUTPUT_LIMIT - len(text))
-                if not isinstance(outcome.block, str):
-                    bad = bad or TypeError("after_write block must be a str")
-                elif outcome.block:
-                    raw = outcome.block[: free + 1]  # escaping only grows text: more than `free` raw characters cannot fit
-                    parts = raw.split("\n")
-                    if len(raw) < len(outcome.block):
-                        parts = parts[:-1]  # the last line may be cut short
-                    lines = [escape_display(line) for line in parts]
-                warnings = outcome.warnings
-                if not isinstance(warnings, (tuple, list)) or not all(isinstance(w, str) for w in warnings):
-                    bad = bad or TypeError("after_write warnings must be a tuple of str")
-                    warnings = ()
-                if bad is not None:
-                    emit(notice(self.plugins.failure(name, bad)))
-                # whole lines only: a cut never lands inside an escape or leaves the first characters of a secret
-                pieces = ["\n" + prefix + note for note in notes]
-                pieces += [("\n\n" if i == 0 else "\n") + (prefix if i == 0 else "") + line for i, line in enumerate(lines)]
-                for piece in pieces:
-                    if len(text) + len(piece) > TOOL_OUTPUT_LIMIT:
-                        break
-                    text += piece
-                for warning in warnings[:MAX_PLUGIN_WARNINGS]:
-                    emit(notice(warning))
-                if len(warnings) > MAX_PLUGIN_WARNINGS:
-                    emit(Notice("warn", f"plugin {name}: and {len(warnings) - MAX_PLUGIN_WARNINGS} more warnings"))
-        except asyncio.CancelledError:  # Esc: the earlier plugins' notes stay (they did rewrite the file); the caller reads them
-            if text != result.output:
-                self._cut_result = dataclasses.replace(result, output=text, display=None)
-            raise
-        finally:  # whatever a plugin did, also on a cancel or a raise mid-rewrite: rehashing is cheap and keeps /undo correct
-            self._undo.after(target)
-        if text == result.output:
-            return result
-        return dataclasses.replace(result, output=text, display=None)
-
     def _shown(self, path: Path) -> str:
         """A file's path in a message: relative to the workspace when it is inside it, else absolute."""
         try:
@@ -1420,18 +1284,6 @@ class Agent:
         session_id = getattr(self._recorder, "session_id", "")
         payload = {**fields, "session_id": session_id if isinstance(session_id, str) else "", "cwd": str(self.ctx.workspace)}
         return {**payload, "agent": self.subagent} if self.subagent else payload  # a custom child's tool events
-
-    def _plugin_text(self, text: str) -> str:
-        """Plugin notice text: redacted first (fail closed: a fixed line when redaction fails), then escaped and cut
-        to `NOTE_LIMIT` without splitting an escape or leaving a partial last word."""
-        if not text:
-            return text
-        text = text[: NOTE_LIMIT * 5]
-        try:
-            redacted = guard_of(self.ctx).redactor.redact(text)[0]
-        except Exception:
-            return "plugin text withheld (redaction failed)"
-        return _clip(redacted, NOTE_LIMIT)
 
     def _redact_hook_text(self, text: str) -> str:
         """Secrets out of text a hook produced, before it is shown. Fails closed: nothing of it when redaction fails.
@@ -1576,8 +1428,8 @@ class Agent:
             emit(Notice("warn", escape(f"could not save rule to .agent/settings.json: {exc}; allowed for this run only")))
 
     def _edits_agent_config(self, tool: Tool, call: ToolCall, target: Path | None = None) -> bool:
-        """Does a write or edit target `.agent/settings.json`, `.agent/mcp.json` or a file under `.agent/agents` or
-        `.agent/workflows` of the workspace? Those files grant the agent its own permissions, processes and tools: no
+        """Does a write or edit target `.agent/settings.json`, `.agent/mcp.json` or a file under `.agent/agents` of the
+        workspace? Those files grant the agent its own permissions, processes and tools: no
         rule, grant or "Always" may approve a change to them.
         `target` is the path the tool resolved and checked; without one the argument is resolved here. Names are
         compared case-insensitively (APFS: `.AGENT/MCP.json` is the same file), and by identity when both exist."""
@@ -1603,7 +1455,7 @@ class Agent:
 
     def _links_to_agent_file(self, target: Path) -> bool:
         """Is `target` an existing file with other hard links that is the same file as one directly under
-        `.agent/agents` or `.agent/workflows`? Then a write to it is a write to that file. Bounded: those folders' own
+        `.agent/agents`? Then a write to it is a write to that file. Bounded: those folders' own
         entries only, links not followed."""
         try:
             if target.stat().st_nlink <= 1:
@@ -1641,7 +1493,7 @@ class Agent:
     def _accepts_target(self, target: Path) -> bool:
         """The accept-edits check for one file (see `_accepts_edit`): in the workspace, not under a `.git` or `.venv`
         segment (a language server may run a program from `.venv/bin`), not an agent config file, not under
-        `.agent/commands`, `.agent/skills`, `.agent/agents`, `.agent/workflows` or the agent's own config, data and
+        `.agent/commands`, `.agent/skills`, `.agent/agents` or the agent's own config, data and
         sessions folders (a workspace that holds the home folder). Names are compared case-insensitively (APFS) and
         without a macOS `/System/Volumes/Data` prefix; an existing file with more than one hard link (or one that
         cannot be checked) always asks."""
@@ -1653,7 +1505,6 @@ class Agent:
             workspace / ".agent" / "agents",
             workspace / ".agent" / "commands",
             workspace / ".agent" / "skills",
-            workspace / ".agent" / "workflows",
             *guard_of(self.ctx).own_folders,
         )
         for folder in folders:
@@ -1763,7 +1614,6 @@ class Agent:
                 or self.grants.covers(call.name, tool.key_args(call.arguments), mode, tool.grant_arg)
                 or self._accepts_edit(tool, prepared, mode)
                 or self._confined(tool, prepared, mode)
-                or (mode is not Mode.PLAN and self.approved_calls is not None and self.approved_calls(call))
             )
         ):
             allow_always = mode is not Mode.PLAN and not guarded

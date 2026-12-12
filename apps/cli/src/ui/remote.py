@@ -121,7 +121,7 @@ class RemotePort:
         self._mode = Mode.BUILD
         self.turn_active = False
         self.undoing = False
-        self.workflow_active = False
+        self.workflow_active = False  # a client-run job (`/tasks apply`) holds the claim; the name is the wire's (protocol 1)
         self._switching = False
         self._queue: tuple[Queued, ...] = ()
         self._todos: tuple[TodoItem, ...] = ()

@@ -1,4 +1,4 @@
-"""Finding and fingerprinting the programs a plugin or the engine runs (git, say), and reading files without
+"""Finding and fingerprinting the programs the engine runs (git, say), and reading files without
 following symlinks. Stdlib only: the one copy that the engine's checkpoints, undo log and file index share."""
 
 from __future__ import annotations

@@ -1,11 +1,11 @@
-"""The media plugin depends only on the SDK: no file under it imports the engine package `engine`."""
+"""The media MCP server depends only on the SDK: no file under it imports the engine package `engine`."""
 
 from __future__ import annotations
 
 import ast
 from pathlib import Path
 
-FORBIDDEN = {"engine", "src", "image", "workflows_plugin"}
+FORBIDDEN = {"engine", "src", "image"}
 ROOT = Path(__file__).resolve().parents[1]
 
 

@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   python:
-    name: api, sdk, engine, cli, media-mcp, image-mcp, hooks, workflows — lint, types
+    name: api, sdk, engine, cli, media-mcp, image-mcp, hooks — lint, types
     runs-on: ubuntu-latest
     steps:
       # Full history: moon compares against the dev branch (vcs.defaultBranch) to find changed projects.
@@ -37,10 +37,10 @@ jobs:
         with:
           version: "0.13.10"
           enable-cache: true
-          cache-dependency-glob: "{apps,plugins,mcp,hooks}/*/pyproject.toml"
+          cache-dependency-glob: "{apps,mcp,hooks}/*/pyproject.toml"
 
       # ``check-ci`` rather than ``check``: ``ruff check --fix`` exits 0 once it
       # has fixed what it found, so it would pass a branch that does not lint.
       - name: Lint and type-check
-        run: moon run api:check-ci sdk:check-ci engine:check-ci cli:check-ci media-mcp:check-ci image-mcp:check-ci hooks:check-ci workflows:check-ci
+        run: moon run api:check-ci sdk:check-ci engine:check-ci cli:check-ci media-mcp:check-ci image-mcp:check-ci hooks:check-ci
 

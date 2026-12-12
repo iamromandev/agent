@@ -69,7 +69,6 @@ def runtime(workspace: Path, script: Script, **kwargs: object) -> tuple[Runtime,
         terminals=False,
         provider=provider,
         catalog=FakeCatalog([]),
-        plugins_found=[],
         **kwargs,  # ty: ignore[invalid-argument-type]
     )
     return rt, provider
@@ -156,7 +155,7 @@ def headless(
         **options,  # ty: ignore[invalid-argument-type]
     )
     callbacks = HeadlessCallbacks(on_event=events.append, on_end=lambda status, sid: ends.append((status, sid)))
-    code = run_headless(opts, callbacks, provider=provider, connector=connector, catalog=FakeCatalog([]), plugins_found=[])
+    code = run_headless(opts, callbacks, provider=provider, connector=connector, catalog=FakeCatalog([]))
     return Run(code, provider, events, ends, connector)
 
 
@@ -222,7 +221,7 @@ def test_an_internal_error_after_the_turn_began_is_redacted_and_ends_the_turn_as
         on_session=leaking,
         on_end=lambda status, sid: ends.append((status, sid)),
     )
-    code = run_headless(options, callbacks, provider=ScriptedProvider([]), connector=FakeConnector(), catalog=FakeCatalog([]), plugins_found=[])
+    code = run_headless(options, callbacks, provider=ScriptedProvider([]), connector=FakeConnector(), catalog=FakeCatalog([]))
     assert code == 1
     errors = [e.text for e in events if isinstance(e, Notice) and e.level == "error"]
     assert errors == ["Internal error: failed with [redacted:github-token]"]

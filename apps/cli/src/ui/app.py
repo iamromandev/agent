@@ -46,7 +46,6 @@ from engine.commands.loader import Command, Commands
 from engine.compaction import turn_starts
 from engine.configguard import ConfigGuard, HeldGlobal
 from engine.configwatch import Cause
-from engine.events import OperationLine, OperationStatus
 from engine.hooks.setup import Hooks
 from engine.host.asks import AnswerResult, AskEvent, AskResolved
 from engine.host.events import (
@@ -67,9 +66,7 @@ from engine.mcp.hub import HubEvent, McpHub
 from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
 from engine.mode import Mode
-from engine.operations import AgentOperation
 from engine.permissions.setup import Rules
-from engine.plugins import LoadedCommand, Plugins
 from engine.provider.config import ProvidersSetup
 from engine.session import (
     LoadedSession,
@@ -98,9 +95,6 @@ from sdk.models import (
     ModelInfo,
     installed_name,
 )
-from sdk.operations import Operation
-from sdk.plugins import Level as PluginLevel
-from sdk.plugins import TrustItems
 from sdk.provider import Image, SwitchableProvider
 from sdk.text import escape, escape_display, one_line
 from textual import events
@@ -111,7 +105,6 @@ from textual.dom import DOMNode
 from textual.message import Message
 from textual.theme import BUILTIN_THEMES
 from textual.widgets import OptionList, Tabs, TextArea
-from textual.worker import Worker
 
 from src.config.keymap import ACTIONS, TEXTUAL_QUIT, Keymap
 from src.config.keymap import DEFAULT as DEFAULT_KEYMAP
@@ -201,7 +194,7 @@ def help_text(keymap: Keymap) -> str:
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
         "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
         "/mcp MCP servers and their tools · /permissions saved permission rules · "
-        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /plugins installed plugins · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
     )
 
 
@@ -224,7 +217,7 @@ def open_browser(url: str) -> bool:
     return True
 
 
-SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/plugins", "/memory", "/providers", "/skills", "/agents"})  # the daemon's
+SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/memory", "/providers", "/skills", "/agents"})  # the daemon's
 TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
@@ -234,93 +227,13 @@ FAILED_SHOWN = 200
 _COMMAND = re.compile(r"/(\S+)(\s.*)?\Z", re.DOTALL)
 
 
-def _help_line(text: str) -> str:
-    """A plugin's one-line help, cut and escaped (it comes from code we did not write)."""
-    return escape(" ".join(text.split())[:200])
+NOTICE_LIMIT = 4000  # characters of one `/memory` notice, before redaction
 
 
 def _reason(error: BaseException | str) -> str:
     """An error's text for one notice: cut first, then escaped, so the cut never splits an escape. Text the daemon
     already escaped is printable ASCII, which `escape` leaves as it is."""
     return escape(str(error)[:FAILED_SHOWN])
-
-
-NOTICE_LIMIT = 4000  # characters of a plugin notice
-STATUS_LIMIT = 100  # characters of a plugin status line
-RAW_LIMIT = 4000  # characters of a plugin's text looked at before it is redacted
-BUSY_LIMIT = 200  # characters of the busy line a plugin's operation gives
-
-
-def _plain(text: str, guard: Any) -> str:
-    """A plugin's one-line text, safe to show: whitespace collapsed, cut, redacted (fixed text when that fails),
-    then control characters written out."""
-    try:
-        redacted = guard.redactor.redact(str(text)[:RAW_LIMIT])[0]
-        return escape_display(" ".join(redacted.split())[:BUSY_LIMIT])
-    except Exception:
-        return "busy"
-
-
-class _PluginHost:
-    """What a plugin command may do (`sdk.plugins.CommandHost`) for one plugin and command: it never sees the app."""
-
-    def __init__(self, app: AgentApp, plugin: str, command: str) -> None:
-        self._app = app
-        self._plugin = plugin
-        self._command = command
-
-    async def notice(self, level: PluginLevel, text: str) -> None:
-        """A transcript notice with secrets out of it (fail closed); display only, never in the session."""
-        app = self._app
-        if app._shutting_down:
-            return
-        try:
-            redacted = app.guard.redactor.redact(str(text)[:NOTICE_LIMIT])[0]
-            shown = "\n".join(escape_display(line) for line in redacted.split("\n"))
-        except Exception:
-            level, shown = "warn", f"plugin {self._plugin}: notice withheld (redaction failed)"
-        if level not in ("info", "warn", "error"):
-            level = "info"
-        await app.query_one(Transcript).add_notice(level, shown)
-
-    def start(self, job: Callable[[], Awaitable[None]]) -> bool:
-        return self._app._start_plugin_job(self._plugin, self._command, job)
-
-    def status(self, text: str | None) -> None:
-        app = self._app
-        if not app._shutting_down:
-            try:
-                line = escape_display(" ".join(str(text).split()))[:STATUS_LIMIT] if text else ""
-            except Exception:  # an object whose `__str__` raises: the line is cleared, the app goes on
-                line = ""
-            app.query_one(StatusBar).background = line
-
-    def turn_active(self) -> bool:
-        return self._app.port.turn_active
-
-    def workflow_active(self) -> bool:
-        return self._app.port.workflow_active
-
-    def refusal(self, command: str) -> str | None:
-        return self._app.port.refusal(command)
-
-    def start_operation(self, job: Callable[[Operation], Awaitable[None]], *, label: str, busy: str) -> str | None:
-        """Run `job(op)` as an operation that holds the turn claim (`sdk.operations`); None when it started, else the
-        line that says why not."""
-        app = self._app
-        if (reason := app._operation_refusal(label, busy)) is not None:
-            return reason
-        app._launch_operation(self._plugin, self._command, job, label, busy)
-        return None
-
-    def operation_refusal(self, *, label: str, busy: str) -> str | None:
-        return self._app._operation_refusal(label, busy)
-
-    def cancel_operation(self) -> bool:
-        return self._app._cancel_operation(self._plugin)
-
-    def plan_mode(self) -> bool:
-        return self._app.port.mode is Mode.PLAN
 
 
 class AgentApp(App[None]):
@@ -359,10 +272,8 @@ class AgentApp(App[None]):
         tasks: WorktreeStore | None = None,
         config_guard: ConfigGuard | None = None,
         held: HeldGlobal | None = None,
-        plugins: Plugins | None = None,
         memory: MemoryFeature | None = None,
         providers: ProvidersSetup | None = None,
-        plugin_command_names: frozenset[str] = frozenset(),
         model: str | None = None,
         prefs: Prefs | None = None,
         themes: Sequence[CustomTheme] = (),
@@ -377,13 +288,9 @@ class AgentApp(App[None]):
         # What the marker holds until the next launch besides the allow rules, hooks and servers (shown and asked about
         # with them): the global keepEnv and the global commands, skills and agents.
         self._held = held if held is not None else HeldGlobal()
-        self.plugins = plugins if plugins is not None else Plugins.empty()  # `/plugins`
         self._daemon_memory = False  # `--shared`: the daemon runs with memory (read with its custom commands)
         self.memory = memory  # `/memory` (None: memory is off, or --shared, where the daemon answers)
         self.providers = providers if providers is not None else ProvidersSetup()  # `/providers`
-        self._plugin_commands = {c.command.name: c for c in self.plugins.commands}  # `/name` of an installed plugin
-        self._plugin_command_names = plugin_command_names  # `--shared`: installed plugins' names, refused there
-        self._plugin_jobs: set[str] = set()  # the plugins whose background job runs (one each)
         # The config watch's reaction object: its warnings go to the transcript, `/guardrails` lists its changes, and
         # its marker (an earlier run's change to the global config) opens the global trust dialog at launch.
         self.config_guard = config_guard
@@ -422,7 +329,6 @@ class AgentApp(App[None]):
         self._indexing = False
         self._reindex_pending = False
         self._shutting_down = False
-        self._operation: tuple[str, Worker[Any]] | None = None  # the plugin operation running: (plugin, its worker)
         self.paste = paste if paste is not None else PasteFolder(self.workspace)  # removed when the app quits
         self._pending: list[tuple[Path, str, tuple[int, int, int, int]]] = []  # pasted images waiting: (file, chip label, identity)
         self._taken: tuple[int, list[tuple[Path, str, tuple[int, int, int, int]]]] | None = None  # (turn, chips it took)
@@ -741,16 +647,10 @@ class AgentApp(App[None]):
             or self.skills.warnings
             or self.permissions.untrusted_allow
             or self.hooks.untrusted()
-            or self._plugin_items("project")
             or (self.mcp is not None and self.mcp.untrusted("project"))
             or self._global_waiting()
         ):
             self.run_worker(self._ask_trust(), group="trust")
-
-    def _plugin_items(self, source: Literal["project", "global"]) -> list[TrustItems]:
-        """What plugins list in the project or the global prompt while the matching trust is not given."""
-        given = self.permissions.project_trusted if source == "project" else self.permissions.global_active
-        return [] if given else self.plugins.trust_items(source)
 
     async def _ask_trust(self) -> None:
         transcript = self.query_one(Transcript)
@@ -777,7 +677,6 @@ class AgentApp(App[None]):
         for line in self._held.notices():  # one per kind, with its count (names come from files: counts only here)
             await transcript.add_notice("warn", line)
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
-        extra = self._plugin_items("global")
         screen = GlobalTrustScreen(
             self.permissions.global_allow,
             hooks,
@@ -785,7 +684,6 @@ class AgentApp(App[None]):
             marker,
             deny=self.permissions.global_deny,
             held=self._held,
-            extra=extra,
         )
         trusted = await self.push_screen_wait(screen)
         # the marker is removed (and the store written) off the event loop
@@ -796,7 +694,6 @@ class AgentApp(App[None]):
             guard=guard,
             servers=[s.name for s in servers],
             held_any=self._held.any,
-            next_launch=any(items.next_launch for items in extra),
         )
         await self._show_trust(outcome)
 
@@ -805,11 +702,10 @@ class AgentApp(App[None]):
         yes turns them on."""
         rules = self.permissions.untrusted_allow
         hooks = self.hooks.untrusted()
-        extra = self._plugin_items("project")
-        if not rules and not hooks and not extra:
+        if not rules and not hooks:
             return
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
-        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, extra=extra))
+        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks))
         outcome = await asyncio.to_thread(  # writes the trust store: not on the event loop
             apply_trust,
             "permission_trust",
@@ -817,7 +713,6 @@ class AgentApp(App[None]):
             permissions=self.permissions,
             has_rules=bool(rules),
             has_hooks=bool(hooks),
-            extra_plurals=[items.plural for items in extra],
         )
         await self._show_trust(outcome)
 
@@ -1555,7 +1450,7 @@ class AgentApp(App[None]):
             self._pending.clear()  # Esc on an empty input: only the pasted images go
             self._show_pending()
             return
-        self.workers.cancel_group(self, "turn")  # a workflow (the app runs those)
+        self.workers.cancel_group(self, "turn")  # a `/tasks apply` (the app runs it)
         self.workers.cancel_group(self, "mcp-login")  # a login waiting for the browser
         self.workers.cancel_group(self, "model-pick")  # only while the list loads: an open picker takes Esc itself
         # The host's turn or compaction and its SessionStart hooks; a job cancelled before its first line is ended
@@ -1660,7 +1555,7 @@ class AgentApp(App[None]):
             self.query_one(QueuePanel).show(self.port.queue_entries)
 
     def _apply_outcome(self, outcome: TurnOutcome) -> None:
-        """Every turn, compaction and workflow ends here: after a `done` end the host sent the queue as one turn (busy
+        """Every turn, compaction and client job (`/tasks apply`) ends here: after a `done` end the host sent the queue as one turn (busy
         stays on); any other end puts the message that was not sent and the queue back in the box. The host holds its
         claim until this has run (`outcome_applied`), so a message sent before cannot start a turn the old text then
         lands on."""
@@ -1669,10 +1564,6 @@ class AgentApp(App[None]):
             if (back := outcome.restore_for(self.port.client_id)) is not None:  # only what this client sent
                 self._restore_draft(back)
             started = self.port.outcome_applied(outcome.ack)  # a message queued meanwhile is sent now
-        if outcome.kind == "workflow":
-            self._operation = None
-            with contextlib.suppress(NoMatches):
-                self.query_one(StatusBar).operation = ""
         self._refresh_hints()
         if self._taken is not None and self._taken[0] == outcome.turn:
             taken, self._taken = self._taken[1], None
@@ -1766,8 +1657,6 @@ class AgentApp(App[None]):
                 await transcript.add_notice("info", info.guardrails_summary(self.guard, self.config_guard))
             case "/hooks":
                 await transcript.add_notice("info", info.hooks_summary(self.hooks))
-            case "/plugins":
-                await transcript.add_notice("info", info.plugins_summary(self.plugins))
             case "/memory" if self.memory is not None:  # off (share 0): no such command, a custom one may use the name
                 await self._memory_command(rest)
             case "/providers":
@@ -1889,12 +1778,6 @@ class AgentApp(App[None]):
                     return
                 self.run_worker(functools.partial(self._model_command, rest.strip()), group="model", exit_on_error=False)
             case _:
-                if self.shared and name[1:] in self._plugin_command_names:  # the daemon offers no plugins
-                    await self._refuse_shared()
-                    return
-                if (plugin_command := self._plugin_commands.get(name[1:])) is not None:  # a clashing custom one was skipped at load
-                    await self._run_plugin_command(plugin_command, rest.strip())
-                    return
                 custom = self.commands.get(name[1:])
                 if self.shared:  # the daemon looks the name up in its own commands, expands it and says if it is unknown
                     queueing = self._queueing()
@@ -1922,7 +1805,6 @@ class AgentApp(App[None]):
             (name, text, None) for name, text in BUILTINS.items() if name != "memory" or self._memory_listed()
         ]
         entries.extend((c.name, c.description or "", c.source) for c in self.commands.sorted())
-        entries.extend((c.command.name, _help_line(c.command.help), c.plugin) for c in self.plugins.commands)
         return entries
 
     def _reindex(self) -> None:
@@ -2030,120 +1912,7 @@ class AgentApp(App[None]):
                 for c in self.commands.sorted()
             ]
             text += "\nCustom commands:\n" + "\n".join(lines)
-        if self.plugins.commands:
-            lines = [f"/{escape(c.command.name)} ({escape(c.plugin)}): {_help_line(c.command.help)}" for c in self.plugins.commands]
-            text += "\nPlugin commands:\n" + "\n".join(lines)
         return text
-
-    # plugin commands
-
-    async def _run_plugin_command(self, loaded: LoadedCommand, text: str) -> None:
-        host = _PluginHost(self, loaded.plugin, loaded.command.name)
-        try:
-            await loaded.command.run(text, host)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:
-            await self._plugin_failed(loaded.plugin, loaded.command.name, exc)
-
-    async def _plugin_failed(self, plugin: str, command: str, exc: Exception) -> None:
-        text = f"plugin {plugin}: {command} failed: {type(exc).__name__}: {str(exc)[:200]}"
-        await _PluginHost(self, plugin, command).notice("warn", text)
-
-    def _start_plugin_job(self, plugin: str, command: str, job: Callable[[], Awaitable[None]]) -> bool:
-        """One background job per plugin, in its own worker group; it takes no turn or switch claim."""
-        if plugin in self._plugin_jobs or self._shutting_down:
-            return False
-
-        async def run() -> None:
-            try:
-                await job()
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                await self._plugin_failed(plugin, command, exc)
-            finally:
-                self._plugin_jobs.discard(plugin)
-
-        self._plugin_jobs.add(plugin)
-        coroutine = run()
-        try:
-            self.run_worker(coroutine, group=f"plugin-{plugin}", exit_on_error=False)
-        except BaseException:
-            coroutine.close()
-            self._plugin_jobs.discard(plugin)
-            raise
-        return True
-
-    # operations (a plugin command that holds the turn claim, `sdk.operations`)
-
-    def _operation_refusal(self, label: str, busy: str) -> str | None:
-        """Why an operation cannot start now (None: it can): `--shared`, a turn, a switch or an operation, then the
-        host's busy line for `label`, then any plugin's `busy()`."""
-        if self.shared:
-            return NOT_SHARED
-        if self._shutting_down:
-            return "quitting"
-        if self.port.turn_active or self.port.switching:
-            return self.port.message_refusal() or _plain(busy, self.guard)
-        if (reason := self.plugins.busy()) is not None:
-            return escape(" ".join(reason.split())[:200])
-        return None
-
-    def _launch_operation(
-        self, plugin: str, command: str, job: Callable[[Operation], Awaitable[None]], label: str, busy: str
-    ) -> None:
-        """Take the turn claim and run `job` in a worker of the `turn` group (Esc cancels it). The claim, the status
-        line and the worker handle are released whatever ends the job."""
-        self.host.begin_workflow(_plain(busy, self.guard))
-        self._cancel_diff()
-        self.query_one(StatusBar).busy = True
-        self._refresh_hints()
-        worker = self.run_worker(
-            functools.partial(self._operation_worker, plugin, command, job, label), group="turn", exit_on_error=False
-        )
-        self._operation = (plugin, worker)
-
-    def _cancel_operation(self, plugin: str) -> bool:
-        """Cancel the operation `plugin` started; False when it has none running."""
-        running = self._operation
-        if running is None or running[0] != plugin or running[1].is_finished or not self.port.workflow_active:
-            return False
-        running[1].cancel()
-        self.port.interrupt()  # a worker cancelled before its first line never releases the claim: the host does
-        return True
-
-    async def _operation_worker(
-        self, plugin: str, command: str, job: Callable[[Operation], Awaitable[None]], label: str
-    ) -> None:
-        """The worker of an operation: its events reach the widgets in order; a failure is one warning."""
-        self.host.job_entered()
-        failure: Exception | None = None
-        op: AgentOperation | None = None
-        try:
-
-            async def work(emit: EventSink) -> None:
-                nonlocal failure, op
-                try:
-                    op = AgentOperation(self.agent, emit, label)
-                    await job(op)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    failure = exc
-
-            await self._run_with_events(work)
-            if failure is not None:
-                await self._plugin_failed(plugin, command, failure)
-        finally:
-            if op is not None:
-                op.close()
-            self._operation = None
-            self.host.end_turn()  # its outcome comes back on the bus, after everything the job published
-            with contextlib.suppress(NoMatches):
-                self.query_one(StatusBar).operation = ""
-            with contextlib.suppress(Exception):
-                await uninterrupted(self.host.bus.drained())
 
     # kept `tasks` copies
 
@@ -2231,7 +2000,7 @@ class AgentApp(App[None]):
         if (busy := self.port.refusal("/tasks apply")) is not None:  # a turn started while the list was read
             await transcript.add_notice("warn", busy)
             return
-        # The apply holds the host's job claim, as a workflow run does: no message starts a turn meanwhile.
+        # The apply holds the host's job claim: no message starts a turn meanwhile.
         self.host.begin_workflow(TASKS_APPLY_RUNNING)
         self._cancel_diff()
         self.query_one(StatusBar).busy = True
@@ -2681,10 +2450,6 @@ class AgentApp(App[None]):
                 if (entry := transcript.tool(call_id)) is not None:
                     await entry.finish(result, preview, applied)
             case Notice(level, text):
-                await transcript.add_notice(level, text)
-            case OperationStatus(text):
-                status.operation = text
-            case OperationLine(level, text):
                 await transcript.add_notice(level, text)
             case TaskProgress(call_id, inner):
                 # The child's usage and compaction are not the parent's: the status bar keeps the parent's context.

@@ -22,7 +22,6 @@ from engine.host.session import OTHER_SESSION, ModelSwitch, SessionHost, Session
 from engine.ledger import TurnLedger
 from engine.loop import close_recorder
 from engine.mentions_index import FileIndex
-from engine.plugins import trust_items_of
 from engine.session import FileRecorder, SessionError, SessionInfo, new_ulid, sessions_root, workspace_dir
 from engine.session.lock import LOCKED_HINT, SessionLock, SessionLocked
 from engine.session.store import AmbiguousSession, SessionNotFound
@@ -273,7 +272,6 @@ class Daemon:
             for line in rt.held.notices():
                 self._notice("warn", line)
             marker = await asyncio.to_thread(guard.marker_info)
-            extra = trust_items_of(rt.permissions.plugin_trust, "global")
             ask = trust_lines(
                 "global_trust",
                 rules=rules.global_allow,
@@ -282,7 +280,6 @@ class Daemon:
                 marker=marker,
                 deny=rules.global_deny,
                 held=rt.held,
-                extra=extra,
             )
             yes = await self.asks.ask("global_trust", ask)
             self._show(
@@ -293,7 +290,6 @@ class Daemon:
                     guard=guard,
                     servers=[s.name for s in servers],
                     held_any=rt.held.any,
-                    next_launch=any(items.next_launch for items in extra),
                 )
             )
         servers = mcp.untrusted("project")
@@ -305,11 +301,10 @@ class Daemon:
                 )
             )
         allow, project_hooks = rules.untrusted_allow, hooks.untrusted()
-        extra = [] if rules.project_trusted else trust_items_of(rt.permissions.plugin_trust, "project")  # the app's gate
-        if allow or project_hooks or extra:
+        if allow or project_hooks:
             yes = await self.asks.ask(
                 "permission_trust",
-                trust_lines("permission_trust", rules=allow, hooks=project_hooks, extra=extra),
+                trust_lines("permission_trust", rules=allow, hooks=project_hooks),
             )
             self._show(
                 await asyncio.to_thread(
@@ -319,7 +314,6 @@ class Daemon:
                     permissions=rules,
                     has_rules=bool(allow),
                     has_hooks=bool(project_hooks),
-                    extra_plurals=[items.plural for items in extra],
                 )
             )
 
@@ -501,8 +495,6 @@ class Daemon:
                 return info.hooks_summary(rt.hooks)
             case "mcp":
                 return info.mcp_summary(rt.mcp)
-            case "plugins":
-                return info.plugins_summary(rt.plugins, offered=False)
             case "memory":
                 return info.memory_summary(rt.memory)
             case "providers":

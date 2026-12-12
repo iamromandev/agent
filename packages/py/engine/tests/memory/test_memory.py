@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sdk.plugins import WatchReply
 from sdk.testing.tools import make_context, make_guard
 from sdk.tools.base import Prepared, ToolResult
 
+from engine.configwatch import WatchReply
 from engine.memory.feature import MEMORY_USAGE, MemoryFeature
 from engine.memory.settings import load_share
 from engine.memory.store import MemoryStore
@@ -51,7 +51,7 @@ def _idle(command: str) -> None:
 
 def test_the_share_the_store_inside_the_workspace_and_a_store_written_today_load_unchanged(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
     # Bug caught: a share default or range that moved, `.env` ignored or beating the environment, a store allowed
-    # inside the workspace, or a file format change that makes folders written by the plugin unreadable.
+    # inside the workspace, or a file format change that makes folders written by the memory feature unreadable.
     for raw, expected, warns in [(None, 0.05, False), ("0", 0.0, False), ("0.5", 0.5, False), ("0.2", 0.2, False), ("abc", 0.05, True), ("0.9", 0.05, True), ("nan", 0.05, True), ("-0.1", 0.05, True)]:
         warnings: list[str] = []
         assert load_share(ws, warnings.append, {} if raw is None else {"AGENT_MEMORY_SHARE": raw}) == expected
@@ -62,7 +62,7 @@ def test_the_share_the_store_inside_the_workspace_and_a_store_written_today_load
     (ws / ".env").unlink()
     inside = MemoryStore(ws, {"XDG_DATA_HOME": str(ws / "data")}, tmp_path / "home")
     assert inside.problem is not None and "workspace" in inside.problem
-    # a store folder in the plugin's file format (`---`, name, description, `---`, body), one file broken
+    # a store folder in the memory file format (`---`, name, description, `---`, body), one file broken
     store = MemoryStore(ws, env)
     store.project_dir.mkdir(parents=True)
     store.global_dir.mkdir(parents=True)

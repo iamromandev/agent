@@ -47,7 +47,7 @@ _COUNT_DEPTH = 32  # how deep the overflow scan looks
 KEY_CHARS = 80  # a tool's key argument in a cause
 OVERFLOW = "(more entries)"
 
-Area = Literal["project", "global", "trust", "marker", "oauth", "plugin", "memory"]
+Area = Literal["project", "global", "trust", "marker", "oauth", "memory"]
 Kind = Literal["file", "dir", "link", "missing", "error", "overflow", "store"]
 FOLLOWED: frozenset[Area] = frozenset({"global", "trust"})  # areas whose links are followed
 
@@ -109,7 +109,15 @@ def _base(env: Mapping[str, str], key: str, fallback: Path) -> Path:
     return Path(value) if value and Path(value).is_absolute() else fallback
 
 
-WALKED = ("commands", "skills", "agents", "workflows")
+WALKED = ("commands", "skills", "agents")
+
+
+@dataclass(frozen=True)
+class WatchReply:
+    """The built-in memory's answer to a change in its watched folders (the guard escapes and cuts both texts)."""
+
+    alone: str  # the whole warning when only the memory folders changed
+    clause: str  # appended to the engine's warning when engine areas changed too
 
 
 @dataclass(frozen=True)
@@ -120,14 +128,14 @@ class WatchedSet:
     # The MCP OAuth store counts only by the entries of this workspace's remote servers (normalised URLs). The servers
     # are known only after the loaders ran, so the runtime fills this list in (and accepts the store's state) then.
     oauth_urls: list[str] = field(default_factory=list, compare=False)
-    # The folders plugins (area "plugin") and the built-in memory (area "memory") asked to have watched: root -> owner
+    # The folders the built-in memory (area "memory") asked to have watched: root -> owner
     # name. Added after launch by `add_roots`.
     owners: dict[Path, str] = field(default_factory=dict, compare=False)
 
     @classmethod
     def for_run(cls, workspace: Path, env: Mapping[str, str], home: Path) -> WatchedSet:
         """The files and folders a run watches: the project's and the global config (settings, mcp.json, commands,
-        skills, agents, workflows), both trust stores and the global marker. Missing ones count (appearing is a
+        skills, agents), both trust stores and the global marker. Missing ones count (appearing is a
         change). Not `.env`: it is not a trust input."""
         project = workspace / ".agent"
         config = _base(env, "XDG_CONFIG_HOME", home / ".config") / "agent"
@@ -495,8 +503,8 @@ class ConfigWatch:
     def watched(self) -> WatchedSet:
         return self._watched
 
-    def add_roots(self, owner: str, folders: Sequence[Path], area: Area = "plugin") -> list[str]:
-        """Watch `owner`'s folders (area `plugin`, or `memory` for the built-in memory; links not followed). The state
+    def add_roots(self, owner: str, folders: Sequence[Path], area: Area = "memory") -> list[str]:
+        """Watch `owner`'s folders (area `memory`, the built-in memory's folders; links not followed). The state
         now is their baseline: nothing is reported for it. A folder that equals, contains or lies inside an existing
         root is refused with a warning."""
         warnings: list[str] = []
@@ -505,15 +513,14 @@ class ConfigWatch:
             owners = dict(self._watched.owners)
             added: list[Path] = []
             for folder in folders:
-                shown = f"{'plugin ' if area == 'plugin' else ''}{escape(owner)}: watched folder {escape(str(folder))}"
+                shown = f"{escape(owner)}: watched folder {escape(str(folder))}"
                 if not folder.is_absolute():
                     warnings.append(f"{shown} is not absolute; not watched")
                     continue
                 clash = next((root for root, _, _ in roots if _overlaps(folder, root)), None)
                 if clash is not None:
                     other = owners.get(clash)
-                    other_area = next((a for root, a, _ in roots if root == clash), "plugin")
-                    what = (f"{'plugin ' if other_area == 'plugin' else ''}{escape(other)}'s") if other is not None else "the agent's config"
+                    what = f"{escape(other)}'s" if other is not None else "the agent's config"
                     warnings.append(f"{shown} overlaps {what}; not watched")
                     continue
                 roots.append((folder, area, True))

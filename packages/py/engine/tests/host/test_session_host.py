@@ -152,3 +152,22 @@ async def test_fork_is_refused_while_a_turn_runs_and_a_failed_copy_keeps_the_ori
     host.send("still here")  # the original session is still live and records into its own file
     await host.idle()
     assert '"content":"still here"' in original_path.read_text()
+
+
+async def test_a_client_job_claim_refuses_messages_with_its_text_shows_in_the_snapshot_and_ends_as_a_workflow_outcome(made) -> None:
+    from engine.server.snapshot import snapshot
+
+    host, client = made([REPLY])
+    host.begin_workflow()
+    assert host.turn_active and host.workflow_active
+    assert snapshot(host, seq=0, redact=str).claims.workflow_active
+    result = host.send("hello")
+    assert (result.status, result.reason) == ("refused", "a /tasks apply is running")
+    host.end_turn()
+    await host.idle()
+    await asyncio.sleep(0)
+    assert [o.kind for o in client.outcomes()] == ["workflow"]
+    assert not host.turn_active and not host.workflow_active
+    assert not snapshot(host, seq=0, redact=str).claims.workflow_active
+    assert host.send("hello").status == "started"
+    await host.idle()
