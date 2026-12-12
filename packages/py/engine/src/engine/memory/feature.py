@@ -10,11 +10,12 @@ import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from pathlib import Path
+from typing import Literal
 
-from sdk.plugins import Level, WatchReply
 from sdk.text import escape, escape_display
 from sdk.tools.base import Tool
 
+from engine.configwatch import WatchReply
 from engine.memory import settings
 from engine.memory.store import NAME, Memories, MemoryRefused, MemoryStore, Scope, memory_dirs
 from engine.memory.tool import MemoryTool
@@ -24,6 +25,7 @@ NOTICE_LIMIT = 4_000  # one notice of the listing: longer output goes out in sev
 WARNING_LIMIT = 200
 ALONE_LIMIT = 2_000
 HELD_CLAUSE = "changed memories are left out until the next launch"
+Level = Literal["info", "warn", "error"]
 OwnWrite = Callable[[Iterable[Path]], AbstractContextManager[None]]
 
 

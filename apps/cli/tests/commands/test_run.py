@@ -85,14 +85,14 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def scripted(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Make `agent run` use a scripted provider, no MCP servers and no installed plugins."""
+    """Make `agent run` use a scripted provider, no MCP servers."""
     real = headless.run_headless
 
     def install(script: list[list[Any]]) -> ScriptedProvider:
         provider = ScriptedProvider(script)
 
         def run(options: Any, callbacks: Any, **kwargs: Any) -> int:
-            return real(options, callbacks, provider=provider, connector=FakeConnector(), catalog=FakeCatalog([]), plugins_found=[])
+            return real(options, callbacks, provider=provider, connector=FakeConnector(), catalog=FakeCatalog([]))
 
         monkeypatch.setattr(headless, "run_headless", run)
         return provider

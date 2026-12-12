@@ -1,7 +1,7 @@
 ## core
 # variables
 # This is the only makefile and it owns no logic. Each target hands off to moon, which runs the project tasks defined
-# in apps/*/moon.yml, plugins/*/moon.yml and mcp/*/moon.yml.
+# in apps/*/moon.yml, packages/py/*/moon.yml, mcp/*/moon.yml and hooks/moon.yml.
 # Variables given on the command line (TAG=..., ENV=..., ARGS=...) reach the tasks through the environment.
 # Tool versions (moon, uv) are in .prototools: run `proto install` once.
 MOON := moon
@@ -15,15 +15,14 @@ MOON := moon
 	media-mcp-sync media-mcp-check media-mcp-check-ci media-mcp-test \
 	image-mcp-sync image-mcp-check image-mcp-check-ci image-mcp-test \
 	hooks-sync hooks-check hooks-check-ci hooks-test \
-	workflows-sync workflows-check workflows-check-ci workflows-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media-mcp:check image-mcp:check hooks:check workflows:check cli:check
+	$(MOON) run api:check sdk:check engine:check media-mcp:check image-mcp:check hooks:check cli:check
 
-test: # Run the API, SDK, engine, media MCP server, image MCP server, hook scripts, workflows plugin and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media-mcp:test image-mcp:test hooks:test workflows:test cli:test
+test: # Run the API, SDK, engine, media MCP server, image MCP server, hook scripts and CLI test suites
+	$(MOON) run api:test sdk:test engine:test media-mcp:test image-mcp:test hooks:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -155,19 +154,6 @@ hooks-check-ci: # Lint + typecheck the hook scripts without fixing anything (wha
 
 hooks-test: # Run the hook scripts test suite
 	$(MOON) run hooks:test
-
-## workflows plugin — delegates to plugins/workflows/moon.yml
-workflows-sync: # Install the workflows plugin dependencies into plugins/workflows/.venv
-	$(MOON) run workflows:sync
-
-workflows-check: # Lint + typecheck the workflows plugin
-	$(MOON) run workflows:check
-
-workflows-check-ci: # Lint + typecheck the workflows plugin without fixing anything (what CI runs)
-	$(MOON) run workflows:check-ci
-
-workflows-test: # Run the workflows plugin test suite
-	$(MOON) run workflows:test
 
 ## cli — delegates to apps/cli/moon.yml
 cli-sync: # Install the CLI dependencies into apps/cli/.venv

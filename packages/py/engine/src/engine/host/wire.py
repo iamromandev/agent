@@ -12,7 +12,7 @@ from engine.wire.codec import WireError, WireEvent, from_wire, to_wire
 
 
 def encode(item: object, *, session_id: str | None, seq: int, redact: Callable[[str], str]) -> dict[str, Any] | None:
-    """The wire dict of one bus item, or None when it has no wire form (the workflow events, which only the local app
+    """The wire dict of one bus item, or None when it has no wire form (the events which only the local app
     draws) or could not be redacted (it is then never sent: there is no unredacted fallback)."""
     if isinstance(item, AskEvent):
         return ask_to_wire(item, session_id=session_id, seq=seq).model_dump(mode="json")

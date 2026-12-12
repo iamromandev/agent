@@ -76,21 +76,6 @@ class TaskProgress:
     event: AgentEvent  # ToolStarted, ToolFinished, Notice, UsageUpdate or Compacting of the child
 
 
-@dataclass(frozen=True)
-class OperationStatus:
-    """The live status line of a plugin operation, e.g. a `/workflow` run (display only: never recorded). The text is escaped and redacted."""
-
-    text: str
-
-
-@dataclass(frozen=True)
-class OperationLine:
-    """One finished call, or a notice, of a plugin operation, e.g. a `/workflow` run. The text is escaped and redacted."""
-
-    level: Literal["info", "warn", "error"]
-    text: str
-
-
 PhaseKind = Literal["waiting", "writing", "approval", "running", "hook"]
 
 
@@ -116,7 +101,5 @@ AgentEvent = (
     | TodosChanged
     | ToolProgress
     | Phase
-    | OperationStatus
-    | OperationLine
 )
 EventSink = Callable[[AgentEvent], None]

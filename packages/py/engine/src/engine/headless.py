@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, BinaryIO, Literal
+from typing import TYPE_CHECKING, BinaryIO, Literal
 
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Image
@@ -136,8 +136,8 @@ def read_piped_stdin(
 
 
 def command_prompt(prompt: str, commands: Commands, reserved: Collection[str]) -> str:
-    """The prompt with a custom command expanded (`/name args`); anything else is returned as it is. A built-in or
-    plugin command, or an unknown `/name`, is refused: `agent run` has no UI for them."""
+    """The prompt with a custom command expanded (`/name args`); anything else is returned as it is. A built-in
+    command, or an unknown `/name`, is refused: `agent run` has no UI for them."""
     match = _COMMAND.match(prompt)
     if match is None:
         return prompt
@@ -179,9 +179,9 @@ def _typed(prompt: str, commands: Commands, reserved: Collection[str]) -> str:
     return typed
 
 
-def _reserved(rt: Runtime) -> set[str]:
-    """Slash-command names a custom command may not use: the built-ins and the installed plugins' commands."""
-    return {*BUILTINS, *(loaded.command.name for loaded in rt.plugins.commands)}
+def _reserved() -> set[str]:
+    """Slash-command names a custom command may not use: the built-ins."""
+    return set(BUILTINS)
 
 
 @dataclass(frozen=True)
@@ -208,7 +208,7 @@ class HeadlessCallbacks:
 
 EXIT = {"done": 0, "error": 1, "step_limit": 1, "interrupted": 130}
 UNTRUSTED_PROJECT = (
-    "project permissions and hooks are untrusted: their allow rules, hooks and plugin items stay inactive in this run; "
+    "project permissions and hooks are untrusted: their allow rules and hooks stay inactive in this run; "
     "trust them in the agent app to enable them"
 )
 UNTRUSTED_MCP = (
@@ -245,7 +245,6 @@ def run_headless(
     provider: SwitchableProvider | None = None,
     connector: McpConnector | None = None,
     catalog: ModelCatalog | None = None,
-    plugins_found: list[Any] | None = None,
 ) -> int:
     """One turn of `agent run`; returns the exit code. Raises HeadlessInputError before the turn for a bad prompt,
     stdin, command or session. The runtime is closed and its processes killed however the turn ends."""
@@ -272,14 +271,13 @@ def run_headless(
         provider=provider,
         connector=connector,
         catalog=catalog,
-        plugins_found=plugins_found,
     )
     try:
         return asyncio.run(_run(rt, options, callbacks, raw_stdin, stdin_incomplete=bool(incomplete)))
     finally:
         rt.kill_all()
         if callbacks.on_late_warning is not None:
-            for text in (*rt.config_guard.undelivered(), *rt.late_warnings):
+            for text in rt.config_guard.undelivered():
                 callbacks.on_late_warning(text)
 
 
@@ -402,8 +400,8 @@ async def _prompt(rt: Runtime, options: HeadlessOptions, stdin_text: str, emit: 
     """The user message and its images: a custom command expanded, `@path` mentions attached (the typed prompt only),
     then the piped stdin block. Without a typed prompt the stdin text is the prompt, with no mentions in it."""
     if not options.prompt.strip():  # checked before the runtime was built: the piped text is the prompt
-        return build_prompt(options.prompt, stdin_text, rt.commands, _reserved(rt)), ()
-    typed = _typed(options.prompt, rt.commands, _reserved(rt))
+        return build_prompt(options.prompt, stdin_text, rt.commands, _reserved()), ()
+    typed = _typed(options.prompt, rt.commands, _reserved())
     expansion = expand_mentions(typed, rt.root, rt.guard)
     expansion, warnings = await apply_vision(expansion, rt.vision, rt.provider.model)
     for note in expansion.notes:

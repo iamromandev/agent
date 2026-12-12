@@ -1,10 +1,10 @@
-"""`Tool` defaults: a tool gives no workflow estimate unless it says so."""
+"""`Tool` defaults: tool defaults."""
 
 from __future__ import annotations
 
 from typing import Any, ClassVar
 
-from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult, Work
+from sdk.tools.base import Prepared, Tool, ToolContext, ToolResult
 
 
 class _Plain(Tool):
@@ -14,18 +14,6 @@ class _Plain(Tool):
 
     async def prepare(self, args: dict[str, Any], ctx: ToolContext) -> Prepared | ToolResult:
         return ToolResult("x")
-
-
-def test_a_tool_has_no_work_by_default(tmp_path) -> None:
-    tool = _Plain()
-    ctx = ToolContext(tmp_path, 5.0)
-    assert tool.for_children is False
-    assert tool.work({}, ctx) is None
-    assert tool.work({}, ctx, True) is None
-
-
-def test_work_names_its_amount_and_rate() -> None:
-    assert Work(2.0, 3.0) == (2.0, 3.0)
 
 
 async def _nothing() -> ToolResult:

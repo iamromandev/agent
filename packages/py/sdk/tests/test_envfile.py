@@ -7,8 +7,6 @@ import threading
 from pathlib import Path
 
 from sdk.envfile import read_env
-from sdk.guardrails.setup import Guardrails
-from sdk.plugins import PluginCommand, PluginContext
 
 
 def _env(tmp_path: Path, text: str) -> None:
@@ -57,11 +55,3 @@ def test_dotenv_symlink_is_followed(tmp_path: Path) -> None:
 def test_bom_quoted_comment_and_bad_keys(tmp_path: Path) -> None:
     (tmp_path / ".env").write_bytes(b'\xef\xbb\xbfA=1\nB="x" # c\nC="open\nD=\'y\'z\n1X=bad\nE F=bad\n')
     assert read_env(tmp_path, ["A", "B", "C", "D", "1X", "E F"], {}) == {"A": "1", "B": "x", "C": '"open', "D": "y"}
-
-
-def test_plugin_types_defaults() -> None:
-    async def run(text: str, host: object) -> None: ...
-
-    assert PluginCommand("hello", "says hi", run).name == "hello"
-    ctx = PluginContext(None, Guardrails.off(Path(".")), Path("."))
-    ctx.warn("ignored")  # the default warn is a no-op

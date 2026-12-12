@@ -30,7 +30,7 @@ def _env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[None]:
 
 
 def _build(ws: Path, **kwargs: object) -> Runtime:
-    return build_runtime(ws, {"memory", "help"}, terminals=False, provider=ScriptedProvider([], context_window=100_000), catalog=FakeCatalog([]), plugins_found=[], **kwargs)  # ty: ignore[invalid-argument-type]
+    return build_runtime(ws, {"memory", "help"}, terminals=False, provider=ScriptedProvider([], context_window=100_000), catalog=FakeCatalog([]), **kwargs)  # ty: ignore[invalid-argument-type]
 
 
 def test_memory_is_the_main_agents_when_asked_and_a_command_that_changes_it_is_held_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

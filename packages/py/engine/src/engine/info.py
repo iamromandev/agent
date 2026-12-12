@@ -23,7 +23,6 @@ from engine.mcp.hub import McpHub
 from engine.mcp.names import tool_name
 from engine.memory.feature import MemoryFeature
 from engine.permissions.setup import Rules
-from engine.plugins import Plugins
 from engine.provider.config import ProviderSpec, ProvidersSetup
 from engine.skills.loader import Skills
 
@@ -34,7 +33,6 @@ __all__ = [
     "mcp_summary",
     "memory_summary",
     "permissions_summary",
-    "plugins_summary",
     "providers_summary",
     "skills_summary",
 ]
@@ -142,17 +140,3 @@ def mcp_summary(mcp: McpHub | None) -> str:
         if state.status == "ready":
             lines.extend(f"  {name}" for name in dict.fromkeys(tool_name(config.name, i.name) for i in state.tools))
     return "\n".join(lines)
-
-
-def plugins_summary(plugins: Plugins, *, offered: bool = True) -> str:
-    """`<name> (<source>) <state>` per plugin with its tool names, then the warnings. The daemon (`offered=False`) has
-    no plugin tools: they belong to the app's main agent."""
-    if not offered:
-        return "plugin tools are not offered in --shared mode (the app's main agent only)"
-    lines: list[str] = []
-    for row in plugins.rows:
-        lines.append(f"{escape_display(row.name)} ({row.source}) {escape_display(row.state)}")
-        lines.extend(f"  {escape_display(tool)}" for tool in row.tools)
-        lines.extend(f"  /{escape_display(command)}" for command in row.commands)
-    lines.extend(escape_display(w) for w in plugins.warnings)
-    return "\n".join(lines) if lines else "No plugins."

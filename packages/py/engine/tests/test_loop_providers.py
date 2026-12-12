@@ -28,7 +28,7 @@ def _turn(workspace: Path, fake: FakeOpenAI, prompt: str) -> tuple[list[AgentEve
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"providers": {"fake": {"baseURL": fake.url, "apiKeyEnv": "FAKE_KEY"}}}))
     get_settings.cache_clear()
-    rt = build_runtime(workspace, set(), terminals=False, model="fake/m1", catalog=FakeCatalog([]), plugins_found=[])
+    rt = build_runtime(workspace, set(), terminals=False, model="fake/m1", catalog=FakeCatalog([]))
     events: list[AgentEvent] = []
 
     async def run() -> None:

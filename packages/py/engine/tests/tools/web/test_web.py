@@ -135,7 +135,7 @@ def test_a_run_offers_the_web_tools_to_the_main_agent_and_the_task_child_and_clo
     (tmp_path / ".agent" / "agents" / "r.md").write_text("---\ndescription: d\ntools: read, web_fetch\n---\nbody")
 
     def built(**kwargs: Any) -> Any:
-        return build_runtime(tmp_path, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), plugins_found=[], **kwargs)
+        return build_runtime(tmp_path, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog([]), **kwargs)
 
     rt = built()
     agent = rt.agent_factory(None)

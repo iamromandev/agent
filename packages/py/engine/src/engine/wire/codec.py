@@ -158,7 +158,7 @@ def _build(event: WireEvent, head: dict[str, Any], redact: Callable[[str], str])
 
 def to_wire(event: WireEvent, *, session_id: str | None, seq: int, redact: Callable[[str], str]) -> dict[str, Any]:
     """The wire dict of an engine or host event. Images become metadata only; free text goes through `redact`. An
-    event with no wire form (the workflow events, which only the local app draws) is `WireError`.
+    event with no wire form (the events only the local app draws) is `WireError`.
 
     `redact` is `Callable[[str], str]`. The engine's `Redactor.redact` returns `(text, count)`, so the caller adapts
     it (e.g. `lambda t: redactor.redact(t)[0]`). If it raises, the result is `WireError("redaction failed")`:

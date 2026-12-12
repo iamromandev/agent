@@ -19,14 +19,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from sdk.plugins import WatchReply
 from sdk.text import escape
 
-from engine.configwatch import Change, ConfigWatch, TrustRevoked
+from engine.configwatch import Change, ConfigWatch, TrustRevoked, WatchReply
 from engine.fileio import parse_json, read_regular
 from engine.mcp.trust import TrustStore, trust_store_path
 from engine.permissions.setup import Rules
-from engine.plugins import Plugins
 
 if TYPE_CHECKING:
     from engine.memory.feature import MemoryFeature
@@ -41,7 +39,7 @@ MAX_NESTING = 4  # reactions to changes seen by the guard's own accepts, one ins
 MAX_MARKER_BYTES = 64 << 10  # the guard writes at most 100 short names
 NO_CHANGES = "Config watch: no changes this run"
 HELD_PREFIX = "global config held until trusted"
-NEXT_LAUNCH = "keepEnv and the global commands, skills, agents, providers and workflows return at the next launch (they are read once at launch)"
+NEXT_LAUNCH = "keepEnv and the global commands, skills, agents, providers return at the next launch (they are read once at launch)"
 
 
 def _count(n: int, what: str) -> str:
@@ -52,8 +50,7 @@ def _count(n: int, what: str) -> str:
 class HeldGlobal:
     """What the marker holds besides the global allow rules, hooks and MCP servers (those come back when the user
     trusts the global config): the global `keepEnv` and the global commands, skills and agents, which are
-    read once at launch and so return only at the next one (the `workflows` plugin holds its own global recipes the
-    same way and says so through its launch warning and its trust items). Names are raw: whoever shows them escapes them."""
+    read once at launch and so return only at the next one. Names are raw: whoever shows them escapes them."""
 
     keep_env: tuple[str, ...] = ()
     commands: tuple[str, ...] = ()
@@ -194,11 +191,9 @@ class ConfigGuard:
         marker: GlobalMarker,
         *,
         home: Path | None = None,
-        plugins: Plugins | None = None,
         memory: MemoryFeature | None = None,
     ) -> None:
         self._workspace = workspace
-        self.plugins = plugins  # asked about changes in the folders plugins watch (no trust, no marker, no MCP stop)
         self.memory = memory  # the same for the built-in memory's two folders (area `memory`)
         self._rules = rules
         self.mcp = mcp  # may be set later: the hub is built after the guard in some setups
@@ -334,17 +329,6 @@ class ConfigGuard:
             self.changes.append(seen)
             self._tell(said)
 
-    def _plugin_replies(self, change: Change) -> list[WatchReply]:
-        """What the plugins say about the changed paths under their watched folders (never raises)."""
-        if self.plugins is None or self._watch is None:
-            return []
-        watched = self._watch.watched
-        paths = [p for p in change.paths if watched.area_of(p) == "plugin"]
-        try:
-            return self.plugins.react(paths, change.cause.text, watched.owners)
-        except Exception:
-            return []
-
     def _memory_replies(self, change: Change) -> list[WatchReply]:
         """What the memory feature says about the changed paths under its folders (never raises)."""
         if self.memory is None or self._watch is None:
@@ -365,11 +349,9 @@ class ConfigGuard:
 
     def _react(self, change: Change, *, nested: bool) -> str:
         areas = change.areas
-        replies = self._plugin_replies(change) if "plugin" in areas else []
-        if "memory" in areas:
-            replies = [*replies, *self._memory_replies(change)]
-        areas = areas - {"plugin", "memory"}
-        if not areas:  # only plugin or memory folders: their own words
+        replies = self._memory_replies(change) if "memory" in areas else []
+        areas = areas - {"memory"}
+        if not areas:  # only the memory folders: its own words
             return "; ".join(r.alone for r in replies if r.alone)
         project = bool(areas & {"project", "trust"})
         changed_global = "global" in areas
@@ -425,19 +407,9 @@ class ConfigGuard:
         if oauth:
             reactions.append("the MCP logins were changed by a command; the servers that use OAuth are stopped")
         reaction = "; ".join(reactions)
-        settings_changed = self._global_settings_changed(change, changed_global)
-        if self.plugins is not None and (project or settings_changed):
-            texts, plugin_problems = self.plugins.trust_withdraw(project, settings_changed)
-            reaction += "".join(f"; {text}" for text in texts)
-            problems.extend(plugin_problems)
         if problems:
             reaction += " (" + "; ".join(problems) + ")"
         return f"config changed by {change.cause.text}: {self._files(change.paths)}; {reaction}"
-
-    def _global_settings_changed(self, change: Change, changed_global: bool) -> bool:
-        """Did the global settings file itself change (what a withdrawal of global-sourced servers keys on)?"""
-        global_settings = self._watch.watched.root("global", "settings.json") if self._watch is not None else None
-        return changed_global and global_settings is not None and global_settings in change.paths
 
     @staticmethod
     def _safely(step: Callable[[], None], what: str, problems: list[str]) -> None:

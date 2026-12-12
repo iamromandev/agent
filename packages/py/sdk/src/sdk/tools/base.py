@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
 from sdk.provider import Image, ToolSpec
 
@@ -31,7 +31,6 @@ class ToolContext:
     journal: FileJournal | None = None  # told about each file write/edit changes
     progress: Callable[[Any], None] | None = None  # an AgentEvent; set per call by the loop; the task tool uses it
     notify: Callable[[Any], None] | None = None  # an AgentEvent; set per call by the loop: the call's own event sink (notices)
-    warn: Callable[[str], None] | None = None  # set per call by the loop: a plain-text warning notice for the call (plugin tools)
     guard: Guardrails | None = None  # None: the built-in defaults (see `guard_of`)
     protected_ok: bool = False  # set per call by the loop: the user allowed this call to read the protected file it names
     has_vision: Callable[[], Awaitable[bool]] | None = None  # set per call by the loop; asked only once `read` found an image; None: no
@@ -73,13 +72,6 @@ class Prepared:
         return () if self.target is None else (self.target,)
 
 
-class Work(NamedTuple):
-    """What a call costs in a workflow's time estimate."""
-
-    amount: float  # units of this call: pixels x steps, scenes, 1
-    rate: float  # default seconds per unit, until this machine has records
-
-
 class Tool(ABC):
     name: ClassVar[str]
     description: ClassVar[str]
@@ -92,11 +84,6 @@ class Tool(ABC):
     # Read-only tools only: True lets the tool reach read-only children (the `task` child, custom agents' `tools:`).
     # Ignored, with a launch warning, for a tool that is `mutating` or overrides `is_mutating`.
     for_children: ClassVar[bool] = False
-
-    def work(self, args: dict[str, Any], ctx: ToolContext, done: bool = False) -> Work | None:
-        """The call's cost for a workflow's time estimate. None: one call at 30 s. `done` is True when the call has
-        finished and the amount is the one measured from its result."""
-        return None
 
     def is_mutating(self, args: Mapping[str, Any]) -> bool:
         """Whether this call (not the tool) is refused in plan mode. A tool whose read actions are harmless overrides it;

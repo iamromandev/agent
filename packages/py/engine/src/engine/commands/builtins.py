@@ -14,7 +14,6 @@ BUILTINS: dict[str, str] = {
     "permissions": "saved permission rules",
     "guardrails": "protected paths, environment filter and redaction",
     "hooks": "configured hooks",
-    "plugins": "installed plugins and their tools",
     "memory": "saved memories (/memory delete <name>)",
     "providers": "configured model providers",
     "skills": "loaded skills",

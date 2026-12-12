@@ -15,7 +15,6 @@ from engine.configwatch import Cause, ConfigWatch, WatchedSet
 from engine.mcp.trust import TrustStore
 from engine.permissions.config import project_settings_path
 from engine.permissions.setup import Rules, prepare
-from engine.plugins import Plugins
 
 
 class FakeMcp:
@@ -69,7 +68,7 @@ class Env:
         rules.trust_project()
         return rules
 
-    def guard(self, rules: Rules, plugins: Plugins | None = None) -> ConfigGuard:
+    def guard(self, rules: Rules) -> ConfigGuard:
         guard = ConfigGuard(
             self.workspace,
             rules,
@@ -77,7 +76,6 @@ class Env:
             [self.perm_store, self.mcp_store],
             self.marker,
             home=self.tmp / "home",
-            plugins=plugins,
         )
         guard.listeners.append(self.warnings.append)
         return guard

@@ -68,7 +68,6 @@ from engine.session.records import CHOSEN_TITLE_LIMIT, clean_title, model_notice
 from engine.session.store import UNTITLED
 from engine.turn_diff import DiffItem, FileDiff, TurnDiff
 
-WORKFLOW_RUNNING = "a workflow is running (Esc or /workflow cancel stops it)"
 TASKS_APPLY_RUNNING = "a /tasks apply is running"
 # Turns of different sessions run at once; only a model switch (the provider is shared) waits for the others.
 OTHER_SESSION = "busy — another session is running a turn; try again when it ends"
@@ -166,13 +165,13 @@ class SessionHost:
         self.hooks = hooks if hooks is not None else Hooks.empty()
         self.agent = agent_factory(HostApprover(self.asks))
         self.queue = MessageQueue()  # messages sent while a turn runs, sent together when it ends `done`
-        self.turn_active = False  # held by a turn, a compaction, an undo or a workflow
+        self.turn_active = False  # held by a turn, a compaction, an undo or a `/tasks apply`
         self.turn_entered = False  # the job's task has run its first line
         # The switch claim (a session is being loaded or switched to: no turn may start meanwhile) and its client.
         self._switch_owner: str | None = None
         self.undoing = False  # /undo is running: an interrupt leaves it alone
-        self.workflow_active = False  # a workflow (run by the client) holds the turn claim
-        self._job_refusal = WORKFLOW_RUNNING  # what a message is told while that job runs
+        self.workflow_active = False  # a client-run job (`/tasks apply`; the claim kind is still `workflow` on the wire) holds the turn claim
+        self._job_refusal = TASKS_APPLY_RUNNING  # what a message is told while that job runs
         self.interrupted = False  # an interrupt landed while the job was active: the queue is not sent
         self.interrupted_by = ""  # the client whose interrupt that was
         self.job_status: str | None = None  # how the running turn or compaction ended, once known
@@ -183,7 +182,7 @@ class SessionHost:
         self.connected: Callable[[str], bool] | None = None
         # Whether another session of the same daemon holds a job (a turn, a compaction, an undo); None: no other.
         self.elsewhere: Callable[[], bool] | None = None
-        self.on_job_end: Callable[[], None] | None = None  # every turn, compaction or workflow end (the daemon reindexes)
+        self.on_job_end: Callable[[], None] | None = None  # every turn, compaction or client-job end (the daemon reindexes)
         self._draft: str | None = None  # the message until the turn really starts sending it
         self._draft_parts: tuple[tuple[str, str], ...] = ()  # (client, typed text) of that message
         self._origin = LOCAL_CLIENT  # the client that sent the running turn
@@ -249,7 +248,7 @@ class SessionHost:
         self.closing = True
 
     def job_entered(self) -> None:
-        """The client's own job (a workflow) has run its first line: an interrupt from now on reaches its `finally`."""
+        """The client's own job (a `/tasks apply`) has run its first line: an interrupt from now on reaches its `finally`."""
         self.turn_entered = True
 
     @property
@@ -492,8 +491,8 @@ class SessionHost:
         finally:
             self._end_turn()
 
-    def begin_workflow(self, refusal: str = WORKFLOW_RUNNING) -> None:
-        """A job run by the client (a workflow, a `/tasks apply`) takes the turn claim; it ends with `end_turn`.
+    def begin_workflow(self, refusal: str = TASKS_APPLY_RUNNING) -> None:
+        """A job run by the client (a `/tasks apply`; named `workflow` since the claim kind is on the wire) takes the turn claim; it ends with `end_turn`.
         `refusal` is what a message is told meanwhile."""
         self._claim("workflow")
         self.workflow_active = True
@@ -560,7 +559,7 @@ class SessionHost:
                 self.on_job_end()
         kind = self._job
         status = self.job_status
-        origin = self._origin if kind == "turn" else LOCAL_CLIENT  # a compaction and a workflow are the local client's
+        origin = self._origin if kind == "turn" else LOCAL_CLIENT  # a compaction and a client job are the local client's
         by = self.interrupted_by
         done = status == "done" and not self.interrupted
         self.job_status = None

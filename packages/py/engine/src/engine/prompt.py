@@ -61,7 +61,7 @@ def build_system_prompt(
         parts.append(_PLAN)
     if skills:
         parts.append(skills)
-    parts.extend(sections)  # plugin sections: after the skills, before the agents
+    parts.extend(sections)  # memory section: after the skills, before the agents
     if agents:
         parts.append(agents)
     if instructions is None:

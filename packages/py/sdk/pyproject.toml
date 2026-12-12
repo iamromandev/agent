@@ -1,7 +1,7 @@
 [project]
 name = "agent-sdk"
 version = "0.0.1"
-description = "Agent SDK: the plugin contract and the helpers plugins use (stdlib only)"
+description = "Agent SDK: shared helpers for the engine, the MCP servers and the hooks (stdlib only)"
 requires-python = "==3.15.2"
 dependencies = []
 

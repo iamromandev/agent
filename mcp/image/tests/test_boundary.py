@@ -1,5 +1,5 @@
 """The image server depends only on the SDK and the MCP package: no file under it imports the engine (`engine`), the
-CLI (`src`), `media` or the workflows plugin."""
+CLI (`src`), or `media`."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FORBIDDEN = {"engine", "src", "media", "workflows_plugin"}
+FORBIDDEN = {"engine", "src", "media"}
 
 
 def _forbidden_imports(tree: ast.AST) -> list[str]:

@@ -565,7 +565,6 @@ def _corpus() -> list[Path]:
     root = Path(__file__).resolve().parents[5]
     files = [root / "AGENTS.md"]
     folders = ["packages/py/engine/src/engine", "packages/py/sdk/src/sdk", "apps/cli/src", "apps/api/src"]
-    folders += sorted(str(p.parent.relative_to(root)) for p in root.glob("plugins/*/src/*/__init__.py"))
     for folder in folders:
         files += sorted(p for p in (root / folder).rglob("*.py") if "tests" not in p.relative_to(root).parts)
     return files

@@ -40,7 +40,7 @@ PROTOCOL = "1"
 VERSION = "0.0.1"
 HEARTBEAT = 15.0  # seconds between two SSE comments on a quiet stream
 CLIENT = re.compile(r"[A-Za-z0-9_-]{1,64}")
-INFO_NAMES = frozenset({"usage", "permissions", "mcp", "hooks", "plugins", "memory", "providers", "guardrails", "skills", "agents", "help"})
+INFO_NAMES = frozenset({"usage", "permissions", "mcp", "hooks", "memory", "providers", "guardrails", "skills", "agents", "help"})
 
 _ANSWER: TypeAdapter[wm.Answer] = TypeAdapter(wm.Answer)
 
@@ -261,7 +261,7 @@ def build_app(daemon: Daemon) -> ASGIApp:
                                 continue  # already sent from the backlog
                             data = encode(item, session_id=host.session_id, seq=seq, redact=daemon.redact)
                             last = seq
-                            if data is None:  # an event with no wire form (a workflow's) is skipped
+                            if data is None:  # an event with no wire form is skipped
                                 continue
                             yield line(data, seq)
                             # Written: its own text is on the way to its box (one that could not be sent is not

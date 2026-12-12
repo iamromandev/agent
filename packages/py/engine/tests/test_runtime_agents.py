@@ -54,7 +54,7 @@ def test_a_provider_model_the_provider_does_not_list_is_a_warning_and_the_sessio
         _agent(ws, "good", "fake/m1")
         _agent(ws, "bad", "fake/zzz")
         get_settings.cache_clear()
-        rt = build_runtime(ws, set(), terminals=False, catalog=CountingCatalog(["x"]), plugins_found=[])
+        rt = build_runtime(ws, set(), terminals=False, catalog=CountingCatalog(["x"]))
         asyncio.run(rt.close())
     assert rt.agents.by_name["good"].resolved_model == "fake/m1"
     assert rt.agents.by_name["bad"].resolved_model is None

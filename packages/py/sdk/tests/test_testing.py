@@ -1,4 +1,4 @@
-"""The test helpers the plugins share."""
+"""The test helpers the suites share."""
 
 from __future__ import annotations
 

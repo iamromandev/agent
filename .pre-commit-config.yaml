@@ -27,7 +27,7 @@ repos:
       # in files nobody was looking at.
       - id: ruff-check
         args: [--fix]
-        files: ^(apps/(api|cli)|packages/py/(sdk|engine)|plugins/workflows|mcp/(media|image)|hooks)/.*\.py$
+        files: ^(apps/(api|cli)|packages/py/(sdk|engine)|mcp/(media|image)|hooks)/.*\.py$
 
   - repo: local
     hooks:
@@ -89,12 +89,4 @@ repos:
         language: system
         pass_filenames: false
         files: ^hooks/
-        types: [python]
-
-      - id: ty-workflows
-        name: ty (workflows plugin type check)
-        entry: uv run --directory plugins/workflows ty check
-        language: system
-        pass_filenames: false
-        files: ^plugins/workflows/.*\.py$
         types: [python]

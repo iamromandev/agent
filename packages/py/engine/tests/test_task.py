@@ -41,14 +41,14 @@ def _make(
     delay: float = 0.0,
     approver: Any = None,
     agents: Agents | None = None,
-    plugin_tools: list[Tool] | None = None,
+    extra_tools: list[Tool] | None = None,
     rules: Any = None,
 ) -> tuple[Agent, ScriptedProvider, RecordingApprover]:
     provider = ScriptedProvider(script, delay=delay, context_window=100_000)
     approver = approver or RecordingApprover(decisions)
     agent = Agent(
         provider,
-        default_tools(extra=plugin_tools or ()),
+        default_tools(extra=extra_tools or ()),
         approver,
         ctx,
         25,
@@ -81,7 +81,7 @@ def _agent_task(agent: object, call_id: str = "t1", prompt: str = "p") -> list[P
     return _call(call_id, "task", description="review", prompt=prompt, agent=agent)
 
 
-class _PlugTool(Tool):
+class _ExtraTool(Tool):
     name: ClassVar[str] = "myplug"
     description: ClassVar[str] = "x"
     parameters: ClassVar[dict[str, Any]] = {"type": "object", "properties": {}}
@@ -99,22 +99,22 @@ def _child_script() -> Script:
     return [_agent_task("a"), _call("c1", "myplug"), _say("r"), _say("done")]
 
 
-async def test_a_deny_rule_refuses_an_opted_in_plugin_tool_inside_a_child(ctx: ToolContext) -> None:
-    # Bug caught: a plugin tool given to a child skipping the parent's deny rules.
+async def test_a_deny_rule_refuses_an_opted_in_extra_tool_inside_a_child(ctx: ToolContext) -> None:
+    # Bug caught: an opted-in tool given to a child skipping the parent's deny rules.
     none = RuleFile((), (), (), None, None)
     rules = Rules(RuleFile((), (parse_rule("myplug"),), (), None, None), none, True)
     agent, provider, approver = _make(
-        ctx, _child_script(), agents=_agents(_def("a", tools=("myplug",))), plugin_tools=[_PlugTool()], rules=rules
+        ctx, _child_script(), agents=_agents(_def("a", tools=("myplug",))), extra_tools=[_ExtraTool()], rules=rules
     )
     await _run(agent)
     assert approver.requests == []
     assert any("denied by rule" in m.content for r in provider.requests for m in r[0] if m.role == "tool")
 
 
-async def test_an_approval_for_an_opted_in_plugin_tool_names_the_subagent(ctx: ToolContext) -> None:
+async def test_an_approval_for_an_opted_in_extra_tool_names_the_subagent(ctx: ToolContext) -> None:
     # Bug caught: the dialog not saying which subagent asks.
     agent, _, approver = _make(
-        ctx, _child_script(), [Decision(Choice.ONCE)], agents=_agents(_def("a", tools=("myplug",))), plugin_tools=[_PlugTool()]
+        ctx, _child_script(), [Decision(Choice.ONCE)], agents=_agents(_def("a", tools=("myplug",))), extra_tools=[_ExtraTool()]
     )
     await _run(agent)
     assert [r.subagent for r in approver.requests] == ["a"]
