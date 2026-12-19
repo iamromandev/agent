@@ -2,24 +2,14 @@
 
 from __future__ import annotations
 
-import struct
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from sdk.events import ToolProgress
-from sdk.image_inputs import image_dimensions
 from sdk.testing.helpers import assert_all_gone, wait_until
-from sdk.testing.image_fakes import png
 from sdk.testing.tools import ProgressRecorder, make_context, make_guard
-
-
-def test_png_is_a_png_of_the_requested_size() -> None:
-    data = png(30, 20)
-    assert data.startswith(b"\x89PNG") and data.endswith(b"IEND\xaeB`\x82")
-    assert struct.unpack(">II", data[16:24]) == (30, 20)
-    assert image_dimensions("png", data) == (30, 20)
 
 
 def test_make_context_carries_its_arguments(tmp_path: Path) -> None:

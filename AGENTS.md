@@ -15,7 +15,6 @@ monorepo, all Python 3.15.2, built on the same architecture as `exateks/auth`.
 | `apps/cli/` | `cli` | The `agent` command. `src/main.py` is the Typer entry point. Also `src/commands/`, `src/config/`, `src/terminal/` and `src/ui/` (the Textual app). |
 | `packages/py/engine/` | `engine` | The engine, with no UI code: the agent loop, tools, sessions, permissions, MCP, providers and the daemon. |
 | `packages/py/sdk/` | `sdk` | Shared code that uses only the standard library: the tool contract, guardrails, redaction, file and process helpers, and `sdk.testing`. |
-| `mcp/image/`, `mcp/media/` | `image-mcp`, `media-mcp` | Stdio MCP servers. `image` generates, edits and upscales images; `media` does speech and assembles video. Both need Apple Silicon. |
 | `hooks/` | `hooks` | The shipped `PostToolUse` hook scripts `hooks/format` and `hooks/check`. |
 | `apps/api/` | `api` | A FastAPI service on Postgres through Tortoise ORM. The entry point is `src.main:app`. |
 
@@ -50,7 +49,7 @@ Run these from the repo root.
 | Start Postgres and the API in Docker (API `:8000`, Postgres `:5410`) | `make api-up` |
 | Apply migrations in the running container | `make api-migrate` |
 
-In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli`, `hooks`, `image-mcp` or `media-mcp`.
+In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli` or `hooks`.
 
 ## Code style
 
@@ -59,9 +58,8 @@ In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli`, `hooks`, `ima
 - Imports go one way only:
   - The CLI imports the engine. The engine never imports the CLI.
   - The SDK imports neither, and uses only the standard library.
-  - The MCP servers import only `sdk`, `mcp` and their own dependencies.
 
-  `test_boundary.py` in `packages/py/{engine,sdk}/tests/` and `mcp/{image,media}/tests/` enforces this.
+  `test_boundary.py` in `packages/py/{engine,sdk}/tests/` enforces this.
 - Only `apps/cli/src/commands/api.py` and `packages/py/engine/src/engine/client/` make HTTP calls.
 - API layers: `route/` → `service/` → `data/repo/`.
   - Schemas go in `data/schema/`, enums in `data/type/`, domain logic in `lib/` and FastAPI dependencies in `deps/`.
@@ -77,8 +75,7 @@ In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli`, `hooks`, `ima
 - Tests never touch the network. The autouse fixtures in `engine.testing.plugin`, loaded with
   `pytest_plugins = ["engine.testing.plugin"]`, block it, and also give each test its own data and config folders. A
   loopback test server must register its port in `LOCAL_TEST_PORTS`.
-- Never call real models, image or speech generation, ffmpeg or downloads from tests. Use the fakes instead:
-  `engine.testing`, `sdk.testing` and each MCP server's `testing` module.
+- Never call real models or downloads from tests. Use the fakes in `engine.testing` and `sdk.testing` instead.
 - Keep each suite under 200 tests. Add cases to a parametrized test instead of writing new near-identical tests.
 - CI only lints and type-checks, so run the covering tests while you work and `make test` before committing.
 

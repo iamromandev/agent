@@ -66,23 +66,6 @@ repos:
         files: ^apps/cli/.*\.py$
         types: [python]
 
-      - id: ty-media-mcp
-        name: ty (media MCP server type check)
-        entry: uv run --directory mcp/media ty check
-        language: system
-        pass_filenames: false
-        files: ^mcp/media/.*\.py$
-        types: [python]
-
-      - id: ty-image-mcp
-        name: ty (image MCP server type check)
-        entry: uv run --directory mcp/image ty check
-        language: system
-        pass_filenames: false
-        files: ^mcp/image/.*\.py$
-        types: [python]
-
-
       - id: ty-hooks
         name: ty (hook scripts type check)
         entry: uv run --directory hooks ty check _common.py format check tests
