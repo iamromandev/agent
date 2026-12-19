@@ -103,6 +103,7 @@ def trust_lines(
     marker: MarkerInfo | None = None,
     deny: Sequence[Rule] = (),
     held: HeldGlobal | None = None,
+    lsp: Sequence[str] = (),
 ) -> TrustAsk:
     """What the prompt of `kind` lists, in the order the screens show it, with its title, texts and choices."""
     if kind == "mcp_trust":
@@ -117,9 +118,10 @@ def trust_lines(
     lines = [f"allow {visible(rule.text)}" for rule in sort_rules(rules)]
     lines += [hook_line(hook) for hook in hooks]
     if kind == "permission_trust":
+        lines += list(lsp)  # already escaped (`engine.lsp.lines.lsp_line`)
         parts = [
             _count(len(items), what)
-            for items, what in ((rules, "allow rule"), (hooks, "hook"))
+            for items, what in ((rules, "allow rule"), (hooks, "hook"), (lsp, "language server"))
             if items
         ]
         header, footer = [], []
@@ -129,7 +131,14 @@ def trust_lines(
         if hooks:
             header.append(".agent/settings.json in this folder wants to run these commands at these events:")
             footer.append("Hooks run in this folder like bash, and can refuse your tool calls. Tab scrolls the list.")
-        what = " and ".join(name for name, items in (("rules", rules), ("hooks", hooks)) if items)
+        if lsp:
+            header.append(  # a global entry whose program is in this folder is listed here too: not only the project file
+                "Settings for this folder (.agent/settings.json, or a program in this folder) want to start these language servers on your machine:"
+            )
+            footer.append("Language servers run in this folder like bash; their messages are added to write and edit results.")
+        what = " and ".join(
+            name for name, items in (("rules", rules), ("hooks", hooks), ("language servers", lsp)) if items
+        )
         return TrustAsk(
             kind,
             lines,
@@ -140,12 +149,14 @@ def trust_lines(
             accept=f"Trust these {what}",
         )
     held = held if held is not None else HeldGlobal()
+    lines += list(lsp)  # already escaped (`engine.lsp.lines.lsp_line`)
     parts = [
         _count(len(items), what)
         for items, what in (
             (rules, "allow rule"),
             (hooks, "hook"),
             (servers, "MCP server"),
+            (lsp, "global language server"),
         )
         if items
     ]
@@ -161,7 +172,9 @@ def trust_lines(
     ]
     footer = ["Deny rules and protected paths apply either way. Tab scrolls the list."]
     if held.any:
-        footer.append(f"Trust turns the allow rules, hooks and MCP servers on now; {NEXT_LAUNCH}.")
+        footer.append(f"Trust turns the allow rules, hooks, MCP servers and language servers on now; {NEXT_LAUNCH}.")
+    elif lsp:
+        footer.append("Trust turns the allow rules, hooks, MCP servers and language servers on now.")
     for server in servers:
         env = f" {env_note(server)}" if env_note(server) else ""
         lines.append(f"mcp {visible(server.name)}  {visible(command_line(server))}{env}")
@@ -196,6 +209,7 @@ def apply_trust(
     held_any: bool = False,
     has_rules: bool = True,
     has_hooks: bool = False,
+    has_lsp: bool = False,
 ) -> TrustOutcome:
     """What a yes or a no does. Blocking (writes the trust stores): call it off the event loop. The caller shows the
     notices and starts `start` (MCP servers) itself."""
@@ -233,7 +247,11 @@ def apply_trust(
         out.start = list(servers)
     else:
         if not yes:
-            if has_rules and has_hooks:
+            if has_lsp:
+                names = [n for flag, n in ((has_rules, "allow rules"), (has_hooks, "hooks")) if flag]
+                names.append("language servers")
+                text = f"project settings not trusted: {', '.join(names)} are off for this run"
+            elif has_rules and has_hooks:
                 text = "project permission rules and hooks not trusted: allow rules and hooks are off for this run"
             elif has_hooks:
                 text = "project hooks not trusted: hooks are off for this run"

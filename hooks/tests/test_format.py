@@ -1,7 +1,11 @@
 import os
 import resource
+import subprocess
 import sys
 import time
+from pathlib import Path
+
+import pytest
 
 UPPER = "p = sys.argv[-1]\ns = open(p).read().upper()\nopen(p, 'w').write(s)"
 
@@ -158,3 +162,26 @@ def test_grandchild_holding_pipe_does_not_hang(env):
     out = env.run("format", "write", {"path": "a.py"}, AGENT_HOOK_FORMAT_TIMEOUT="0.5")
     assert "timed out" in out
     assert time.monotonic() - start < 10
+
+
+def test_lone_surrogate_path_exits_zero(env):
+    env.run("format", "write", {"path": "a\udcff.py"})
+
+
+OLD = Path("/usr/bin/python3")
+
+
+def _old_python() -> bool:
+    try:
+        done = subprocess.run([str(OLD), "-c", "import sys; print(sys.version_info < (3, 10))"],
+                              capture_output=True, text=True, check=False)
+    except OSError:
+        return False
+    return done.stdout.strip() == "True"
+
+
+@pytest.mark.skipif(not _old_python(), reason="no Python older than 3.10 at /usr/bin/python3")
+def test_runs_on_old_python(env):
+    env.write("a.py")
+    out = env.run("format", "write", {"path": "a.py"}, python=str(OLD))
+    assert "Traceback" not in out

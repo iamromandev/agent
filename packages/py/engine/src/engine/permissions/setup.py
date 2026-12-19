@@ -69,6 +69,7 @@ class Rules:
         self._save_key = save_key
         self._trust = trust
         self._project_hooks = project_hooks
+        self._project_lsp = False  # the project file starts language servers: they wait for the same trust (`hold_for_lsp`)
         self._added: list[Rule] = []  # saved with "Always here" in this run: active at once
         self._deny: tuple[tuple[Rule, Source], ...] = (*((r, "global") for r in global_file.deny), *((r, "project") for r in project_file.deny))
         self._global_allow: tuple[Rule, ...] = global_file.allow
@@ -173,10 +174,19 @@ class Rules:
         """Is the project file's content trusted (so its allow rules and hooks are active)?"""
         return self._trusted
 
+    def hold_for_lsp(self, *, untrusted: bool) -> None:
+        """The project file configures language servers, which wait for the same trust as its allow rules and hooks.
+        `untrusted`: the file's bytes are not in the trust store, so the project is not trusted until the user says yes
+        (a file with only an `lsp` key had no rules or hooks to ask about). Never makes anything trusted."""
+        with self._lock:
+            self._project_lsp = True
+            if untrusted:
+                self._trusted = False
+
     @property
     def pending_trust(self) -> bool:
-        """Does the project file hold allow rules or hooks that wait for the user's trust?"""
-        return not self._trusted and (bool(self._project.allow) or self._project_hooks)
+        """Does the project file hold allow rules, hooks or language servers that wait for the user's trust?"""
+        return not self._trusted and (bool(self._project.allow) or self._project_hooks or self._project_lsp)
 
     def deny(self, tool: str, args: Mapping[str, Any], key: str | None) -> Verdict | None:
         """A deny rule that matches, from either file. Project deny rules need no trust: they only refuse."""
@@ -298,6 +308,7 @@ class PermissionSetup:
     warnings: tuple[str, ...]
     global_data: Mapping[str, object] | None = None  # each file's parsed top-level object, for the other settings keys
     project_data: Mapping[str, object] | None = None
+    project_raw: bytes | None = None  # the project file's bytes as they were parsed: what its trust is a hash of
 
 
 _URL_HOST = re.compile(r"[a-z][a-z0-9+.-]*://[^/]*$", re.IGNORECASE)
@@ -308,7 +319,7 @@ def tool_keys(tools: Iterable[Tool | type[Tool]]) -> dict[str, str | None]:
     return {tool.name: resolve_key(tool.name, tool.grant_arg) for tool in tools}
 
 
-_RETIRED_KEYS = {"format": "format", "lsp": "check"}  # settings keys of the removed plugins -> the hook script
+_RETIRED_KEYS = {"format": "format"}  # settings keys of the removed plugins -> the hook script
 
 
 def _rule_warnings(path: Path, file: RuleFile, *, project: bool, keys: Mapping[str, str | None] | None) -> list[str]:
@@ -404,4 +415,4 @@ def prepare(
     if len(warnings) > MAX_WARNINGS:
         more = len(warnings) - MAX_WARNINGS
         warnings = [*warnings[:MAX_WARNINGS], f"and {more} more warnings"]
-    return PermissionSetup(rules, tuple(warnings), global_file.data, project_file.data)
+    return PermissionSetup(rules, tuple(warnings), global_file.data, project_file.data, raw)

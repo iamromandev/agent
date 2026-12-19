@@ -114,7 +114,7 @@ engine-check-ci: # Lint + typecheck engine without fixing anything (what CI runs
 engine-test: # Run the engine test suite
 	$(MOON) run engine:test
 
-## hooks — delegates to hooks/moon.yml (the shipped PostToolUse scripts hooks/format and hooks/check)
+## hooks — delegates to hooks/moon.yml (the shipped PostToolUse script hooks/format)
 hooks-sync: # Install the dev tools into hooks/.venv
 	$(MOON) run hooks:sync
 

@@ -15,7 +15,7 @@ monorepo, all Python 3.15.2, built on the same architecture as `exateks/auth`.
 | `apps/cli/` | `cli` | The `agent` command. `src/main.py` is the Typer entry point. Also `src/commands/`, `src/config/`, `src/terminal/` and `src/ui/` (the Textual app). |
 | `packages/py/engine/` | `engine` | The engine, with no UI code: the agent loop, tools, sessions, permissions, MCP, providers and the daemon. |
 | `packages/py/sdk/` | `sdk` | Shared code that uses only the standard library: the tool contract, guardrails, redaction, file and process helpers, and `sdk.testing`. |
-| `hooks/` | `hooks` | The shipped `PostToolUse` hook scripts `hooks/format` and `hooks/check`. |
+| `hooks/` | `hooks` | The shipped `PostToolUse` hook script `hooks/format`. |
 | `apps/api/` | `api` | A FastAPI service on Postgres through Tortoise ORM. The entry point is `src.main:app`. |
 
 Each project is self-contained, with its own `pyproject.toml`, `.venv` and `moon.yml`. The root `makefile` holds no

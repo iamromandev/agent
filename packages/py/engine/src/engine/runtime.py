@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from engine.configwatch import ConfigWatch
     from engine.hooks.runner import ProcessRunner
     from engine.hooks.setup import Hooks
+    from engine.lsp.hub import LspHub
     from engine.mcp.contract import McpConnector
     from engine.mcp.hub import McpHub
     from engine.mcp.setup import McpSetup
@@ -110,6 +111,7 @@ class Runtime:
     providers: ProvidersSetup = field(default_factory=_no_providers)  # the global `providers` key, read once at launch
     web: WebTools | None = None  # `web_fetch` and `web_search`: their clients are closed with the run
     memory: MemoryFeature | None = None  # the `memory` tool, `/memory` and the prompt index (the app and the daemon; None: off)
+    lsp: LspHub | None = None  # language servers behind write/edit results (the app only; None: off)
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
@@ -122,6 +124,8 @@ class Runtime:
         if self.checkpoints is not None:
             self.checkpoints.close()  # idempotent: the shadow folder is gone after the first call
         self.mcp.kill_all()  # a server still running means `close` never ran, and its loop is gone
+        if self.lsp is not None:
+            self.lsp.kill_all()
         if self.terminals is not None and self.terminals.names():  # none when `close` ran
             self.terminals.kill_all()
         _last_check(self.config_watch)  # what they wrote before they died
@@ -190,13 +194,15 @@ def build_runtime(
     images: bool = False,
     tasks: bool | None = None,
     memory: bool = False,
+    lsp: bool = False,
 ) -> Runtime:
     """Read the settings files once and wire the run for `workspace` (a folder).
 
     `model` (`--model`) is the model for this launch only: it beats `AGENT_MODEL` and the project's `model` key.
     `builtins` are the slash commands a custom command may not shadow. With `terminals=False` there is no
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
-    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the `tasks` tool by default. `tasks` (default: `images`) decides whether the main agent is offered the `tasks` tool (`agent run` passes False). `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`."""
+    (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the `tasks` tool by default. `tasks` (default: `images`) decides whether the main agent is offered the `tasks` tool (`agent run` passes False). `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`. `lsp=True` (the app: its main
+    agent) builds the language-server hub unless settings turn it off."""
     from sdk.guardrails.setup import prepare as prepare_guardrails
     from sdk.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
     from sdk.tools.base import ToolContext
@@ -216,6 +222,9 @@ def build_runtime(
     from engine.configwatch import Cause, ConfigWatch, WatchedSet
     from engine.hooks.runner import ProcessRunner
     from engine.hooks.setup import prepare as prepare_hooks
+    from engine.lsp.hub import LspHub
+    from engine.lsp.settings import load_settings as load_lsp_settings
+    from engine.lsp.table import read_lsp
     from engine.mcp.config import global_config_path, normalise_url
     from engine.mcp.hub import McpHub
     from engine.mcp.oauth import OAuthStore, oauth_store_path
@@ -390,6 +399,39 @@ def build_runtime(
             memory_warnings += config_watch.add_roots("memory", memory_feature.watch_folders(), "memory")
         if memory_feature is not None and not memory_feature.active:
             memory_feature = None
+        lsp_hub, lsp_warnings = None, []
+        if lsp:
+            lsp_setup = read_lsp(
+                permissions.global_data,
+                permissions.project_data,
+                root,
+                files={"global": str(global_settings_path()), "project": str(project_settings_path(root))},
+            )
+            lsp_warnings = list(lsp_setup.warnings_text)
+            if lsp_setup.enabled:
+                wait, start_wait, max_lines = load_lsp_settings(root, lsp_warnings.append)
+                project_raw = permissions.project_raw
+                if project_raw is not None and any(spec.source == "project" for spec in lsp_setup.servers):
+                    # A file with only an `lsp` key has no rules or hooks to ask about: its servers hold the project
+                    # untrusted until the user says yes (or the store already knows these bytes).
+                    rules.hold_for_lsp(untrusted=not permission_store.is_trusted(root, project_raw))
+
+                def project_active() -> bool:
+                    # The project's trust (its bytes, the same hash as its allow rules and hooks; revoked by a change
+                    # in this run; it follows the file after "Always here"). No file: nothing to have trusted.
+                    return rules.project_trusted and project_raw is not None
+
+                lsp_hub = LspHub(
+                    lsp_setup,
+                    root,
+                    guard.env.filter(os.environ),
+                    project_active=project_active,
+                    project_trustable=project_raw is not None,
+                    global_active=lambda: rules.global_active,
+                    wait=wait,
+                    start_wait=start_wait,
+                    max_lines=max_lines,
+                )
         shadow, shadow_warnings = prepare_checkpoints(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
@@ -422,7 +464,7 @@ def build_runtime(
             untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, memory=memory_feature)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, memory=memory_feature, lsp=lsp_hub)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         def recorder_factory() -> Recorder:
@@ -455,6 +497,7 @@ def build_runtime(
                 tasks=tasks_store,
                 tasks_max_parallel=settings.tasks_max_parallel,
                 memory=memory_feature,
+                lsp=lsp_hub,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs
@@ -475,6 +518,9 @@ def build_runtime(
                 shadow.close()  # the run's shadow repository is deleted
             if tasks_store is not None:
                 tasks_store.close()  # a git still running for a `tasks` copy
+            if lsp_hub is not None:
+                with contextlib.suppress(Exception):
+                    await lsp_hub.close()  # language servers: shut down, the stragglers killed with their groups
             try:
                 await mcp.close_all()  # no server process outlives the agent
             finally:
@@ -516,13 +562,14 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *web.warnings, *memory_warnings, *shadow_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *web.warnings, *memory_warnings, *shadow_warnings, *lsp_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,
             providers=providers,
             web=web,
             memory=memory_feature,
+            lsp=lsp_hub,
         )
     except BaseException:
         web.kill()

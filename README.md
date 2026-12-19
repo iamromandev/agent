@@ -121,7 +121,7 @@ cp apps/cli/.env.example apps/cli/.env
 | `AGENT_SESSIONS_DIR` | `~/.local/share/agent/sessions` | Where sessions are saved |
 | `AGENT_MCP_TIMEOUT` | `60` | Seconds before an MCP tool call gives up |
 | `AGENT_MCP_START_TIMEOUT` | `120` | Seconds an MCP server may take to start |
-| `AGENT_HOOK_FORMAT_TIMEOUT` / `AGENT_HOOK_CHECK_TIMEOUT` | `10` / `30` | Seconds one formatter / checker may run in the `hooks/format` and `hooks/check` PostToolUse scripts (see AGENTS.md) |
+| `AGENT_HOOK_FORMAT_TIMEOUT` | `10` | Seconds one formatter may run in the `hooks/format` PostToolUse script (see AGENTS.md) |
 | `AGENT_SEARCH_URL` | unset | SearXNG URL; turns on `web_search` (step 9; read at launch with `AGENT_FETCH_TIMEOUT` and `AGENT_FETCH_MAX_BYTES`) |
 | `AGENT_API_URL` | `http://localhost:8000` | API for `agent health check` |
 
@@ -221,7 +221,7 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
 | `/init` | Have the model write `AGENTS.md` for this folder |
 | `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`AGENT_MEMORY_SHARE=0` turns memory off) |
-| `/permissions`, `/guardrails`, `/hooks`, `/mcp`, `/skills` | Show the loaded rules, sandbox, hooks, MCP servers and skills |
+| `/permissions`, `/guardrails`, `/hooks`, `/lsp`, `/mcp`, `/skills` | Show the loaded rules, sandbox, hooks, language servers, MCP servers and skills |
 | `/quit` | Exit |
 
 | Key or input | What it does |
@@ -265,7 +265,7 @@ Files are read once at launch. A bad file is a warning, never a crash. Global fi
 
 - Rules: `tool`, `tool(exact value)`, `tool(prefix*)` or `mcp__<server>__*`. Deny wins over allow and also applies in plan mode. A prefix allow rule only matches plain commands (no quotes, `;`, `|`, `$(` and the like).
 - Guardrails: the agent's file tools never touch protected paths (`~/.ssh`, `.env`, `*.pem`, ...). On macOS, `bash`, terminals, hooks and MCP servers run in a sandbox that can write only to the workspace, temp and cache folders. Secret-looking variables (`*TOKEN*`, `*_KEY`, ...) are removed from their environment unless listed in `keepEnv`. Tool output is redacted for secrets.
-- Hooks run at `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop` and `SessionStart`. Exit 2 blocks (where the event allows it).
+- Hooks run at `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop` and `SessionStart`. Exit 2 blocks (where the event allows it). The shipped check hook script was removed: the engine's built-in language servers now report errors after `write` and `edit` (`/lsp` lists them). A settings file that still names it keeps running it: the command is not found (exit 127), so you get a hook-failed notice after each edit until you remove the entry.
 
 `~/.config/agent/mcp.json`:
 

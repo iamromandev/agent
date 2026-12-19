@@ -51,7 +51,7 @@ class Launch:
         self.connector = FakeConnector({"g": FakeConnection(), "p": FakeConnection()})
         self.rt: Runtime
 
-    def app(self, script: list[list[ProviderEvent | Gate]] | None = None) -> AgentApp:
+    def app(self, script: list[list[ProviderEvent | Gate]] | None = None, *, lsp: bool = False) -> AgentApp:
         self.rt = build_runtime(
             self.workspace,
             set(),
@@ -59,6 +59,7 @@ class Launch:
             provider=ScriptedProvider([]),
             catalog=FakeCatalog(),
             connector=self.connector,
+            lsp=lsp,
         )
         rt = self.rt
         return self.make_app(
@@ -72,6 +73,7 @@ class Launch:
             on_close=rt.close,
             commands=rt.commands,
             held=rt.held,
+            lsp=rt.lsp,
         )
 
 
@@ -183,17 +185,26 @@ async def test_without_a_marker_there_is_no_global_dialog(launch: Launch) -> Non
 
 async def test_a_held_provider_is_a_row_in_the_global_prompt_with_its_next_launch_note(launch: Launch) -> None:
     # Bug caught (R6, AC6): a provider held by the marker is silent, so trusting looks like it turns it on now.
+    # Also: a global language server is held with the global config but missing from this prompt, so the yes enables it unseen.
     from engine.configguard import NEXT_LAUNCH
 
     _config().mkdir(parents=True, exist_ok=True)
+    server = {"command": "/bin/sh", "extensions": [".zz"], "initialization": {"opt": "v"}}
     (_config() / "settings.json").write_text(
-        json.dumps({"providers": {"fake": {"baseURL": "http://127.0.0.1:1234/v1", "apiKeyEnv": "FAKE_KEY"}}})
+        json.dumps(
+            {
+                "providers": {"fake": {"baseURL": "http://127.0.0.1:1234/v1", "apiKeyEnv": "FAKE_KEY"}},
+                "lsp": {"servers": {"gs": server}},
+            }
+        )
     )
     GlobalMarker(marker_path()).write(["~/.config/agent/settings.json"])
-    app = launch.app()
+    app = launch.app(lsp=True)
     async with app.run_test(size=(140, 60)) as pilot:
         await until(pilot, lambda: _is_global_prompt(app))
         texts = "\n".join(str(label.render()) for label in app.screen.query("Label"))
+        assert 'lsp gs: /bin/sh  (initialization: {"opt":"v"})' in texts and "global language server" in texts
+        assert ".agent/settings.json in this folder" not in texts
         assert "provider fake: http://127.0.0.1:1234/v1 (key: FAKE_KEY)" in texts
         assert "1 global provider" in texts and NEXT_LAUNCH in texts
         await _wait_for_guard(pilot)

@@ -42,6 +42,7 @@ class PermissionTrustScreen(ModalScreen[bool]):
         rules: Sequence[Rule] = (),
         hooks: Sequence[HookEntry] = (),
         *,
+        lsp: Sequence[str] = (),
         ask: TrustAsk | None = None,
     ) -> None:
         """The project's rules and hooks, or (`ask`) a prompt whose texts were built elsewhere: the daemon's trust
@@ -51,9 +52,10 @@ class PermissionTrustScreen(ModalScreen[bool]):
         # What allows the most comes first: a bare tool, a prefix; then the exact calls, in the file's order.
         self.rules = sort_rules(rules)
         self.ask = ask
+        self.lsp = list(lsp)  # the project's language servers, as `lsp_line` shows them
 
     def compose(self) -> ComposeResult:
-        ask = self.ask or trust_lines("permission_trust", rules=self.rules, hooks=self.hooks)
+        ask = self.ask or trust_lines("permission_trust", rules=self.rules, hooks=self.hooks, lsp=self.lsp)
         with Vertical():
             yield Label(Text(ask.title, "bold"), id="title")
             for line in ask.header:

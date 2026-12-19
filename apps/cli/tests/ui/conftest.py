@@ -18,6 +18,7 @@ from engine.configwatch import Watch
 from engine.hooks.setup import Hooks
 from engine.host.port import LocalPort
 from engine.host.session import SessionHost
+from engine.lsp.hub import LspHub
 from engine.mcp.hub import McpHub
 from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
@@ -143,6 +144,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         themes: Sequence[CustomTheme] = (),
         save_theme: Callable[[str], Awaitable[None]] | None = None,
         keymap: Keymap | None = None,
+        lsp: LspHub | None = None,
     ) -> AgentApp:
         """Wired like `src.ui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -214,6 +216,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             themes=themes,
             save_theme=save_theme,
             keymap=keymap,
+            lsp=lsp,
         )
 
     return build

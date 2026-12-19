@@ -18,6 +18,7 @@ from sdk.text import escape, escape_display
 from engine.agents.loader import Agents
 from engine.configguard import ConfigGuard
 from engine.hooks.setup import Hooks
+from engine.lsp.hub import LspHub
 from engine.mcp.config import header_note, shown_url
 from engine.mcp.hub import McpHub
 from engine.mcp.names import tool_name
@@ -30,6 +31,7 @@ __all__ = [
     "agents_summary",
     "guardrails_summary",
     "hooks_summary",
+    "lsp_summary",
     "mcp_summary",
     "memory_summary",
     "permissions_summary",
@@ -140,3 +142,20 @@ def mcp_summary(mcp: McpHub | None) -> str:
         if state.status == "ready":
             lines.extend(f"  {name}" for name in dict.fromkeys(tool_name(config.name, i.name) for i in state.tools))
     return "\n".join(lines)
+
+
+def lsp_summary(hub: LspHub | None, shared: bool) -> str:
+    """`<name> (<source>) <state>[ (<root>)][: reason]` per server (a process per root), then the setup's warnings."""
+    if shared:
+        return "LSP is not available in shared sessions"
+    if hub is None:
+        return 'LSP is off ("lsp": false in settings)'
+    lines = []
+    for name, source, state, root, reason in hub.listing():
+        line = f"{escape(name)} ({source}) {state}"
+        if root is not None:
+            line += f" ({escape(root)})"
+        if reason and reason != state:
+            line += f": {escape_display(reason)}"
+        lines.append(line)
+    return "\n".join([*(lines or ["No language servers found."]), *hub.warnings])
