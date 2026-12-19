@@ -126,10 +126,11 @@ def test_ordinary_code_and_prose_pass_through() -> None:
 
 
 def test_auth_pass_changes_nothing_in_the_repository_docs(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Bug caught: the new pass redacts documentation (placeholders, examples) in the repository's own AGENTS.md and docs.
+    # Bug caught: the new pass redacts documentation (placeholders, examples) in the repository's own docs.
     root = Path(__file__).resolve().parents[5]
-    text = "\n".join(p.read_text(encoding="utf-8") for p in [root / "AGENTS.md", *sorted((root / "docs").glob("*.md"))])
-    assert "Guardrails" in text
+    docs = [root / "AGENTS.md", root / "README.md", *sorted((root / "docs").glob("*.md"))]
+    text = "\n".join(p.read_text(encoding="utf-8") for p in docs)
+    assert "## Security" in text  # the docs were really read, not an empty corpus
     with_pass = NONE.redact(text)
     monkeypatch.setattr(redact_module, "_PASSES", tuple(p for p in redact_module._PASSES if p.hint != "authorization"))
     assert NONE.redact(text) == with_pass
