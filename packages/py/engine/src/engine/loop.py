@@ -68,6 +68,7 @@ from engine.events import (
     UsageUpdate,
 )
 from engine.hooks.setup import DEFAULT_REASON, STOP_CONTINUATIONS, HookDecision, Hooks, hook_failed, notice_text
+from engine.instruction_settings import InstructionSources
 from engine.instructions import Instructions, load_instructions
 from engine.ledger import Foreign, LedgerEntry, TurnLedger
 from engine.lsp.hub import LspHub
@@ -262,8 +263,10 @@ class Agent:
         memory: MemoryFeature | None = None,
         lsp: LspHub | None = None,
         lsp_nav: bool = False,
+        instruction_sources: InstructionSources | None = None,
     ) -> None:
         self.provider = provider
+        self.instruction_sources = instruction_sources  # the `instructions` settings list; None: files only
         # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
         self.confine = confine
         self.subagent_label = subagent_label  # what the approval dialog calls this child; default: `subagent`
@@ -451,9 +454,9 @@ class Agent:
         return total + message_tokens(note) if note is not None else total
 
     def instructions(self) -> Instructions:
-        """The AGENTS.md files as they are on disk now, fitted to this model's window; remembered for `estimate`."""
+        """The instruction files as they are on disk now, fitted to this model's window; remembered for `estimate`."""
         budget = int(self.instructions_share * self.provider.context_window)
-        self._loaded = loaded = load_instructions(self.ctx.workspace, budget, guard_of(self.ctx).paths)
+        self._loaded = loaded = load_instructions(self.ctx.workspace, budget, guard_of(self.ctx).paths, self.instruction_sources)
         return loaded
 
     def forget_instructions_notice(self) -> None:

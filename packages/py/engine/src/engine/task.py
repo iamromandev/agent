@@ -112,6 +112,7 @@ class TaskTool(Tool):
             compact_at=parent.compact_at,
             compact_keep_turns=parent.compact_keep_turns,
             instructions_share=parent.instructions_share,
+            instruction_sources=parent.instruction_sources,
             role="task",
             vision=parent.vision,  # one answer per model, shared: a pinned child's model is asked about by name
             rules=parent.rules,  # one set of rules for both: a deny on `read` stops the subagent too

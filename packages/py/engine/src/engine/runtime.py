@@ -222,6 +222,7 @@ def build_runtime(
     from engine.configwatch import Cause, ConfigWatch, WatchedSet
     from engine.hooks.runner import ProcessRunner
     from engine.hooks.setup import prepare as prepare_hooks
+    from engine.instruction_settings import InstructionSources
     from engine.lsp.hub import LspHub
     from engine.lsp.settings import load_settings as load_lsp_settings
     from engine.lsp.table import read_lsp
@@ -388,6 +389,10 @@ def build_runtime(
         )
         if global_held:
             permissions.rules.disable_global(until_trusted=True)
+        instruction_sources = InstructionSources(
+            global_settings=global_settings_path(), project_settings=project_settings_path(root)
+        )
+        instruction_warnings = instruction_sources.entries()[1]  # said once at launch; later ones ride on the notice
         # Hooks too: both files already parsed; project hooks stay off until the same trust as the allow rules.
         hook_runner = ProcessRunner(root, guard, config_watch)
         hooks = prepare_hooks(permissions, root, hook_runner)
@@ -499,6 +504,7 @@ def build_runtime(
                 memory=memory_feature,
                 lsp=lsp_hub,
                 lsp_nav=lsp_hub is not None,
+                instruction_sources=instruction_sources,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs
@@ -563,7 +569,7 @@ def build_runtime(
             global_held=global_held,
             held=held,
             model_notices=model_notices,
-            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *web.warnings, *memory_warnings, *shadow_warnings, *lsp_warnings),
+            warnings=(*permissions.warnings, *agents.warnings, *providers.warnings, *model_warnings, *guard.warnings, *hooks.warnings, *web.warnings, *memory_warnings, *shadow_warnings, *lsp_warnings, *instruction_warnings),
             close=close,
             paste=paste,
             tasks=tasks_store,

@@ -29,6 +29,7 @@ from engine.approval import ApprovalRequest, Approver, Choice, Decision
 from engine.checkpoints.git import find_git
 from engine.checkpoints.store import CheckpointStore
 from engine.hooks.setup import Hooks
+from engine.instruction_settings import InstructionSources
 from engine.loop import Agent
 from engine.tasks.runner import TasksTool
 from engine.tasks.worktree import WorktreeStore
@@ -145,6 +146,7 @@ def _world(
     gate_at: int = 0,
     max_steps: int = 15,
     checkpoints: CheckpointStore | None = None,
+    instruction_sources: InstructionSources | None = None,
 ) -> tuple[Agent, JobProvider, WorktreeStore, TasksTool]:
     env = dict(os.environ)
     git = find_git(env, repo)
@@ -165,6 +167,7 @@ def _world(
         agents=agents,
         hooks=hooks if hooks is not None else Hooks.empty(),
         checkpoints=checkpoints,
+        instruction_sources=instruction_sources,
     )
     tool = next(t for t in agent.tools if isinstance(t, TasksTool))
     return agent, provider, store, tool
@@ -182,6 +185,26 @@ def _applied_world(
         shadow = CheckpointStore(repo, tmp_path / "data" / "checkpoints", Guardrails.off(repo), dict(os.environ))
     agent, _, store, _ = _world(tmp_path, repo, jobs, chooser, checkpoints=shadow)
     return agent, store
+
+
+async def test_a_job_agent_gets_the_parents_instruction_sources_and_its_own_worktree(
+    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import engine.loop
+
+    sources = InstructionSources(global_settings=tmp_path / "g.json", project_settings=tmp_path / "p.json")
+    children: list[Agent] = []
+
+    class Spy(Agent):
+        def __init__(self, *args, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            children.append(self)
+
+    monkeypatch.setattr(engine.loop, "Agent", Spy)
+    agent, _, _, _ = _world(tmp_path, repo, [_job("look")], ChoosingApprover(), instruction_sources=sources)
+    await agent.run_turn("go", lambda e: None)
+    assert [c.instruction_sources for c in children] == [sources]
+    assert children[0].ctx.workspace != repo
 
 
 async def test_no_question_is_asked_when_no_job_changed_a_file(tmp_path: Path, repo: Path) -> None:
