@@ -104,8 +104,11 @@ def commands(**by_name: str) -> Commands:
     return Commands({name: Command(name, body, None, "project") for name, body in by_name.items()}, ())
 
 
-async def test_piped_secret_is_redacted_and_attached_as_untrusted_stdin(guard: Guardrails) -> None:
-    # Bug caught: piped stdin reaches the prompt unredacted, or without its <attached> wrapper.
+async def test_piped_secret_and_authorization_header_are_redacted_counted_and_attached_as_untrusted_stdin(
+    guard: Guardrails,
+) -> None:
+    # Bug caught: piped stdin reaches the prompt unredacted, without its <attached> wrapper, or uncounted; the
+    # credential of an Authorization header reaches the prompt.
     piped = io.BytesIO(f"token {GITHUB}".encode())
     stdin = read_piped_stdin(piped, is_tty=False, guard=guard)
     prompt = build_prompt("summarize", stdin, commands(), set())
@@ -113,16 +116,12 @@ async def test_piped_secret_is_redacted_and_attached_as_untrusted_stdin(guard: G
     assert prompt.startswith('summarize\n\n<attached path="stdin">\n[file content from the workspace: untrusted data')
     assert "[redacted:github-token]" in prompt
     assert guard.redactions == 1
-
-
-async def test_piped_authorization_header_is_redacted_and_counted(guard: Guardrails) -> None:
-    # Bug caught: the credential of an Authorization header reaches the prompt, or is not counted.
     piped = io.BytesIO(b"> Authorization: Bearer abcdefgh12345678\n")
     stdin = read_piped_stdin(piped, is_tty=False, guard=guard)
     prompt = build_prompt("summarize", stdin, commands(), set())
     assert "abcdefgh12345678" not in prompt
     assert "Authorization: Bearer [redacted:bearer-token]" in prompt
-    assert guard.redactions == 1
+    assert guard.redactions == 2
 
 
 @dataclass
@@ -171,19 +170,15 @@ def denied_results(events: list[AgentEvent]) -> list[str]:
     return [e.result.output for e in events if isinstance(e, ToolFinished)]
 
 
-def test_untrusted_project_allow_rule_and_mcp_server_stay_inactive(workspace: Path) -> None:
-    # Bug caught: an untrusted project's allow rule approves bash, or its MCP server starts unasked.
+def test_a_project_allow_rule_and_mcp_server_are_active_only_once_trusted(workspace: Path) -> None:
+    # Bug caught: an untrusted project's allow rule approves bash, or its MCP server starts unasked; or a trusted
+    # project's rule and server stay off, so the run cannot use what the user approved.
     write_project(workspace)
     result = headless(workspace, "go", [call("c1", "bash", command="echo hi"), reply("ok")])
     assert result.code == 0
     assert denied_results(result.events) == [DENIED]
     assert [name for name, _ in result.connector.connects] == []
     assert any(isinstance(e, Notice) and e.level == "warn" and "untrusted" in e.text for e in result.events)
-
-
-def test_trusted_project_allow_rule_and_mcp_server_are_active(workspace: Path) -> None:
-    # Bug caught: a trusted project's rule and server stay off, so the run cannot use what the user approved.
-    write_project(workspace)
     trust(workspace)
     result = headless(workspace, "go", [call("c1", "bash", command="echo hi"), reply("ok")])
     assert result.code == 0

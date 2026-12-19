@@ -498,6 +498,7 @@ def build_runtime(
                 tasks_max_parallel=settings.tasks_max_parallel,
                 memory=memory_feature,
                 lsp=lsp_hub,
+                lsp_nav=lsp_hub is not None,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs

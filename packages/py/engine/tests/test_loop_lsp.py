@@ -62,7 +62,9 @@ def hub_of(tmp_path: Path, workspace: Path, *, wait: float = 3) -> LspHub:
     return LspHub(LspSetup(True, False, (spec,), ()), workspace, dict(os.environ), project_active=lambda: True, project_trustable=True, global_active=lambda: True, wait=wait, start_wait=5, max_lines=20)
 
 
-def agent_of(ctx: ToolContext, script: Script, hub: LspHub | None, *, role: Literal["main", "task"] = "main", subagent: str = "") -> Agent:
+def agent_of(
+    ctx: ToolContext, script: Script, hub: LspHub | None, *, role: Literal["main", "task"] = "main", subagent: str = "", nav: bool = False
+) -> Agent:
     agent = Agent(
         ScriptedProvider(script, context_window=100_000),
         default_tools(),
@@ -72,6 +74,7 @@ def agent_of(ctx: ToolContext, script: Script, hub: LspHub | None, *, role: Lite
         today=lambda: date(2026, 11, 14),
         recorder=MemoryRecorder(),
         lsp=hub,
+        lsp_nav=nav,
         role=role,
         subagent=subagent,
     )
@@ -148,10 +151,19 @@ def test_only_the_app_main_agent_has_a_hub(ctx: ToolContext, workspace: Path, tm
     assert agent_of(ctx, [], hub).lsp is hub
     assert agent_of(ctx, [], hub, role="task").lsp is None  # `task` and `tasks` children
     assert agent_of(ctx, [], hub, subagent="custom").lsp is None
+    # ... and the `lsp` tool follows the hub: only the main agent that was given one, and asked for the tool, has it
+    names = {
+        "main": [t.name for t in agent_of(ctx, [], hub, nav=True).tools],
+        "no nav": [t.name for t in agent_of(ctx, [], hub).tools],
+        "no hub": [t.name for t in agent_of(ctx, [], None, nav=True).tools],
+        "task": [t.name for t in agent_of(ctx, [], hub, role="task", nav=True).tools],
+        "custom": [t.name for t in agent_of(ctx, [], hub, subagent="custom", nav=True).tools],
+    }
+    assert {key: "lsp" in found for key, found in names.items()} == {"main": True, "no nav": False, "no hub": False, "task": False, "custom": False}
     # ... and a runtime built without `lsp=True` (the daemon, `agent run`) has no hub at all
     rt = build_runtime(workspace, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog(["x"]))
     asyncio.run(rt.close())
-    assert rt.lsp is None
+    assert rt.lsp is None and not any(t.name == "lsp" for t in rt.agent_factory(RecordingApprover()).tools)
 
 
 @pytest.mark.parametrize("how", ["none", "stored", "always-here-untrusted", "accepted-then-always-here"])
@@ -181,6 +193,7 @@ async def test_a_project_server_starts_only_with_project_trust(
     agent.set_mode(Mode.EDITS)
     try:
         assert agent.lsp is rt.lsp and rt.lsp is not None
+        assert any(t.name == "lsp" for t in agent.tools)  # the runtime offers the tool when it built the hub
         assert ("mine" in [s.name for s in rt.lsp.untrusted_project()]) is not stored  # what the prompt lists
         rules = rt.permissions.rules
         assert rules.pending_trust is not stored

@@ -84,6 +84,7 @@ from engine.task import TaskTool
 from engine.tasks.runner import TasksTool
 from engine.tasks.worktree import WorktreeStore
 from engine.todo import INTERRUPTED, NOT_COMPLETED, SKIPPED, TodoItem, active, current_todos, render_note
+from engine.tools.lsp import LspTool
 from engine.tools.skill import SkillTool
 from engine.turn_diff import DiffItem, FileDiff, TurnDiff, build_diff, load_file
 from engine.undo import (
@@ -260,6 +261,7 @@ class Agent:
         tasks_max_parallel: int = 4,
         memory: MemoryFeature | None = None,
         lsp: LspHub | None = None,
+        lsp_nav: bool = False,
     ) -> None:
         self.provider = provider
         # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
@@ -288,6 +290,8 @@ class Agent:
         self.rules = rules if rules is not None else Rules.empty()  # not part of `Grants`: `reset()` leaves it alone
         self.role = role
         self.tools = list(tools)
+        if self.lsp is not None and lsp_nav:  # the navigation tool: the app's main agent, where the hub is
+            self.tools.append(LspTool(self.lsp))
         if task_tools is not None and role == "main":
             self.tools.append(TaskTool(self, list(task_tools), task_max_steps, agents))
         if tasks is not None and role == "main" and not subagent:

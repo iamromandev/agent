@@ -7,12 +7,13 @@ import asyncio
 import contextlib
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Literal
 
 from sdk.programs import inside
 from sdk.text import escape_display
 
 from engine.lsp.render import Rendered, fit, render
-from engine.lsp.server import Diagnostic, LspServer
+from engine.lsp.server import Diagnostic, Failed, LspServer
 from engine.lsp.table import LspSetup, ServerSpec
 
 OTHER_FILES = 5  # files besides the written one that a `write` shows errors for
@@ -110,6 +111,78 @@ class LspHub:
             if block is not None:
                 blocks.append(block)
         return fit(blocks, budget)
+
+    async def navigate(
+        self,
+        action: Literal["def", "refs", "symbols"],
+        path: Path | None,
+        text: str | None,
+        method: str,
+        params: Mapping[str, object],
+        warn: Callable[[str], None],
+    ) -> tuple[str, object] | str:
+        """The raw answer of the first server (table order) for `path`'s extension that has the `action` capability,
+        as (server name, result), or the error text. `symbols` (no path) uses the workspace root and starts an idle
+        server only when the workspace has a file of its extensions. A server that is not trusted or was withdrawn is
+        never started. Never raises but for a cancel."""
+        if path is None:
+            suffix, candidates = "", list(self._setup.servers)
+        else:
+            suffix = path.suffix.lower()
+            candidates = [s for s in self._setup.servers if suffix in s.extensions]
+            if not candidates:
+                return f"no language server for {escape_display(suffix) or 'this file'} (see /lsp)"
+        failures: list[str] = []
+        for spec in candidates:
+            name = escape_display(spec.name)
+            root = self._workspace if path is None else self.root_for(spec, path)
+            if root is None:
+                continue
+            if not self._active(spec):
+                reason = self._withdrawn.get(spec.name, "untrusted")
+                failures.append(f"{name} is not available: {escape_display(reason)}")
+                continue
+            key = (spec.name, root)
+            lock = self._locks.setdefault(key, asyncio.Lock())
+            async with lock:
+                if not self._active(spec):  # withdrawn (or no longer trusted) while it waited for the lock
+                    failures.append(f"{name} is not available: {escape_display(self._withdrawn.get(spec.name, 'untrusted'))}")
+                    continue
+                server = self._servers.get(key)
+                if path is None and (server is None or server.state == "idle") and not self._has_files(spec):
+                    continue  # nothing for it to index: it is not created, let alone started, for this
+                if server is None:
+                    server = self._servers[key] = LspServer(spec, root, self._env)
+                fail = await server.ensure(wait=self._wait, start_wait=self._start_wait)
+                if fail is None and action in server.caps:
+                    if path is None or text is None:
+                        found = await server.request(method, params, wait=self._wait, start_wait=self._start_wait)
+                    else:
+                        found = await server.navigate(path, text, method, params, wait=self._wait, start_wait=self._start_wait)
+                    fail = found if isinstance(found, Failed) else None
+                    if fail is None:
+                        self._tell(spec.name, server, warn)
+                        return name, found
+            self._tell(spec.name, server, warn)
+            if fail is not None:
+                if server.state == "exited" and server.reason:
+                    failures.append(f"{name} is broken: {escape_display(server.reason)} (see /lsp)")
+                else:
+                    failures.append(f"{name} {fail.reason}")
+                if action in server.caps:
+                    return failures[-1]
+        if failures:
+            return failures[0]
+        words = {"def": "definition", "refs": "references", "symbols": "symbols"}[action]
+        if path is None:
+            return f"no language server supports {words}"
+        return f"no language server for {escape_display(suffix)} supports {words}"
+
+    def _has_files(self, spec: ServerSpec) -> bool:
+        names = self.files() if self.files is not None else None
+        if names is None:
+            return True
+        return any(Path(name).suffix.lower() in spec.extensions for name in names)
 
     def _merge(self, name: str, files: Sequence[tuple[Path, list[Diagnostic]]]) -> Rendered | None:
         """One block for one server: each file's lines under its own path, the file's own first."""

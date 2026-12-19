@@ -113,6 +113,7 @@ class LspServer:
         self._next_id = 0
         self._pending: dict[int, asyncio.Future[object]] = {}
         self._pull = False
+        self.caps: frozenset[str] = frozenset()  # navigation: "def", "refs", "symbols", known once initialized
         self._versions: dict[str, int] = {}
         # resolved path of a file this server was sent -> (version, diagnostics, arrival number)
         self._published: dict[str, tuple[object, list[Diagnostic], int]] = {}
@@ -177,8 +178,10 @@ class LspServer:
                         "textDocument": {
                             "publishDiagnostics": {"versionSupport": True},
                             "diagnostic": {"dynamicRegistration": False},
+                            "definition": {"linkSupport": True},
+                            "references": {},
                         },
-                        "workspace": {"configuration": True},
+                        "workspace": {"configuration": True, "symbol": {}},
                         "window": {"workDoneProgress": True},
                     },
                 },
@@ -188,6 +191,9 @@ class LspServer:
             return
         caps = result.get("capabilities") if isinstance(result, dict) else None
         self._pull = isinstance(caps, dict) and bool(caps.get("diagnosticProvider"))
+        if isinstance(caps, dict):
+            names = (("definitionProvider", "def"), ("referencesProvider", "refs"), ("workspaceSymbolProvider", "symbols"))
+            self.caps = frozenset(short for key, short in names if caps.get(key) not in (None, False))
         if self._dead():
             return
         self._notify("initialized", {})
@@ -299,6 +305,29 @@ class LspServer:
     async def diagnostics(self, path: Path, text: str, *, wait: float, start_wait: float) -> list[Diagnostic] | None:
         found = await self._attempt(lambda limit: self._collect(path, text, limit), wait, start_wait)
         return None if isinstance(found, Failed) else found
+
+    async def navigate(
+        self, path: Path, text: str, method: str, params: Mapping[str, object], *, wait: float, start_wait: float
+    ) -> object | Failed:
+        """The raw result of one navigation request for `path` (its current `text` is synced first), or why there is
+        none. Never raises but for a cancel."""
+        return await self._attempt(lambda limit: self._navigate(path, text, method, params), wait, start_wait)
+
+    async def request(self, method: str, params: Mapping[str, object], *, wait: float, start_wait: float) -> object | Failed:
+        """A request that belongs to no file (`workspace/symbol`): the raw result, or why there is none."""
+        return await self._attempt(lambda limit: self._request(method, params), wait, start_wait)
+
+    async def ensure(self, *, wait: float, start_wait: float) -> Failed | None:
+        """Start the server when idle (so `caps` is known); why it is unusable, or None."""
+        found = await self._attempt(self._nothing, wait, start_wait)
+        return found if isinstance(found, Failed) else None
+
+    async def _nothing(self, limit: float) -> None:
+        return None
+
+    async def _navigate(self, path: Path, text: str, method: str, params: Mapping[str, object]) -> object:
+        self._sync(path, text)
+        return await self._request(method, params)
 
     def others(self, path: Path, limit: int = 5) -> list[tuple[Path, list[Diagnostic]]]:
         """The other files this server was sent whose latest diagnostics hold errors (only those), sorted by path,
