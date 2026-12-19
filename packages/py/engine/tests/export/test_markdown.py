@@ -23,17 +23,14 @@ def test_the_redaction_note_is_in_the_first_ten_lines_and_turns_are_numbered() -
     assert [line for line in lines if line.startswith("## ")] == ["## Turn 1", "## Turn 2"]
 
 
-def test_a_hostile_title_is_shown_literally() -> None:
-    # Bug caught: a title makes a link, live HTML or hidden bidi text in the header.
+def test_a_hostile_title_model_or_usage_name_is_shown_literally_in_the_header() -> None:
+    # Bug caught: a title makes a link, live HTML or hidden bidi text in the header; a model name from a record
+    # starts live HTML or a link in the header list.
     out = render_markdown(doc(ExportMessage("user", "q"), title="[x](http://evil) <img src=x> a‮b"))
     heading = out.split("\n")[0]
     assert "‮" not in out
     assert "\\[x\\]\\(http://evil\\)" in heading and "\\<img src=x\\>" in heading
     assert "\\u202e" in heading
-
-
-def test_hostile_model_and_usage_names_in_the_header_are_inert() -> None:
-    # Bug caught: a model name from a record starts live HTML or a link in the header list.
     usage = {"<b>x</b>[l](http://e)": ModelUsage(calls=1, input_tokens=1, output_tokens=1)}
     out = render_markdown(doc(ExportMessage("user", "q"), usage=usage))
     header = "\n".join(out.split("\n")[:14])

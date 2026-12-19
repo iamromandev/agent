@@ -62,6 +62,8 @@ from engine.host.events import (
 )
 from engine.host.port import LocalPort
 from engine.host.session import TASKS_APPLY_RUNNING, SendResult, SessionHost, uninterrupted
+from engine.lsp.hub import LspHub
+from engine.lsp.lines import lsp_line
 from engine.mcp.hub import HubEvent, McpHub
 from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
@@ -194,7 +196,7 @@ def help_text(keymap: Keymap) -> str:
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
         "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
         "/mcp MCP servers and their tools · /permissions saved permission rules · "
-        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
     )
 
 
@@ -262,6 +264,7 @@ class AgentApp(App[None]):
         on_close: Callable[[], Awaitable[None]] | None = None,
         terminals: TerminalManager | None = None,
         mcp: McpHub | None = None,
+        lsp: LspHub | None = None,
         mcp_trust: Callable[[], None] | None = None,
         permission_warnings: Sequence[str] = (),
         commands: Commands | None = None,
@@ -299,6 +302,7 @@ class AgentApp(App[None]):
         self._on_close = on_close
         self.terminals = terminals
         self.mcp = mcp
+        self.lsp = lsp  # the language servers (None: off, or --shared, where there are none)
         self._mcp_trust = mcp_trust  # remembers that the user trusted the project's servers
         self._permission_warnings = (*permission_warnings, *self.keymap.warnings)  # the key warnings show with the rest
         self.prefs = prefs  # the `tui` key of the settings files (None: none were read)
@@ -648,6 +652,7 @@ class AgentApp(App[None]):
             or self.permissions.untrusted_allow
             or self.hooks.untrusted()
             or (self.mcp is not None and self.mcp.untrusted("project"))
+            or (self.lsp is not None and self.lsp.untrusted_project())
             or self._global_waiting()
         ):
             self.run_worker(self._ask_trust(), group="trust")
@@ -684,6 +689,7 @@ class AgentApp(App[None]):
             marker,
             deny=self.permissions.global_deny,
             held=self._held,
+            lsp=[lsp_line(s) for s in self.lsp.untrusted_global()] if self.lsp is not None else [],
         )
         trusted = await self.push_screen_wait(screen)
         # the marker is removed (and the store written) off the event loop
@@ -702,10 +708,11 @@ class AgentApp(App[None]):
         yes turns them on."""
         rules = self.permissions.untrusted_allow
         hooks = self.hooks.untrusted()
-        if not rules and not hooks:
+        servers = self.lsp.untrusted_project() if self.lsp is not None else []
+        if not rules and not hooks and not servers:
             return
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
-        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks))
+        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, lsp=[lsp_line(s) for s in servers]))
         outcome = await asyncio.to_thread(  # writes the trust store: not on the event loop
             apply_trust,
             "permission_trust",
@@ -713,6 +720,7 @@ class AgentApp(App[None]):
             permissions=self.permissions,
             has_rules=bool(rules),
             has_hooks=bool(hooks),
+            has_lsp=bool(servers),
         )
         await self._show_trust(outcome)
 
@@ -1657,6 +1665,8 @@ class AgentApp(App[None]):
                 await transcript.add_notice("info", info.guardrails_summary(self.guard, self.config_guard))
             case "/hooks":
                 await transcript.add_notice("info", info.hooks_summary(self.hooks))
+            case "/lsp":
+                await transcript.add_notice("info", info.lsp_summary(self.lsp, self.shared))
             case "/memory" if self.memory is not None:  # off (share 0): no such command, a custom one may use the name
                 await self._memory_command(rest)
             case "/providers":

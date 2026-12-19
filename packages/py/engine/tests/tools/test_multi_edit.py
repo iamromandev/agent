@@ -46,36 +46,28 @@ async def test_invalid_arguments_are_refused_and_name_the_first_bad_entry(ctx: T
     assert _snapshot(workspace) == before
 
 
-async def test_entries_that_together_build_a_redaction_placeholder_are_refused_and_nothing_is_written(
+async def test_entries_that_build_a_redaction_placeholder_are_refused_and_nothing_is_written(
     ctx: ToolContext, workspace: Path
 ) -> None:
-    # Bug caught: two entries that are each fine alone building a placeholder that one edit would refuse.
-    (workspace / "a.py").write_text("pX\n")
-    before = _snapshot(workspace)
-    edits = [_edit("a.py", "p", "[redacted:op"), _edit("a.py", "X", "enai]")]
+    # Bug caught: two entries that are each fine alone building a placeholder that one edit would refuse; or the
+    # check comparing how many placeholders the file had and has, so an entry that removed one that was already
+    # there let two later entries build a new one over real text.
+    build = [_edit("a.py", "p", "[redacted:op"), _edit("a.py", "X", "enai]")]
+    for content, edits in (
+        ("pX\n", build),
+        ("[redacted:openai]\npX\n", [_edit("a.py", "[redacted:openai]\n", ""), *build]),
+    ):
+        (workspace / "a.py").write_text(content)
+        before = _snapshot(workspace)
 
-    result = await _run(ctx, {"edits": edits})
+        result = await _run(ctx, {"edits": edits})
 
-    assert isinstance(result, ToolResult) and result.is_error
-    assert result.summary == "edit 2: redaction placeholder"
-    assert result.output.startswith("edit 2 (a.py): new_string would add the text '[redacted:")
-    assert _snapshot(workspace) == before
-
-
-async def test_entries_that_remove_a_placeholder_and_build_another_are_refused_and_nothing_is_written(
-    ctx: ToolContext, workspace: Path
-) -> None:
-    # Bug caught: the check comparing how many placeholders the file had and has, so an entry that removed one that
-    # was already there let two later entries build a new one over real text.
-    (workspace / "a.py").write_text("[redacted:openai]\npX\n")
-    before = _snapshot(workspace)
-    edits = [_edit("a.py", "[redacted:openai]\n", ""), _edit("a.py", "p", "[redacted:op"), _edit("a.py", "X", "enai]")]
-
-    result = await _run(ctx, {"edits": edits})
-
-    assert isinstance(result, ToolResult) and result.is_error
-    assert result.summary == "edit 3: redaction placeholder"
-    assert _snapshot(workspace) == before
+        case = f"{len(edits)} entries"
+        assert isinstance(result, ToolResult) and result.is_error, case
+        assert result.summary == f"edit {len(edits)}: redaction placeholder", case
+        if len(edits) == 2:
+            assert result.output.startswith("edit 2 (a.py): new_string would add the text '[redacted:"), case
+        assert _snapshot(workspace) == before, case
 
 
 async def test_a_file_changed_after_the_check_is_refused_and_no_file_is_written(ctx: ToolContext, workspace: Path) -> None:

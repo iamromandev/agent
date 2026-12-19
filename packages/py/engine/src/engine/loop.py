@@ -16,6 +16,7 @@ from typing import Any, Literal
 from sdk.guardrails.paths import strip_firmlink
 from sdk.guardrails.redact import drop_partial_tail
 from sdk.guardrails.setup import REDACTION_FAILED, guard_of
+from sdk.programs import read_nofollow
 from sdk.provider import (
     Done,
     Image,
@@ -69,6 +70,7 @@ from engine.events import (
 from engine.hooks.setup import DEFAULT_REASON, STOP_CONTINUATIONS, HookDecision, Hooks, hook_failed, notice_text
 from engine.instructions import Instructions, load_instructions
 from engine.ledger import Foreign, LedgerEntry, TurnLedger
+from engine.lsp.hub import LspHub
 from engine.memory.feature import MemoryFeature
 from engine.mode import Mode
 from engine.permissions.config import agent_config_files
@@ -82,6 +84,7 @@ from engine.task import TaskTool
 from engine.tasks.runner import TasksTool
 from engine.tasks.worktree import WorktreeStore
 from engine.todo import INTERRUPTED, NOT_COMPLETED, SKIPPED, TodoItem, active, current_todos, render_note
+from engine.tools.lsp import LspTool
 from engine.tools.skill import SkillTool
 from engine.turn_diff import DiffItem, FileDiff, TurnDiff, build_diff, load_file
 from engine.undo import (
@@ -210,6 +213,17 @@ def _relative_parts(path: Path, folder: Path) -> tuple[str, ...] | None:
     return tuple(parts[len(base) :]) if parts[: len(base)] == base else None
 
 
+_SOURCE_LIMIT = 2 * 1024 * 1024
+
+
+def _read_source(path: Path) -> str | None:
+    """A file's text for a language server, or None when it cannot be read as UTF-8 within the size limit (or is a link)."""
+    try:
+        return read_nofollow(path, _SOURCE_LIMIT).decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 class Agent:
     def __init__(
         self,
@@ -246,6 +260,8 @@ class Agent:
         tasks: WorktreeStore | None = None,
         tasks_max_parallel: int = 4,
         memory: MemoryFeature | None = None,
+        lsp: LspHub | None = None,
+        lsp_nav: bool = False,
     ) -> None:
         self.provider = provider
         # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
@@ -260,6 +276,8 @@ class Agent:
         self.watch: Watch = watch if watch is not None else NullWatch()
         # Built-in memory (its prompt index and the reload at every reset): also the main agent only.
         self.memory = memory if role == "main" and not subagent else None
+        # Language-server errors after a write/edit: the app's main agent only (a child, the daemon and `agent run` get none).
+        self.lsp = lsp if role == "main" and not subagent else None
         self.vision = vision  # whether the model has vision; None: never (the callers ask it before they send images)
         self.subagent = subagent  # the custom agent this child runs, "" otherwise
         self.role_prompt = role_prompt  # a custom child's own system prompt, in place of the research role
@@ -272,6 +290,8 @@ class Agent:
         self.rules = rules if rules is not None else Rules.empty()  # not part of `Grants`: `reset()` leaves it alone
         self.role = role
         self.tools = list(tools)
+        if self.lsp is not None and lsp_nav:  # the navigation tool: the app's main agent, where the hub is
+            self.tools.append(LspTool(self.lsp))
         if task_tools is not None and role == "main":
             self.tools.append(TaskTool(self, list(task_tools), task_max_steps, agents))
         if tasks is not None and role == "main" and not subagent:
@@ -1260,6 +1280,13 @@ class Agent:
             if edited:
                 for target in targets:
                     self._undo.after(target)
+        if self.lsp is not None and edited and cancel is None:
+            try:
+                result = await self._diagnostics(targets, call.name, result, emit)
+            except asyncio.CancelledError as exc:  # Esc while a server answers: the file was written, keep the result
+                cancel = exc
+            except Exception as exc:  # a broken server step never costs the result the tool produced
+                emit(Notice("warn", self._redact_hook_text(f"lsp failed: {escape(str(exc))[:200]}") or "lsp failed (its text was withheld)"))
         self._record(
             Message("tool", result.output, tool_call_id=call.id, name=call.name, images=result.images),
             ToolMeta(label, result.summary)
@@ -1271,6 +1298,37 @@ class Agent:
             emit(TodosChanged(self.todos))
         if cancel is not None:
             raise cancel
+
+    async def _diagnostics(self, targets: Sequence[Path], tool: str, result: ToolResult, emit: EventSink) -> ToolResult:
+        """The language servers' errors for the files a write/edit/multi_edit just changed, appended to the result
+        (redacted; the tool's own text is never cut for them: they get what is left of the output limit)."""
+        assert self.lsp is not None
+
+        def warn(text: str) -> None:
+            emit(Notice("warn", self._redact_hook_text(text) or "lsp: its text was withheld (redaction failed)"))
+
+        output = result.output
+        for target in targets:
+            text = await asyncio.to_thread(_read_source, target)
+            if text is None:
+                continue
+            budget = TOOL_OUTPUT_LIMIT - len(output) - 2
+            block = await self.lsp.block(target, text, warn, budget, others=tool == "write")
+            if not block:
+                continue
+            guard = guard_of(self.ctx)
+            try:
+                block, count = guard.redactor.redact(block)
+            except Exception:  # fail closed: nothing of it, and one warning
+                emit(Notice("warn", "lsp: diagnostics were withheld (redaction failed)"))
+                continue
+            guard.redactions += count
+            if len(block) > budget:  # a replacement longer than what it replaced: the limit holds
+                continue
+            output = f"{output}\n\n{block}"
+        if output == result.output:
+            return result
+        return dataclasses.replace(result, output=output, display=None)
 
     def _shown(self, path: Path) -> str:
         """A file's path in a message: relative to the workspace when it is inside it, else absolute."""

@@ -121,7 +121,7 @@ cp apps/cli/.env.example apps/cli/.env
 | `AGENT_SESSIONS_DIR` | `~/.local/share/agent/sessions` | Where sessions are saved |
 | `AGENT_MCP_TIMEOUT` | `60` | Seconds before an MCP tool call gives up |
 | `AGENT_MCP_START_TIMEOUT` | `120` | Seconds an MCP server may take to start |
-| `AGENT_HOOK_FORMAT_TIMEOUT` / `AGENT_HOOK_CHECK_TIMEOUT` | `10` / `30` | Seconds one formatter / checker may run in the `hooks/format` and `hooks/check` PostToolUse scripts (see AGENTS.md) |
+| `AGENT_HOOK_FORMAT_TIMEOUT` | `10` | Seconds one formatter may run in the `hooks/format` PostToolUse script (see AGENTS.md) |
 | `AGENT_SEARCH_URL` | unset | SearXNG URL; turns on `web_search` (step 9; read at launch with `AGENT_FETCH_TIMEOUT` and `AGENT_FETCH_MAX_BYTES`) |
 | `AGENT_API_URL` | `http://localhost:8000` | API for `agent health check` |
 
@@ -221,7 +221,7 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
 | `/init` | Have the model write `AGENTS.md` for this folder |
 | `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`AGENT_MEMORY_SHARE=0` turns memory off) |
-| `/permissions`, `/guardrails`, `/hooks`, `/mcp`, `/skills` | Show the loaded rules, sandbox, hooks, MCP servers and skills |
+| `/permissions`, `/guardrails`, `/hooks`, `/lsp`, `/mcp`, `/skills` | Show the loaded rules, sandbox, hooks, language servers, MCP servers and skills |
 | `/quit` | Exit |
 
 | Key or input | What it does |
@@ -240,11 +240,11 @@ The model can use the terminal pane too: `term_start` and `term_stop` (both need
 
 ### 9. Configure (optional)
 
-Files are read once at launch. A bad file is a warning, never a crash. Global files are in `~/.config/agent/` (or `$XDG_CONFIG_HOME/agent/`), project files in the launch folder's `.agent/`. Project allow rules, hooks and MCP servers (`.agent/settings.json`, `.agent/mcp.json`) stay off until you trust that exact file content in a prompt at launch. The choice is remembered per folder in `~/.local/share/agent/permission-trust.json` and `mcp-trust.json`, so editing the file asks again.
+Files are read once at launch. A bad file is a warning, never a crash. Global files are in `~/.config/agent/` (or `$XDG_CONFIG_HOME/agent/`), project files in the launch folder's `.agent/`. Project allow rules, hooks, language servers and MCP servers (`.agent/settings.json`, `.agent/mcp.json`) stay off until you trust that exact file content in a prompt at launch. The choice is remembered per folder in `~/.local/share/agent/permission-trust.json` and `mcp-trust.json`, so editing the file asks again.
 
 | File | What it holds |
 | --- | --- |
-| `settings.json` | `permissions` (allow/deny rules), `guardrails` (sandbox, protected paths), `hooks`, `model` |
+| `settings.json` | `permissions` (allow/deny rules), `guardrails` (sandbox, protected paths), `hooks`, `lsp` (language servers), `model` |
 | `mcp.json` | stdio MCP servers; their tools appear as `mcp__<server>__<tool>`, every call needs approval and is refused in plan mode |
 | `commands/<name>.md` | Custom slash command `/name` (`$ARGUMENTS` is the text after it) |
 | `skills/<name>/SKILL.md` | A skill the model can load with the `skill` tool |
@@ -265,7 +265,11 @@ Files are read once at launch. A bad file is a warning, never a crash. Global fi
 
 - Rules: `tool`, `tool(exact value)`, `tool(prefix*)` or `mcp__<server>__*`. Deny wins over allow and also applies in plan mode. A prefix allow rule only matches plain commands (no quotes, `;`, `|`, `$(` and the like).
 - Guardrails: the agent's file tools never touch protected paths (`~/.ssh`, `.env`, `*.pem`, ...). On macOS, `bash`, terminals, hooks and MCP servers run in a sandbox that can write only to the workspace, temp and cache folders. Secret-looking variables (`*TOKEN*`, `*_KEY`, ...) are removed from their environment unless listed in `keepEnv`. Tool output is redacted for secrets.
-- Hooks run at `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop` and `SessionStart`. Exit 2 blocks (where the event allows it).
+- Hooks run at `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop` and `SessionStart`. Exit 2 blocks (where the event allows it). The shipped check hook script was removed: the engine's built-in language servers now report errors after `write` and `edit` (`/lsp` lists them). A settings file that still names it keeps running it: the command is not found (exit 127), so you get a hook-failed notice after each edit until you remove the entry.
+- Language servers: on by default (`ty`, `basedpyright`, `pyright`, `ruff`, `typescript-language-server`, `gopls`, `rust-analyzer`, whichever are on your `PATH`; one process per server and project folder, started on the first matching file). After `write`, `edit` and `multi_edit` their **errors** (not warnings) for that file are added to the result, and a `write` also lists errors in up to five other files the server has open. The main agent also gets a read-only `lsp` tool: `definition`, `references` and `symbols` (workspace symbol search). There are no language servers in `--shared` sessions, `agent run`, or the `task` and `tasks` subagents. `/lsp` lists the servers and their state.
+  - `"lsp": false` turns them all off; `"lsp": true` or an object turns them on (the project file wins over the global one). In an object, `servers.<name>` is `false` or `{"disabled": true}` to turn one off, or `{"command", "args", "extensions", "env", "initialization"}` to change a built-in or add your own (a custom server needs `command` and `extensions`; `initialization` is sent as the server's `initializationOptions`). Only one Python checker (`ty`, `basedpyright`, `pyright`) runs at a time.
+  - A server named in the project's `.agent/settings.json` stays off until you trust that file, and the trust prompt lists each one with its command line, the names of its `env` keys and its whole `initialization` options. The global file's servers wait for the global-config prompt, which lists them the same way. A program from the workspace's `.venv/bin` is used only when a settings file has an `lsp` key, the workspace is the top level of its git repository (not a folder inside a bigger one), and git tracks nothing under `.venv`.
+  - Tuning (environment or `.env`): `AGENT_LSP_WAIT` (3 s a result waits for diagnostics), `AGENT_LSP_START_WAIT` (10 s a first call waits for a server to start) and `AGENT_LSP_MAX_DIAGNOSTICS` (20 shown per file and server).
 
 `~/.config/agent/mcp.json`:
 

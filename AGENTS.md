@@ -15,7 +15,7 @@ monorepo, all Python 3.15.2, built on the same architecture as `exateks/auth`.
 | `apps/cli/` | `cli` | The `agent` command. `src/main.py` is the Typer entry point. Also `src/commands/`, `src/config/`, `src/terminal/` and `src/ui/` (the Textual app). |
 | `packages/py/engine/` | `engine` | The engine, with no UI code: the agent loop, tools, sessions, permissions, MCP, providers and the daemon. |
 | `packages/py/sdk/` | `sdk` | Shared code that uses only the standard library: the tool contract, guardrails, redaction, file and process helpers, and `sdk.testing`. |
-| `hooks/` | `hooks` | The shipped `PostToolUse` hook scripts `hooks/format` and `hooks/check`. |
+| `hooks/` | `hooks` | The shipped `PostToolUse` hook script `hooks/format`. |
 | `apps/api/` | `api` | A FastAPI service on Postgres through Tortoise ORM. The entry point is `src.main:app`. |
 
 Each project is self-contained, with its own `pyproject.toml`, `.venv` and `moon.yml`. The root `makefile` holds no
@@ -97,6 +97,7 @@ In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli` or `hooks`.
 - Ask before weakening a guard: protected paths, approvals, trust prompts or the config watch.
 - Ask before changing a persisted format: session JSONL records, trust stores, the export schema or the daemon's wire
   protocol.
+- Language servers run like hooks: project servers start only after the user trusts `.agent/settings.json` (and global ones after the global config is trusted), and navigation must never start an untrusted or withdrawn one. Never start one in `--shared`, `agent run` or a subagent.
 - Checkpoints and tasks use a separate shadow repo. Never let them touch the user's own git repository.
 
 ## Destructive commands

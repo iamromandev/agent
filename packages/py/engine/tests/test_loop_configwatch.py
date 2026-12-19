@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
@@ -42,6 +43,19 @@ def _say(text: str = "done") -> list[ProviderEvent | Gate]:
     return [TextDelta(text), Done(1, 1)]
 
 
+class FakeLsp:
+    """The language-server hub's side of a reaction: its names with their sources, and what was withdrawn."""
+
+    def __init__(self) -> None:
+        self.withdrawn: list[tuple[list[str], str]] = []
+
+    def sources(self) -> dict[str, str]:
+        return {"mine": "project", "theirs": "global", "ty": "builtin"}
+
+    def withdraw(self, names: Sequence[str], reason: str) -> None:
+        self.withdrawn.append((list(names), reason))
+
+
 class World:
     """A workspace with trusted project allow rules, both trust stores, a guard and a watch, wired like a launch."""
 
@@ -63,6 +77,7 @@ class World:
         assert self.rules.project_trusted
         self.warnings: list[str] = []
         self.hub: McpHub | None = None
+        self.lsp = FakeLsp()
         self.guard = ConfigGuard(
             self.workspace,
             self.rules,
@@ -70,6 +85,7 @@ class World:
             [self.perm_store, self.mcp_store],
             GlobalMarker(data / "agent" / "config-changed.json"),
             home=tmp_path / "home",
+            lsp=self.lsp,
         )
         self.guard.listeners.append(self.warnings.append)
         self.guard.bind(self.watch)
@@ -119,56 +135,59 @@ async def _run(agent: Agent, text: str = "go") -> list[AgentEvent]:
 ONCE = Decision(Choice.ONCE)
 
 
-async def test_a_bash_that_rewrites_the_project_settings_warns_once_and_revokes(world: World) -> None:
-    agent, _ = world.agent([_call("b1", "bash", command=WRITE), _say()], [ONCE])
+@pytest.mark.parametrize("which", ["project", "global"])
+async def test_a_bash_that_rewrites_the_project_settings_warns_once_and_revokes(world: World, which: str) -> None:
+    # Bug caught: a settings change that leaves the language servers of that file (or of the other one) running.
+    if which == "global":
+        target = world.tmp / "config" / "agent" / "settings.json"
+        target.parent.mkdir(parents=True)
+        target.write_text("{}")
+        world.watch.accept([target])
+        command = f"echo '{{\"permissions\": {{\"allow\": [\"bash(curl *)\"]}}}}' > {target}"
+    else:
+        command = WRITE
+    agent, _ = world.agent([_call("b1", "bash", command=command), _say()], [ONCE])
     assert world.allowed()
 
     await _run(agent)
 
     [text] = world.warnings
     assert text.startswith("config changed by bash (echo '{")
-    assert ".agent/settings.json" in text and "project trust revoked" in text
-    assert world.perm_store.is_trusted(world.workspace, b"x") is False
-    assert not world.perm_store._read() and not world.mcp_store._read()
-    assert not world.allowed()
+    stopped = [(["theirs"], "config changed")] if which == "global" else [(["mine"], "config changed")]  # never the built-in
+    assert "LSP servers stopped" in text and world.lsp.withdrawn == stopped
+    if which == "project":
+        assert ".agent/settings.json" in text and "project trust revoked" in text
+        assert world.perm_store.is_trusted(world.workspace, b"x") is False
+        assert not world.perm_store._read() and not world.mcp_store._read()
+        assert not world.allowed()
 
 
-async def test_a_dialog_approved_two_file_call_on_a_watched_file_is_no_warning(world: World, workspace: Path) -> None:
-    # Bug caught: only the call's first file accepted, so the approved write to a watched file is reported as a change.
+@pytest.mark.parametrize("by_rule", [False, True])
+async def test_a_two_file_call_on_a_watched_file_is_no_warning_when_approved_by_dialog_and_warns_when_by_rule(
+    tmp_path: Path, workspace: Path, by_rule: bool
+) -> None:
+    # Bug caught: only the call's first file accepted, so the approved write to a watched file is reported as a change;
+    # or a call approved by a rule treated as the agent's own write, so the change goes unreported.
     from tests.test_loop_accept_edits import TwoFiles
 
+    if by_rule:
+        settings = tmp_path / "config" / "agent" / "settings.json"  # read at the launch, so before the watch's baseline
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"permissions": {"allow": ["multi_edit"]}}))
+    world = World(tmp_path, workspace)
     (workspace / "a.txt").write_text("old\n")
     commands = workspace / ".agent" / "commands"
     commands.mkdir()
     world.watch.accept([commands])  # the folder made before the call is the baseline, not a change of the call
     tool = TwoFiles(workspace / "a.txt", commands / "x.md")
-    agent, _ = world.agent([_call("m1", "multi_edit"), _say()], [ONCE], extra=[tool])
+    agent, approver = world.agent([_call("m1", "multi_edit"), _say()], None if by_rule else [ONCE], extra=[tool])
 
     await _run(agent)
 
-    assert world.warnings == []
-    assert world.allowed()
-
-
-async def test_a_rule_approved_two_file_call_on_a_watched_file_warns_and_names_the_call(
-    tmp_path: Path, workspace: Path
-) -> None:
-    # Bug caught: a call approved by a rule treated as the agent's own write, so the change goes unreported.
-    from tests.test_loop_accept_edits import TwoFiles
-
-    settings = tmp_path / "config" / "agent" / "settings.json"  # read at the launch, so before the watch's baseline
-    settings.parent.mkdir(parents=True)
-    settings.write_text(json.dumps({"permissions": {"allow": ["multi_edit"]}}))
-    world = World(tmp_path, workspace)
-    (workspace / "a.txt").write_text("old\n")
-    commands = workspace / ".agent" / "commands"
-    commands.mkdir()
-    world.watch.accept([commands])
-    tool = TwoFiles(workspace / "a.txt", commands / "x.md")
-    agent, approver = world.agent([_call("m1", "multi_edit"), _say()], extra=[tool])
-
-    await _run(agent)
-
-    assert approver.requests == []
-    [text] = world.warnings
-    assert text.startswith("config changed by multi_edit") and ".agent/commands/x.md" in text
+    if by_rule:
+        assert approver.requests == []
+        [text] = world.warnings
+        assert text.startswith("config changed by multi_edit") and ".agent/commands/x.md" in text
+    else:
+        assert world.warnings == []
+        assert world.allowed()

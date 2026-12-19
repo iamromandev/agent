@@ -49,6 +49,7 @@ class GlobalTrustScreen(ModalScreen[bool]):
         *,
         deny: Sequence[Rule] = (),
         held: HeldGlobal | None = None,
+        lsp: Sequence[str] = (),
     ) -> None:
         super().__init__()
         # What allows the most comes first, as in the project prompt.
@@ -58,6 +59,7 @@ class GlobalTrustScreen(ModalScreen[bool]):
         self.marker = marker
         self.deny = list(deny)  # shown for the full picture: deny rules apply either way
         self.held = held if held is not None else HeldGlobal()
+        self.lsp = list(lsp)  # the global language servers, as `lsp_line` shows them
 
     def compose(self) -> ComposeResult:
         ask = trust_lines(
@@ -68,6 +70,7 @@ class GlobalTrustScreen(ModalScreen[bool]):
             marker=self.marker,
             deny=self.deny,
             held=self.held,
+            lsp=self.lsp,
         )
         with Vertical():
             yield Label(Text(ask.title, "bold"), id="title")

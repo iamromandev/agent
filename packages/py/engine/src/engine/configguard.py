@@ -33,6 +33,7 @@ MARKER = "config-changed.json"  # in the agent's data folder: {"marker": 1, "at"
 MAX_SHOWN = 10  # files named in one warning
 MAX_SUMMARY = 20  # changes listed by `/guardrails`, then a count
 STOP_REASON = "config changed"
+LSP_CLAUSE = "LSP servers stopped"
 PROJECT_REACTION = "project trust revoked — the next launch will ask"
 GLOBAL_REACTION = "global allow rules and hooks are off until you trust them at the next launch"
 MAX_NESTING = 4  # reactions to changes seen by the guard's own accepts, one inside the other
@@ -107,6 +108,14 @@ class McpControl(Protocol):
     def withdraw(self, names: Sequence[str], reason: str) -> Sequence[str]: ...
 
     async def stop(self, names: Sequence[str], reason: str) -> None: ...
+
+
+class LspControl(Protocol):
+    """The language-server hub's side of a reaction (`LspHub`): `withdraw` stops the processes at once, any thread."""
+
+    def sources(self) -> Mapping[str, str]: ...
+
+    def withdraw(self, names: Sequence[str], reason: str) -> object: ...
 
 
 class GlobalMarker:
@@ -192,8 +201,10 @@ class ConfigGuard:
         *,
         home: Path | None = None,
         memory: MemoryFeature | None = None,
+        lsp: LspControl | None = None,
     ) -> None:
         self._workspace = workspace
+        self.lsp = lsp  # the language servers of the settings files: stopped when their file changes
         self.memory = memory  # the same for the built-in memory's two folders (area `memory`)
         self._rules = rules
         self.mcp = mcp  # may be set later: the hub is built after the guard in some setups
@@ -380,6 +391,9 @@ class ConfigGuard:
             except Exception as exc:
                 problems.append(f"could not stop the MCP servers ({_problem(exc)})")
         reactions: list[str] = []
+        stopped_lsp = self._stop_lsp(project, changed_global and self._global_settings_changed(change), problems)
+        if stopped_lsp:
+            reactions.append(LSP_CLAUSE)
         if project:
             failed = self._forget(problems, nested)
             reactions.append(
@@ -410,6 +424,24 @@ class ConfigGuard:
         if problems:
             reaction += " (" + "; ".join(problems) + ")"
         return f"config changed by {change.cause.text}: {self._files(change.paths)}; {reaction}"
+
+    def _global_settings_changed(self, change: Change) -> bool:
+        path = self._watch.watched.root("global", "settings.json") if self._watch is not None else None
+        return path is not None and path in change.paths
+
+    def _stop_lsp(self, project: bool, global_settings: bool, problems: list[str]) -> bool:
+        """Stop the servers a changed settings file configured (the project's, or the global one's); True if any."""
+        if self.lsp is None or not (project or global_settings):
+            return False
+        try:
+            sources = self.lsp.sources()
+            names = [n for n, source in sources.items() if (project and source == "project") or (global_settings and source == "global")]
+            if names:
+                self.lsp.withdraw(names, STOP_REASON)
+        except Exception as exc:
+            problems.append(f"could not stop the LSP servers ({_problem(exc)})")
+            return False
+        return bool(names)
 
     @staticmethod
     def _safely(step: Callable[[], None], what: str, problems: list[str]) -> None:

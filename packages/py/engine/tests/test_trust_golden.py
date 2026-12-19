@@ -31,8 +31,11 @@ class RecordingStore:
         self.trusted.append(content)
 
 
-def test_the_hashed_bytes_are_exactly_the_project_settings_file(tmp_path: Path) -> None:
-    # Bug caught: anything appended to (or framed around) the bytes would silently re-ask every trusted project.
+def test_the_hashed_bytes_are_exactly_the_project_settings_file_and_an_entry_of_the_previous_release_still_trusts(
+    tmp_path: Path,
+) -> None:
+    # Bug caught: anything appended to (or framed around) the bytes, a changed digest or a changed key format would
+    # silently re-ask every already-trusted project after the upgrade.
     ws = tmp_path / "ws"
     (ws / ".agent").mkdir(parents=True)
     raw = json.dumps({"permissions": {"allow": ["bash(ls)"]}, "hooks": {"Stop": [{"command": "true"}]}}).encode()
@@ -46,13 +49,6 @@ def test_the_hashed_bytes_are_exactly_the_project_settings_file(tmp_path: Path) 
     assert store.asked == [raw]
     assert store.trusted == [raw]
 
-
-def test_an_entry_written_by_the_previous_release_still_trusts_the_project(tmp_path: Path) -> None:
-    # Bug caught: a changed digest or key format would make every already-trusted project ask again after the upgrade.
-    ws = tmp_path / "ws"
-    (ws / ".agent").mkdir(parents=True)
-    raw = json.dumps({"permissions": {"allow": ["bash(ls)"]}, "hooks": {"Stop": [{"command": "true"}]}}).encode()
-    (ws / ".agent" / "settings.json").write_bytes(raw)
     path = tmp_path / "data" / "permission-trust.json"
     path.parent.mkdir()
     path.write_text(json.dumps({str(ws): hashlib.sha256(raw).hexdigest()}))  # {workspace: sha256 hex of the file's bytes}

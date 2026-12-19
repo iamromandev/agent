@@ -1,7 +1,7 @@
 [project]
 name = "agent-hooks"
 version = "0.0.1"
-description = "Shipped PostToolUse hook scripts: hooks/format and hooks/check (stdlib only, not a package)"
+description = "Shipped PostToolUse hook scripts: hooks/format (stdlib only, not a package)"
 requires-python = "==3.15.2"
 dependencies = []
 
