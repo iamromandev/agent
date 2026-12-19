@@ -12,17 +12,15 @@ MOON := moon
 	api-migrate api-install api-install-dev api-export api-clean-all api-clean-volumes api-clean-host \
 	sdk-sync sdk-check sdk-check-ci sdk-test \
 	engine-sync engine-check engine-check-ci engine-test \
-	media-mcp-sync media-mcp-check media-mcp-check-ci media-mcp-test \
-	image-mcp-sync image-mcp-check image-mcp-check-ci image-mcp-test \
 	hooks-sync hooks-check hooks-check-ci hooks-test \
 	cli-sync cli-install cli-check cli-check-ci cli-test cli-run cli-eval cli-uninstall cli-clean
 
 ## all apps
 check: # Lint + typecheck every app
-	$(MOON) run api:check sdk:check engine:check media-mcp:check image-mcp:check hooks:check cli:check
+	$(MOON) run api:check sdk:check engine:check hooks:check cli:check
 
-test: # Run the API, SDK, engine, media MCP server, image MCP server, hook scripts and CLI test suites
-	$(MOON) run api:test sdk:test engine:test media-mcp:test image-mcp:test hooks:test cli:test
+test: # Run the API, SDK, engine, hook scripts and CLI test suites
+	$(MOON) run api:test sdk:test engine:test hooks:test cli:test
 
 setup: # Run API migrations (containers must be up)
 	$(MOON) run api:migrate
@@ -115,32 +113,6 @@ engine-check-ci: # Lint + typecheck engine without fixing anything (what CI runs
 
 engine-test: # Run the engine test suite
 	$(MOON) run engine:test
-
-## media MCP server — delegates to mcp/media/moon.yml
-media-mcp-sync: # Install the media MCP server dependencies into mcp/media/.venv
-	$(MOON) run media-mcp:sync
-
-media-mcp-check: # Lint + typecheck the media MCP server
-	$(MOON) run media-mcp:check
-
-media-mcp-check-ci: # Lint + typecheck the media MCP server without fixing anything (what CI runs)
-	$(MOON) run media-mcp:check-ci
-
-media-mcp-test: # Run the media MCP server test suite
-	$(MOON) run media-mcp:test
-
-## image MCP server — delegates to mcp/image/moon.yml
-image-mcp-sync: # Install the image MCP server dependencies into mcp/image/.venv
-	$(MOON) run image-mcp:sync
-
-image-mcp-check: # Lint + typecheck the image MCP server
-	$(MOON) run image-mcp:check
-
-image-mcp-check-ci: # Lint + typecheck the image MCP server without fixing anything (what CI runs)
-	$(MOON) run image-mcp:check-ci
-
-image-mcp-test: # Run the image MCP server test suite
-	$(MOON) run image-mcp:test
 
 ## hooks — delegates to hooks/moon.yml (the shipped PostToolUse scripts hooks/format and hooks/check)
 hooks-sync: # Install the dev tools into hooks/.venv

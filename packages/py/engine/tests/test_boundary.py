@@ -1,4 +1,4 @@
-"""The engine must never import from what depends on it: apps/cli (`src`), or the image and media MCP servers (`media`, `image`); the CLI package never imports them either."""
+"""The engine must never import from what depends on it: apps/cli (`src`)."""
 
 from __future__ import annotations
 
@@ -6,11 +6,9 @@ import ast
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "engine"
-CLI_PACKAGE = Path(__file__).resolve().parents[4] / "apps" / "cli" / "src"
 
 
-FORBIDDEN = ("src", "media", "image")
-SERVERS = ("media", "image")
+FORBIDDEN = ("src",)
 
 
 def _is_forbidden(name: str) -> bool:
@@ -36,15 +34,6 @@ def test_no_module_in_engine_imports_cli() -> None:
     assert offenders == {}
 
 
-def test_no_module_in_the_cli_package_imports_an_mcp_server() -> None:
-    offenders = {}
-    for path in sorted(CLI_PACKAGE.rglob("*.py")):
-        bad = [n for n in _imports_cli(ast.parse(path.read_text(), filename=str(path))) if n.split(".")[0] in SERVERS]
-        if bad:
-            offenders[str(path.relative_to(CLI_PACKAGE))] = bad
-    assert offenders == {}
-
-
-def test_boundary_rejects_mcp_server_imports() -> None:
-    tree = ast.parse("import media\nfrom media.tools.core import x\nimport engine.media\nimport image.clients.mflux\nfrom image import tools")
-    assert _imports_cli(tree) == ["media", "media.tools.core", "image.clients.mflux", "image"]
+def test_boundary_rejects_cli_imports() -> None:
+    tree = ast.parse("import src\nfrom src.ui import app\nimport engine.src\nfrom . import x")
+    assert _imports_cli(tree) == ["src", "src.ui"]

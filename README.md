@@ -1,7 +1,7 @@
 # Agent
 
 Placeholder project: purpose to be defined. The skeleton follows the same architecture as `exateks/auth`:
-a FastAPI API, a Python CLI, its agent engine and a stdlib-only SDK (`packages/py/sdk`, package `sdk`, `agent-sdk`: shared helpers; the MCP servers and the hook scripts depend only on it), each self-contained, with a root `makefile`
+a FastAPI API, a Python CLI, its agent engine and a stdlib-only SDK (`packages/py/sdk`, package `sdk`, `agent-sdk`: shared helpers; the hook scripts depend only on it), each self-contained, with a root `makefile`
 that only delegates.
 
 ## Prerequisites
@@ -48,9 +48,6 @@ agent/
 │       ├── src/
 │       ├── tests/
 │       └── pyproject.toml
-├── mcp/
-│   ├── image/              # stdio MCP server (generate_image, edit_image, upscale_image; package `image`, `agent-mcp-image`); Apple Silicon
-│   └── media/              # stdio MCP server (speak, assemble_video; package `media`, `agent-mcp-media`); Apple Silicon
 ├── docs/                   # Design documents
 └── makefile                # the only makefile; delegates to moon
 ```
@@ -111,7 +108,7 @@ make cli-sync
 cp apps/cli/.env.example apps/cli/.env
 ```
 
-`make cli-sync` runs `uv sync` in `apps/cli/` (the image and media tools are separate MCP servers in `mcp/image` and `mcp/media`, installed with `make image-mcp-sync` and `make media-mcp-sync` and registered in `mcp.json`, see AGENTS.md). The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
+`make cli-sync` runs `uv sync` in `apps/cli/`. The `.env` file is optional: every value has a default. `.env` is read from the folder the agent is launched in, so for other folders export the variables in `~/.zshrc` or put a `.env` there. Main settings (all in [apps/cli/.env.example](apps/cli/.env.example)):
 
 | Variable | Default | What it sets |
 | --- | --- | --- |
@@ -168,7 +165,7 @@ make cli-install
 cd ~/projects/other-app && agent
 ```
 
-- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. The image and media MCP servers are not included (see AGENTS.md). Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
+- This is an editable install of `apps/cli/` as the uv tool `agent-cli`, so `git pull` is enough to upgrade. Rerun `make cli-install` after dependency changes in `apps/cli/pyproject.toml` or after moving the checkout.
 - `agent` not found: run `uv tool update-shell` and open a new shell. `command -v agent` shows which `agent` runs.
 - Uninstall: `make cli-uninstall`.
 
