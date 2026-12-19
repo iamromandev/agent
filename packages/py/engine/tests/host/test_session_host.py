@@ -15,6 +15,7 @@ from engine.approval import Approver
 from engine.events import Notice
 from engine.host.events import TurnOutcome
 from engine.host.session import SessionHost
+from engine.instructions import config_dir
 from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
 from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider
 from engine.tools import default_tools
@@ -90,6 +91,14 @@ async def test_new_session_is_refused_during_a_turn(made) -> None:
     assert await host.new_session("/clear") == "busy — press Esc to interrupt, then /clear"
     gate.release.set()
     await host.idle()
+
+
+async def test_init_names_only_the_agents_md_chain_as_loaded_parents(made) -> None:
+    host, _ = made([])
+    (host.workspace / "CLAUDE.md").write_text("claude rules")
+    config_dir().mkdir(parents=True, exist_ok=True)
+    (config_dir() / "AGENTS.md").write_text("global rules")
+    assert "already loaded" not in host.init_prompt()
 
 
 def _session_file(host: SessionHost) -> Path:

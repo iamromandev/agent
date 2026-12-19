@@ -397,6 +397,7 @@ class TasksTool(Tool):
             compact_at=parent.compact_at,
             compact_keep_turns=parent.compact_keep_turns,
             instructions_share=parent.instructions_share,
+            instruction_sources=parent.instruction_sources,  # project entries resolve against the child's own worktree
             role="task",
             vision=parent.vision,
             rules=parent.rules,

@@ -640,7 +640,8 @@ class SessionHost:
     def init_prompt(self) -> str:
         """The `/init` message: the file's state and the parent files already loaded (reads the disk)."""
         own = levels(self.workspace)[-1][0]
-        parents = [f.label for f in self.agent.instructions().files if f.label != own and f.state != "omitted"]
+        chain = {label for label, _ in levels(self.workspace)[:-1]}  # the AGENTS.md parents; not CLAUDE.md or globals
+        parents = [f.label for f in self.agent.instructions().files if f.label in chain and f.label != own and f.state != "omitted"]
         block = render_facts(scan(self.workspace), int(FACTS_SHARE * self.provider.context_window) * CHARS_PER_TOKEN)
         return build_init_prompt(self.workspace, (self.workspace / "AGENTS.md").is_file(), parents, facts=block)
 

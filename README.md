@@ -244,11 +244,12 @@ Files are read once at launch. A bad file is a warning, never a crash. Global fi
 
 | File | What it holds |
 | --- | --- |
-| `settings.json` | `permissions` (allow/deny rules), `guardrails` (sandbox, protected paths), `hooks`, `lsp` (language servers), `model` |
+| `settings.json` | `permissions` (allow/deny rules), `guardrails` (sandbox, protected paths), `hooks`, `lsp` (language servers), `instructions` (extra instruction files), `model` |
 | `mcp.json` | stdio MCP servers; their tools appear as `mcp__<server>__<tool>`, every call needs approval and is refused in plan mode |
 | `commands/<name>.md` | Custom slash command `/name` (`$ARGUMENTS` is the text after it) |
 | `skills/<name>/SKILL.md` | A skill the model can load with the `skill` tool |
-| `AGENTS.md` (in the project) | Instructions loaded from the git root down to the launch folder |
+| `AGENTS.md` (in the project) | Instructions loaded from the git root down to the launch folder (see Instructions below) |
+| `AGENTS.md` (global) | Your own instructions for every project |
 
 `~/.config/agent/settings.json`:
 
@@ -270,6 +271,21 @@ Files are read once at launch. A bad file is a warning, never a crash. Global fi
   - `"lsp": false` turns them all off; `"lsp": true` or an object turns them on (the project file wins over the global one). In an object, `servers.<name>` is `false` or `{"disabled": true}` to turn one off, or `{"command", "args", "extensions", "env", "initialization"}` to change a built-in or add your own (a custom server needs `command` and `extensions`; `initialization` is sent as the server's `initializationOptions`). Only one Python checker (`ty`, `basedpyright`, `pyright`) runs at a time.
   - A server named in the project's `.agent/settings.json` stays off until you trust that file, and the trust prompt lists each one with its command line, the names of its `env` keys and its whole `initialization` options. The global file's servers wait for the global-config prompt, which lists them the same way. A program from the workspace's `.venv/bin` is used only when a settings file has an `lsp` key, the workspace is the top level of its git repository (not a folder inside a bigger one), and git tracks nothing under `.venv`.
   - Tuning (environment or `.env`): `AGENT_LSP_WAIT` (3 s a result waits for diagnostics), `AGENT_LSP_START_WAIT` (10 s a first call waits for a server to start) and `AGENT_LSP_MAX_DIAGNOSTICS` (20 shown per file and server).
+
+Instructions are read again before every turn, outermost first; where they conflict, the later one wins:
+
+1. the global `~/.config/agent/AGENTS.md`;
+2. files and globs in the global `settings.json` `instructions` list, in list order (paths are relative to `~/.config/agent/`; absolute and `~/` paths are allowed);
+3. from the git root down to the launch folder, each folder's `AGENTS.md`, or its `CLAUDE.md` when it has no `AGENTS.md`;
+4. files and globs in the project's `.agent/settings.json` `instructions` list, in list order.
+
+```json
+{ "instructions": ["docs/style.md", ".cursor/rules/*.md"] }
+```
+
+- Project entries must stay inside the launch folder: `..`, absolute paths, symlinks and protected files (`.env`, ...) are refused and listed in the notice. A glob reads at most 20 regular files. A bad entry (not a string, empty, `http://`) is a warning and the rest still load. `https://` URLs are accepted in the list but not fetched yet.
+- All sources share one token budget (`instructions_share`). When it is short, the launch folder's own file keeps its room first, then project entries, parent folders, global entries and the global `AGENTS.md`. Each file is capped at 32 KB.
+- A symlink is never read: a symlinked global `AGENTS.md`, or any symlinked instruction file or folder, is refused and listed in the notice. A glob looks at 1000 paths at most and skips `node_modules` and `.git`.
 
 `~/.config/agent/mcp.json`:
 

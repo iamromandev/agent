@@ -1,7 +1,8 @@
 # AGENTS.md
 
 Instructions for coding agents working in this repo. An `AGENTS.md` deeper in the tree adds to this one for the
-files under it. The `agent` CLI built here reads every `AGENTS.md` from the git root down to its workspace
+files under it. The `agent` CLI built here reads every `AGENTS.md` from the git root down to its workspace (a
+folder's `CLAUDE.md` when it has none), plus the global `AGENTS.md` and the files named in the `instructions` setting
 (`packages/py/engine/src/engine/instructions.py`).
 
 ## Project overview
