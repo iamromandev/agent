@@ -70,3 +70,19 @@ async def test_the_global_marker_asks_the_global_prompt_before_the_project_one(s
     await _answer(served, ask)
     await _next_ask(served, "permission_trust")
     assert not trust_store_path(name="config-changed.json").exists()
+
+
+async def test_a_project_file_with_only_instruction_urls_is_asked_with_the_url_listed(serve) -> None:
+    # Bug caught: the daemon skipping the prompt for a file with just an `instructions` key, so a trusted-by-nobody URL
+    # is fetched for a shared session (or never, because the project is held untrusted and nothing can accept it).
+    def setup(ws: Path) -> None:
+        (ws / ".agent").mkdir(parents=True, exist_ok=True)
+        (ws / ".agent" / "settings.json").write_text(json.dumps({"instructions": ["https://x.test/rules.md"]}))
+
+    served = await serve(setup=setup)
+    ask = await _next_ask(served, "permission_trust")
+    assert "instructions https://x.test/rules.md" in ask.request.lines
+    rules = served.daemon.rt.permissions.rules
+    assert not rules.project_trusted
+    await _answer(served, ask)
+    await wait_until(lambda: rules.project_trusted)

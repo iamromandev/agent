@@ -742,6 +742,9 @@ class SessionHost:
             old = self.agent.reset(recorder=self.recorder_factory())
         except AgentBusy:
             return self.busy_text(command)
+        if self.agent.instruction_sources is not None:
+            # The URL cache is shared by every session of a daemon, so this resets it for all of them: each costs one refetch.
+            self.agent.instruction_sources.reset()  # the URLs are fetched again for the new session
         self._title = None
         self._switch_owner = client
         try:

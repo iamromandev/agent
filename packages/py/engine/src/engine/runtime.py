@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
+    import httpx
     from sdk.guardrails.setup import Guardrails
     from sdk.models import ModelCatalog, ModelInfo
     from sdk.provider import SwitchableProvider
@@ -32,6 +33,7 @@ if TYPE_CHECKING:
     from engine.configwatch import ConfigWatch
     from engine.hooks.runner import ProcessRunner
     from engine.hooks.setup import Hooks
+    from engine.instruction_settings import InstructionSources
     from engine.lsp.hub import LspHub
     from engine.mcp.contract import McpConnector
     from engine.mcp.hub import McpHub
@@ -112,6 +114,7 @@ class Runtime:
     web: WebTools | None = None  # `web_fetch` and `web_search`: their clients are closed with the run
     memory: MemoryFeature | None = None  # the `memory` tool, `/memory` and the prompt index (the app and the daemon; None: off)
     lsp: LspHub | None = None  # language servers behind write/edit results (the app only; None: off)
+    instruction_sources: InstructionSources | None = None  # the `instructions` list and the URLs fetched for it
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
@@ -195,6 +198,7 @@ def build_runtime(
     tasks: bool | None = None,
     memory: bool = False,
     lsp: bool = False,
+    instruction_transport: httpx.AsyncBaseTransport | None = None,
 ) -> Runtime:
     """Read the settings files once and wire the run for `workspace` (a folder).
 
@@ -202,7 +206,8 @@ def build_runtime(
     `builtins` are the slash commands a custom command may not shadow. With `terminals=False` there is no
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
     (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the `tasks` tool by default. `tasks` (default: `images`) decides whether the main agent is offered the `tasks` tool (`agent run` passes False). `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`. `lsp=True` (the app: its main
-    agent) builds the language-server hub unless settings turn it off."""
+    agent) builds the language-server hub unless settings turn it off. `instruction_transport` is the HTTP transport the
+    `instructions` URLs are fetched over (for tests)."""
     from sdk.guardrails.setup import prepare as prepare_guardrails
     from sdk.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
     from sdk.tools.base import ToolContext
@@ -389,10 +394,20 @@ def build_runtime(
         )
         if global_held:
             permissions.rules.disable_global(until_trusted=True)
+        project_raw = permissions.project_raw
         instruction_sources = InstructionSources(
-            global_settings=global_settings_path(), project_settings=project_settings_path(root)
+            global_settings=global_settings_path(),
+            project_settings=project_settings_path(root),
+            # The project's bytes, the same hash as its allow rules and hooks (revoked by a change in this run). No file:
+            # nothing to have trusted.
+            project_ok=lambda: rules.project_trusted and project_raw is not None,
+            transport=instruction_transport,
         )
-        instruction_warnings = instruction_sources.entries()[1]  # said once at launch; later ones ride on the notice
+        instruction_entries, instruction_warnings = instruction_sources.entries()  # said once at launch; later ones ride on the notice
+        if project_raw is not None and any(e.origin == "project" and e.kind == "url" for e in instruction_entries):
+            # A file with only an `instructions` key has no rules or hooks to ask about: its URLs hold the project
+            # untrusted until the user says yes (or the store already knows these bytes).
+            rules.hold_for_urls(untrusted=not permission_store.is_trusted(root, project_raw))
         # Hooks too: both files already parsed; project hooks stay off until the same trust as the allow rules.
         hook_runner = ProcessRunner(root, guard, config_watch)
         hooks = prepare_hooks(permissions, root, hook_runner)
@@ -469,7 +484,7 @@ def build_runtime(
             untrusted=setup.untrusted
             | (frozenset(s.name for s in setup.servers if s.source == "global") if global_held else frozenset()),
         )
-        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, memory=memory_feature, lsp=lsp_hub)
+        config_guard = ConfigGuard(root, permissions.rules, mcp, [permission_store, mcp_store], marker, memory=memory_feature, lsp=lsp_hub, instruction_sources=instruction_sources)
         config_guard.bind(config_watch)  # from here a change is reacted to (one seen before is handed over)
 
         def recorder_factory() -> Recorder:
@@ -577,6 +592,7 @@ def build_runtime(
             web=web,
             memory=memory_feature,
             lsp=lsp_hub,
+            instruction_sources=instruction_sources,
         )
     except BaseException:
         web.kill()

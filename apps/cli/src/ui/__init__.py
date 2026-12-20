@@ -71,6 +71,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             terminals=rt.terminals,
             mcp=rt.mcp,
             lsp=rt.lsp,
+            instruction_sources=rt.instruction_sources,
             mcp_trust=rt.setup.remember,
             permission_warnings=rt.warnings,
             launch_notices=rt.model_notices,

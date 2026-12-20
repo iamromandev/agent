@@ -301,10 +301,11 @@ class Daemon:
                 )
             )
         allow, project_hooks = rules.untrusted_allow, hooks.untrusted()
-        if allow or project_hooks:
+        urls = rt.instruction_sources.project_urls() if rt.instruction_sources is not None else []
+        if allow or project_hooks or urls:
             yes = await self.asks.ask(
                 "permission_trust",
-                trust_lines("permission_trust", rules=allow, hooks=project_hooks),
+                trust_lines("permission_trust", rules=allow, hooks=project_hooks, urls=urls),
             )
             self._show(
                 await asyncio.to_thread(
@@ -314,6 +315,7 @@ class Daemon:
                     permissions=rules,
                     has_rules=bool(allow),
                     has_hooks=bool(project_hooks),
+                    has_urls=bool(urls),
                 )
             )
 

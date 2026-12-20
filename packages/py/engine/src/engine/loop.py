@@ -459,6 +459,23 @@ class Agent:
         self._loaded = loaded = load_instructions(self.ctx.workspace, budget, guard_of(self.ctx).paths, self.instruction_sources)
         return loaded
 
+    async def _fetch_instruction_urls(self, emit: EventSink) -> None:
+        """Fetch the `instructions` URLs this session has not tried yet (the first turn; a trusted project's after the
+        trust is given). A failure is a warning and the turn goes on."""
+        sources = self.instruction_sources
+        if sources is None:
+            return
+
+        def warn(text: str) -> None:
+            emit(Notice("warn", text))
+
+        # The project file is read again below: let the watch revoke its trust first if it changed since the last check.
+        self.watch.check(Cause.background())
+        try:
+            await sources.fetch_pending(warn, self._redact_hook_text)
+        except Exception as exc:  # never the turn's end: the sources are only a convenience
+            emit(Notice("warn", escape(f"instructions: could not fetch the URLs ({type(exc).__name__})")))
+
     def forget_instructions_notice(self) -> None:
         """The last notice was not delivered (or the transcript was cleared): show the next one even if unchanged."""
         self._announced = ()
@@ -761,6 +778,8 @@ class Agent:
                 for notice in self._add_hook_context("UserPromptSubmit", context):
                     emit(notice)
                 self._flush_save_error(emit)
+                if self.role == "main":
+                    await self._fetch_instruction_urls(emit)
                 if self.role == "main" and (notice := self.instructions_notice()) is not None:
                     try:
                         emit(notice)

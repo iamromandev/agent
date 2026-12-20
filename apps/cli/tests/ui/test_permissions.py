@@ -7,13 +7,14 @@ import time
 from pathlib import Path
 
 import pytest
+from engine.instruction_settings import InstructionSources
 from engine.mcp.trust import TrustStore, trust_store_path
 from engine.permissions.config import RuleFile, project_settings_path
 from engine.permissions.rules import parse_rule
 from engine.permissions.setup import PermissionSetup, Rules, prepare
 from engine.testing.fakes import Gate
 from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
-from textual.widgets import OptionList
+from textual.widgets import Label, OptionList
 
 from src.ui.app import AgentApp
 from src.ui.screens.permission_trust import PermissionTrustScreen
@@ -116,3 +117,26 @@ async def test_a_trust_error_notice_escapes_what_the_error_says(make_app: AppFac
         (notice,) = [n for n in _notices(app) if "could not remember" in n]
         assert "\\x1b[2J\\x0aleft" in notice
         assert "\x1b" not in notice
+
+
+@pytest.mark.parametrize("accept", [False, True])
+async def test_a_project_file_with_only_instruction_urls_asks_and_lists_each_url(launch: Launch, accept: bool) -> None:
+    # Bug caught: a file with just an `instructions` key never asking, a URL missing from the prompt (the user would
+    # trust a page they were not shown), or a yes that does not release the fetch.
+    url = "https://x.test/rules.md"
+    launch.project_path.parent.mkdir(parents=True)
+    launch.project_path.write_text(json.dumps({"instructions": [url]}))
+    rules = launch.rules()
+    rules.hold_for_urls(untrusted=True)
+    sources = InstructionSources(
+        global_settings=launch.global_path, project_settings=launch.project_path, project_ok=lambda: rules.project_trusted
+    )
+    app = launch.make_app(permissions=rules, instruction_sources=sources)
+    async with app.run_test() as pilot:
+        await until(pilot, lambda: _is_prompt(app))
+        assert f"instructions {url}" in [str(label.render()) for label in app.screen.query(Label)]
+        await _answer(pilot, "trust" if accept else "decline")
+        await until(pilot, lambda: not isinstance(app.screen, PermissionTrustScreen))
+        assert rules.project_trusted is accept and sources.project_urls() == ([] if accept else [url])
+        if not accept:
+            await until(pilot, lambda: any("project settings not trusted: instruction URLs are off for this run" in n for n in _notices(app)))

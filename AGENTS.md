@@ -100,6 +100,7 @@ In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli` or `hooks`.
 - Ask before changing a persisted format: session JSONL records, trust stores, the export schema or the daemon's wire
   protocol.
 - Language servers run like hooks: project servers start only after the user trusts `.agent/settings.json` (and global ones after the global config is trusted), and navigation must never start an untrusted or withdrawn one. Never start one in `--shared`, `agent run` or a subagent.
+- Project instruction URLs share project trust: fetch them only while `.agent/settings.json` is trusted, list each in the trust prompt, and drop their text when the config watch sees the file change.
 - Checkpoints and tasks use a separate shadow repo. Never let them touch the user's own git repository.
 
 ## Destructive commands

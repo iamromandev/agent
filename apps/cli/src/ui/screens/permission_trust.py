@@ -43,6 +43,7 @@ class PermissionTrustScreen(ModalScreen[bool]):
         hooks: Sequence[HookEntry] = (),
         *,
         lsp: Sequence[str] = (),
+        urls: Sequence[str] = (),
         ask: TrustAsk | None = None,
     ) -> None:
         """The project's rules and hooks, or (`ask`) a prompt whose texts were built elsewhere: the daemon's trust
@@ -53,9 +54,10 @@ class PermissionTrustScreen(ModalScreen[bool]):
         self.rules = sort_rules(rules)
         self.ask = ask
         self.lsp = list(lsp)  # the project's language servers, as `lsp_line` shows them
+        self.urls = list(urls)  # the project's instruction URLs, fetched only after a yes
 
     def compose(self) -> ComposeResult:
-        ask = self.ask or trust_lines("permission_trust", rules=self.rules, hooks=self.hooks, lsp=self.lsp)
+        ask = self.ask or trust_lines("permission_trust", rules=self.rules, hooks=self.hooks, lsp=self.lsp, urls=self.urls)
         with Vertical():
             yield Label(Text(ask.title, "bold"), id="title")
             for line in ask.header:
