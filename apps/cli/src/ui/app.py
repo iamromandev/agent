@@ -62,6 +62,7 @@ from engine.host.events import (
 )
 from engine.host.port import LocalPort
 from engine.host.session import TASKS_APPLY_RUNNING, SendResult, SessionHost, uninterrupted
+from engine.instruction_settings import InstructionSources
 from engine.lsp.hub import LspHub
 from engine.lsp.lines import lsp_line
 from engine.mcp.hub import HubEvent, McpHub
@@ -265,6 +266,7 @@ class AgentApp(App[None]):
         terminals: TerminalManager | None = None,
         mcp: McpHub | None = None,
         lsp: LspHub | None = None,
+        instruction_sources: InstructionSources | None = None,
         mcp_trust: Callable[[], None] | None = None,
         permission_warnings: Sequence[str] = (),
         commands: Commands | None = None,
@@ -303,6 +305,7 @@ class AgentApp(App[None]):
         self.terminals = terminals
         self.mcp = mcp
         self.lsp = lsp  # the language servers (None: off, or --shared, where there are none)
+        self.instruction_sources = instruction_sources  # the project's instruction URLs wait on its trust (None: --shared)
         self._mcp_trust = mcp_trust  # remembers that the user trusted the project's servers
         self._permission_warnings = (*permission_warnings, *self.keymap.warnings)  # the key warnings show with the rest
         self.prefs = prefs  # the `tui` key of the settings files (None: none were read)
@@ -641,6 +644,10 @@ class AgentApp(App[None]):
             and not self.permissions.global_revoked
         )
 
+    def _project_urls(self) -> list[str]:
+        """The project's instruction URLs that wait for its trust (the prompt lists them)."""
+        return self.instruction_sources.project_urls() if self.instruction_sources is not None else []
+
     def _start_trust(self) -> None:
         """One worker for everything to show or ask at launch: the permission warnings, then the global config
         prompt, then the MCP prompt, then the permission prompt. One after the other, so two prompts never overlap."""
@@ -653,6 +660,7 @@ class AgentApp(App[None]):
             or self.hooks.untrusted()
             or (self.mcp is not None and self.mcp.untrusted("project"))
             or (self.lsp is not None and self.lsp.untrusted_project())
+            or self._project_urls()
             or self._global_waiting()
         ):
             self.run_worker(self._ask_trust(), group="trust")
@@ -709,10 +717,11 @@ class AgentApp(App[None]):
         rules = self.permissions.untrusted_allow
         hooks = self.hooks.untrusted()
         servers = self.lsp.untrusted_project() if self.lsp is not None else []
-        if not rules and not hooks and not servers:
+        urls = self._project_urls()
+        if not rules and not hooks and not servers and not urls:
             return
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
-        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, lsp=[lsp_line(s) for s in servers]))
+        trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, lsp=[lsp_line(s) for s in servers], urls=urls))
         outcome = await asyncio.to_thread(  # writes the trust store: not on the event loop
             apply_trust,
             "permission_trust",
@@ -721,6 +730,7 @@ class AgentApp(App[None]):
             has_rules=bool(rules),
             has_hooks=bool(hooks),
             has_lsp=bool(servers),
+            has_urls=bool(urls),
         )
         await self._show_trust(outcome)
 

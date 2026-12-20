@@ -16,7 +16,7 @@ from sdk.guardrails.paths import ProtectedPaths
 from sdk.text import escape
 
 from engine.compaction import CHARS_PER_TOKEN
-from engine.instruction_settings import KEY, Entry, InstructionSources
+from engine.instruction_settings import KEY, Entry, FetchedText, InstructionSources
 from engine.permissions.config import global_settings_path
 
 AGENTS_MD = "AGENTS.md"
@@ -203,6 +203,11 @@ def _read(label: str, path: Path, paths: ProtectedPaths) -> _Read | str | None:
     return _Read(label, text, capped, _tokens(chars))
 
 
+def _from_url(got: FetchedText) -> _Read | None:
+    """A fetched URL's text as a read file; None when it is empty."""
+    return _Read(got.label, got.text, got.capped, _tokens(len(got.text))) if got.text.strip() else None
+
+
 def _heading(label: str) -> str:
     return f"## {escape(label)}\n"
 
@@ -220,6 +225,7 @@ class _Source:
     label: str
     path: Path
     role: int
+    fetched: FetchedText | None = None  # a URL's kept text: nothing is read from `path`
 
 
 def _key(path: Path) -> str:
@@ -270,11 +276,15 @@ def _matches(base: Path, pattern: str, warnings: list[str]) -> list[Path]:
 
 
 def _entry_items(
-    entry: Entry, workspace: Path, root: Path | None, config: Path, warnings: list[str]
+    entry: Entry, workspace: Path, root: Path | None, config: Path, warnings: list[str], sources: InstructionSources | None
 ) -> list[_Source | str]:
-    """The sources one entry names, in order; a `str` is a refusal (`<label> (<reason>)`). URLs are not read yet."""
+    """The sources one entry names, in order; a `str` is a refusal (`<label> (<reason>)`). A URL is its kept text, or
+    nothing when it was not fetched (yet), failed, or waits for the project's trust."""
     if entry.kind == "url":
-        return []
+        got = sources.fetched(entry.value) if sources is not None else None
+        if got is None:
+            return []
+        return [_Source(got.label, Path(entry.value), GLOBAL_ENTRY if entry.origin == "global" else PROJECT_ENTRY, got)]
     if entry.origin == "global":
         try:
             path = Path(entry.value).expanduser() if entry.value.startswith("~") else Path(entry.value)
@@ -329,12 +339,12 @@ def _items(workspace: Path, sources: InstructionSources | None, warnings: list[s
     items: list[_Source | str] = [_Source(_global_label(global_file), global_file, GLOBAL_FILE)]
     for entry in entries:
         if entry.origin == "global":
-            items += _entry_items(entry, workspace, root, config, warnings)
+            items += _entry_items(entry, workspace, root, config, warnings, sources)
     chain = _repo_chain(workspace)
     items += [_Source(label, path, WORKSPACE if index == len(chain) - 1 else PARENT) for index, (label, path) in enumerate(chain)]
     for entry in entries:
         if entry.origin == "project":
-            items += _entry_items(entry, workspace, root, config, warnings)
+            items += _entry_items(entry, workspace, root, config, warnings, sources)
     return items
 
 
@@ -359,10 +369,10 @@ def load_instructions(
         if isinstance(item, str):
             refused.append(item)
             continue
-        if (key := _key(item.path)) in seen:
+        if (key := item.fetched.label if item.fetched is not None else _key(item.path)) in seen:
             continue
         seen.add(key)
-        read = _read(item.label, item.path, paths)
+        read = _from_url(item.fetched) if item.fetched is not None else _read(item.label, item.path, paths)
         if isinstance(read, str):
             refused.append(read)
         elif read is not None:

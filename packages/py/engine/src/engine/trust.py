@@ -104,6 +104,7 @@ def trust_lines(
     deny: Sequence[Rule] = (),
     held: HeldGlobal | None = None,
     lsp: Sequence[str] = (),
+    urls: Sequence[str] = (),
 ) -> TrustAsk:
     """What the prompt of `kind` lists, in the order the screens show it, with its title, texts and choices."""
     if kind == "mcp_trust":
@@ -119,9 +120,10 @@ def trust_lines(
     lines += [hook_line(hook) for hook in hooks]
     if kind == "permission_trust":
         lines += list(lsp)  # already escaped (`engine.lsp.lines.lsp_line`)
+        lines += [f"instructions {visible(url)}" for url in urls]
         parts = [
             _count(len(items), what)
-            for items, what in ((rules, "allow rule"), (hooks, "hook"), (lsp, "language server"))
+            for items, what in ((rules, "allow rule"), (hooks, "hook"), (lsp, "language server"), (urls, "instruction URL"))
             if items
         ]
         header, footer = [], []
@@ -136,8 +138,13 @@ def trust_lines(
                 "Settings for this folder (.agent/settings.json, or a program in this folder) want to start these language servers on your machine:"
             )
             footer.append("Language servers run in this folder like bash; their messages are added to write and edit results.")
+        if urls:
+            header.append(".agent/settings.json in this folder wants to fetch these URLs and add their text to the system prompt:")
+            footer.append("The text of a page you do not control steers the model. Tab scrolls the list.")
         what = " and ".join(
-            name for name, items in (("rules", rules), ("hooks", hooks), ("language servers", lsp)) if items
+            name
+            for name, items in (("rules", rules), ("hooks", hooks), ("language servers", lsp), ("instruction URLs", urls))
+            if items
         )
         return TrustAsk(
             kind,
@@ -210,6 +217,7 @@ def apply_trust(
     has_rules: bool = True,
     has_hooks: bool = False,
     has_lsp: bool = False,
+    has_urls: bool = False,
 ) -> TrustOutcome:
     """What a yes or a no does. Blocking (writes the trust stores): call it off the event loop. The caller shows the
     notices and starts `start` (MCP servers) itself."""
@@ -247,9 +255,9 @@ def apply_trust(
         out.start = list(servers)
     else:
         if not yes:
-            if has_lsp:
+            if has_lsp or has_urls:
                 names = [n for flag, n in ((has_rules, "allow rules"), (has_hooks, "hooks")) if flag]
-                names.append("language servers")
+                names += [n for flag, n in ((has_lsp, "language servers"), (has_urls, "instruction URLs")) if flag]
                 text = f"project settings not trusted: {', '.join(names)} are off for this run"
             elif has_rules and has_hooks:
                 text = "project permission rules and hooks not trusted: allow rules and hooks are off for this run"

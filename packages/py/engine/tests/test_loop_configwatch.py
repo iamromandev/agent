@@ -56,6 +56,17 @@ class FakeLsp:
         self.withdrawn.append((list(names), reason))
 
 
+class FakeInstructions:
+    """The instruction URLs' side of a reaction: it holds fetched project text until told to drop it."""
+
+    def __init__(self) -> None:
+        self.dropped = 0
+
+    def drop_project(self) -> bool:
+        self.dropped += 1
+        return True
+
+
 class World:
     """A workspace with trusted project allow rules, both trust stores, a guard and a watch, wired like a launch."""
 
@@ -78,6 +89,7 @@ class World:
         self.warnings: list[str] = []
         self.hub: McpHub | None = None
         self.lsp = FakeLsp()
+        self.instructions = FakeInstructions()
         self.guard = ConfigGuard(
             self.workspace,
             self.rules,
@@ -86,6 +98,7 @@ class World:
             GlobalMarker(data / "agent" / "config-changed.json"),
             home=tmp_path / "home",
             lsp=self.lsp,
+            instruction_sources=self.instructions,
         )
         self.guard.listeners.append(self.warnings.append)
         self.guard.bind(self.watch)
@@ -155,6 +168,8 @@ async def test_a_bash_that_rewrites_the_project_settings_warns_once_and_revokes(
     assert text.startswith("config changed by bash (echo '{")
     stopped = [(["theirs"], "config changed")] if which == "global" else [(["mine"], "config changed")]  # never the built-in
     assert "LSP servers stopped" in text and world.lsp.withdrawn == stopped
+    # the project's fetched instruction URLs go with its trust (a global change leaves them)
+    assert world.instructions.dropped == (which == "project") and ("instruction URLs dropped" in text) is (which == "project")
     if which == "project":
         assert ".agent/settings.json" in text and "project trust revoked" in text
         assert world.perm_store.is_trusted(world.workspace, b"x") is False

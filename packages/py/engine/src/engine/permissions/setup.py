@@ -70,6 +70,7 @@ class Rules:
         self._trust = trust
         self._project_hooks = project_hooks
         self._project_lsp = False  # the project file starts language servers: they wait for the same trust (`hold_for_lsp`)
+        self._project_urls = False  # the project file names instruction URLs: they wait for it too (`hold_for_urls`)
         self._added: list[Rule] = []  # saved with "Always here" in this run: active at once
         self._deny: tuple[tuple[Rule, Source], ...] = (*((r, "global") for r in global_file.deny), *((r, "project") for r in project_file.deny))
         self._global_allow: tuple[Rule, ...] = global_file.allow
@@ -183,10 +184,22 @@ class Rules:
             if untrusted:
                 self._trusted = False
 
+    def hold_for_urls(self, *, untrusted: bool) -> None:
+        """The project file names instruction URLs, which are fetched only under the same trust as its allow rules,
+        hooks and language servers. `untrusted`: the file's bytes are not in the trust store, so the project is not
+        trusted until the user says yes (a file with only an `instructions` key had nothing else to ask about). Never
+        makes anything trusted."""
+        with self._lock:
+            self._project_urls = True
+            if untrusted:
+                self._trusted = False
+
     @property
     def pending_trust(self) -> bool:
-        """Does the project file hold allow rules, hooks or language servers that wait for the user's trust?"""
-        return not self._trusted and (bool(self._project.allow) or self._project_hooks or self._project_lsp)
+        """Does the project file hold allow rules, hooks, language servers or instruction URLs that wait for the user's trust?"""
+        return not self._trusted and (
+            bool(self._project.allow) or self._project_hooks or self._project_lsp or self._project_urls
+        )
 
     def deny(self, tool: str, args: Mapping[str, Any], key: str | None) -> Verdict | None:
         """A deny rule that matches, from either file. Project deny rules need no trust: they only refuse."""

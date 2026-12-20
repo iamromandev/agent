@@ -34,6 +34,7 @@ MAX_SHOWN = 10  # files named in one warning
 MAX_SUMMARY = 20  # changes listed by `/guardrails`, then a count
 STOP_REASON = "config changed"
 LSP_CLAUSE = "LSP servers stopped"
+URLS_CLAUSE = "instruction URLs dropped"
 PROJECT_REACTION = "project trust revoked — the next launch will ask"
 GLOBAL_REACTION = "global allow rules and hooks are off until you trust them at the next launch"
 MAX_NESTING = 4  # reactions to changes seen by the guard's own accepts, one inside the other
@@ -116,6 +117,13 @@ class LspControl(Protocol):
     def sources(self) -> Mapping[str, str]: ...
 
     def withdraw(self, names: Sequence[str], reason: str) -> object: ...
+
+
+class InstructionControl(Protocol):
+    """The instruction sources' side of a reaction (`InstructionSources`): `drop_project` forgets the text fetched for the
+    project's URLs and returns whether there was any."""
+
+    def drop_project(self) -> bool: ...
 
 
 class GlobalMarker:
@@ -202,8 +210,10 @@ class ConfigGuard:
         home: Path | None = None,
         memory: MemoryFeature | None = None,
         lsp: LspControl | None = None,
+        instruction_sources: InstructionControl | None = None,
     ) -> None:
         self._workspace = workspace
+        self.instruction_sources = instruction_sources  # the project's fetched URL text: dropped with its trust
         self.lsp = lsp  # the language servers of the settings files: stopped when their file changes
         self.memory = memory  # the same for the built-in memory's two folders (area `memory`)
         self._rules = rules
@@ -368,8 +378,10 @@ class ConfigGuard:
         changed_global = "global" in areas
         problems: list[str] = []
         # The switches first: nothing below can keep them from flipping.
+        dropped_urls = False
         if project:
             self._safely(self._rules.revoke_project, "could not revoke the project's rules", problems)
+            dropped_urls = self._drop_urls(problems)
         if changed_global:
             self._safely(self._rules.disable_global, "could not switch off the global rules", problems)
         names: list[str] = []
@@ -394,6 +406,8 @@ class ConfigGuard:
         stopped_lsp = self._stop_lsp(project, changed_global and self._global_settings_changed(change), problems)
         if stopped_lsp:
             reactions.append(LSP_CLAUSE)
+        if dropped_urls:
+            reactions.append(URLS_CLAUSE)
         if project:
             failed = self._forget(problems, nested)
             reactions.append(
@@ -428,6 +442,16 @@ class ConfigGuard:
     def _global_settings_changed(self, change: Change) -> bool:
         path = self._watch.watched.root("global", "settings.json") if self._watch is not None else None
         return path is not None and path in change.paths
+
+    def _drop_urls(self, problems: list[str]) -> bool:
+        """Forget the text the project's instruction URLs gave (and fetch none again); True if there was any."""
+        if self.instruction_sources is None:
+            return False
+        try:
+            return self.instruction_sources.drop_project()
+        except Exception as exc:
+            problems.append(f"could not drop the instruction URLs ({_problem(exc)})")
+            return False
 
     def _stop_lsp(self, project: bool, global_settings: bool, problems: list[str]) -> bool:
         """Stop the servers a changed settings file configured (the project's, or the global one's); True if any."""
