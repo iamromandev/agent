@@ -35,7 +35,7 @@ class BashTool(Tool):
         preview = Preview("command", f"bash {command}", command)
 
         async def execute() -> ToolResult:
-            return await _run(command, ctx)
+            return await run_command(command, ctx)
 
         return Prepared(preview, execute)
 
@@ -166,7 +166,8 @@ async def _drain(proc: Process, capture: _Capture) -> None:
     await proc.wait()
 
 
-async def _run(command: str, ctx: ToolContext) -> ToolResult:
+async def run_command(command: str, ctx: ToolContext) -> ToolResult:
+    """Run `command` in the workspace as the bash tool does (timeout, env filter, own process group, bounded output)."""
     guard = guard_of(ctx)
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -200,4 +201,5 @@ async def _run(command: str, ctx: ToolContext) -> ToolResult:
     raw = capture.raw()
     display = (f"{raw}\nexit {code}" if raw else f"exit {code}") if raw != text else None
     return ToolResult(output, summary=f"exit {code}", display=display)
+
 

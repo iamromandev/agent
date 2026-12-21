@@ -86,6 +86,7 @@ from engine.tasks.runner import TasksTool
 from engine.tasks.worktree import WorktreeStore
 from engine.todo import INTERRUPTED, NOT_COMPLETED, SKIPPED, TodoItem, active, current_todos, render_note
 from engine.tools.lsp import LspTool
+from engine.tools.shell import run_command
 from engine.tools.skill import SkillTool
 from engine.turn_diff import DiffItem, FileDiff, TurnDiff, build_diff, load_file
 from engine.undo import (
@@ -136,6 +137,18 @@ class Operation:
     keep: bool = True  # False: drop the undo unit when the operation ends (nothing was changed)
 
 
+@dataclasses.dataclass(frozen=True)
+class ShellOutcome:
+    """What `Agent.shell` did. `ran`: the command ran and one user message was recorded; `denied` and `refused` (plan
+    mode): nothing ran, nothing was recorded; `empty`: a blank command."""
+
+    status: Literal["ran", "denied", "refused", "empty"]
+    output: str = ""  # redacted and limited: what the transcript shows and the message holds
+    exit_code: int | None = None
+    timed_out: bool = False
+    cancelled: bool = False
+
+
 class AgentBusy(RuntimeError):
     """A turn is running; wait for it (or cancel it) before starting another or resetting."""
 
@@ -171,6 +184,21 @@ def _window(result: ToolResult) -> tuple[ToolResult, int]:
     if hidden == 0 and display is result.display:
         return result, 0
     return dataclasses.replace(result, output=output, display=display), hidden
+
+
+def _shell_parts(result: ToolResult) -> tuple[str, str, int | None]:
+    """A `run_command` result as (output without its trailing `exit N` line, status text, exit code)."""
+    summary = result.summary
+    if summary.startswith("exit "):
+        suffix = summary  # the tool ends its output with this line
+        text = result.output.removesuffix(suffix).removesuffix("\n")
+        try:
+            return text, summary, int(summary.split()[1])
+        except ValueError:
+            return text, summary, None
+    if summary == "timed out":
+        return result.output, "timed out", None
+    return result.output, summary or "failed", None
 
 
 def _clip(text: str, limit: int) -> str:
@@ -823,10 +851,11 @@ class Agent:
         if self._busy:
             raise AgentBusy("a turn is already running")
         self._busy = True
-        op = Operation()
+        op = Operation(keep=False)  # a cancel while the first checkpoint is taken leaves no unit
         try:
             self._begin_undo(prompt)
             await self._checkpoint(emit, end=False)
+            op.keep = True
             yield op
         finally:
             self.watch.check(Cause.background())
@@ -836,6 +865,88 @@ class Agent:
                 self._finish_undo(keep=op.keep)
                 self._busy = False
                 self._inflight = None
+
+    async def shell(self, command: str, emit: EventSink) -> ShellOutcome:
+        """Run `command` for the user (`!cmd`): no approval, grant or allow rule (they typed it), but a bash deny rule
+        and plan mode still refuse it, and nothing is recorded then. It runs as the bash tool does, its output goes
+        through the redactor, and one user message with the command, its status and the output is recorded: no model
+        turn, one undo step. The bash PreToolUse and PostToolUse hooks run as for a model call (a block refuses it).
+        Raises `AgentBusy` while a turn or another operation runs; a cancel is recorded, then re-raised."""
+        if self._busy:
+            raise AgentBusy("a turn is already running")
+        command = command.strip()
+        if not command:
+            return ShellOutcome("empty")
+        guard = guard_of(self.ctx)
+        try:
+            shown = guard.redactor.redact(command)[0]
+        except Exception:  # fail closed, like a tool's output: nothing is recorded or run
+            emit(Notice("warn", "! command refused: it could not be redacted"))
+            return ShellOutcome("refused")
+        bash = next((t for t in self.all_tools() if t.name == "bash"), None)
+        if bash is None:
+            emit(Notice("warn", "! commands need the bash tool, which is not available"))
+            return ShellOutcome("refused")
+        args: dict[str, Any] = {"command": command}
+        if (verdict := self.rules.deny("bash", bash.key_args(args), bash.grant_arg)) is not None:
+            emit(Notice("warn", f"denied by rule {escape(verdict.rule.text)} ({verdict.source})"))
+            return ShellOutcome("denied")
+        if self.mode is Mode.PLAN:
+            emit(Notice("warn", "! commands are unavailable in plan mode — press Tab to switch"))
+            return ShellOutcome("refused")
+        call_id = f"shell-{time.monotonic_ns()}"
+        call = ToolCall(call_id, "bash", args)
+        try:
+            refused = await self._pre_hooks(bash, call, self.mode, emit)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # a broken hook step must not run the command unchecked
+            emit(hook_failed("PreToolUse", exc))
+            return ShellOutcome("refused")
+        if refused is not None:
+            emit(Notice("warn", notice_text(self._redact_hook_text(refused.output)) or "blocked by hook"))
+            return ShellOutcome("refused")
+        header = f"I ran a shell command:\n$ {shown}\n"
+        cancel: asyncio.CancelledError | None = None
+        async with self.operation(f"!{command}", emit) as op:
+            op.keep = False  # until the command has run: a unit with nothing in it is dropped
+            emit(ToolStarted(call_id, f"$ {shown}", name="bash"))
+            ctx = dataclasses.replace(self.ctx, notify=emit)
+            try:
+                try:
+                    result = await run_command(command, ctx)
+                finally:
+                    op.keep = True  # the command ran (or was started): its file changes stay undoable
+            except asyncio.CancelledError:
+                self._record(Message("user", f"{header}(cancelled)\n(no output)"))
+                emit(ToolFinished(call_id, ToolResult("cancelled", True, "cancelled"), None, False))
+                raise
+            except Exception as exc:  # a failing runner is an error result, never a crashed session
+                result = ToolResult(f"Could not run the command: {exc}", True, "failed")
+            text, status, code = _shell_parts(result)
+            display = result.display.removesuffix(result.summary).removesuffix("\n") if result.display and status.startswith("exit ") else result.display
+            result, hidden = _window(dataclasses.replace(result, output=text, display=display))
+            result = guard.redact_result(result)
+            if result.output == REDACTION_FAILED:
+                hidden = 0
+            result = dataclasses.replace(result, output=_truncate(result.output, hidden))
+            if result.display is not None:
+                result = dataclasses.replace(result, display=truncate_ansi(result.display))
+            if self.hooks.has("PostToolUse", "bash"):
+                try:
+                    result = await self._post_hooks(call, result, emit)
+                except asyncio.CancelledError as exc:  # Esc during a hook: the command did finish, so it is recorded
+                    cancel = exc
+                except Exception as exc:  # a broken hook step never costs the result
+                    emit(hook_failed("PostToolUse", exc))
+            self._record(Message("user", f"{header}({status})\n{result.output or '(no output)'}"))
+            self._flush_save_error(emit)
+            emit(ToolFinished(call_id, result, None, False))
+        if cancel is not None:
+            raise cancel
+        return ShellOutcome(
+            "ran", result.output, code, timed_out=result.summary == "timed out"
+        )
 
     async def _checkpoint(self, emit: EventSink, *, end: bool) -> None:
         """Snapshot the workspace into the turn's undo record (`end`: when the turn is over, never raising: a cancel or
