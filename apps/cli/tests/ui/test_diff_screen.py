@@ -57,6 +57,21 @@ async def _open(pilot, app) -> None:
     await until(pilot, lambda: isinstance(app.screen, DiffScreen))
 
 
+async def test_diff_after_a_bang_command_shows_the_file_it_changed(make_app: AppFactory, tmp_path: Path, monkeypatch) -> None:
+    # Bug caught: a `!cmd` that changes a file not being an undo step, so /diff reports nothing.
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    app = make_app([REPLY], checkpoints=_store(tmp_path))
+    async with app.run_test() as pilot:
+        await settled(app)
+        app.query_one(ChatInput).load_text("!echo made > made.txt")
+        await pilot.press("enter")
+        await settled(app)
+
+        await _open(pilot, app)
+
+        assert _rows(app) == ["A made.txt +1"]
+
+
 async def test_the_viewer_lists_the_turns_files_and_shows_the_first_diff_then_esc_closes_it(
     make_app: AppFactory, tmp_path: Path
 ) -> None:

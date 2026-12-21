@@ -16,7 +16,7 @@ from src.config.keymap import DEFAULT, Keymap
 from src.ui.widgets.command_suggestions import CommandSuggestions
 from src.ui.widgets.path_suggestions import PathSuggestions
 
-PLACEHOLDER = "ask anything, @ for files, / for commands"
+PLACEHOLDER = "ask anything, @ for files, / for commands, ! for shell"
 PROMPT = chr(0x203A) + " "  # the marker: a single right-pointing angle quotation mark
 
 

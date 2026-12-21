@@ -197,7 +197,7 @@ def help_text(keymap: Keymap) -> str:
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
         "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
         "/mcp MCP servers and their tools · /permissions saved permission rules · "
-        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · /help this help · /quit exit"
+        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · !cmd run a shell command (no model turn, one /undo step) · /help this help · /quit exit"
     )
 
 
@@ -223,6 +223,8 @@ def open_browser(url: str) -> bool:
 SHARED_INFO = frozenset({"/mcp", "/permissions", "/guardrails", "/hooks", "/memory", "/providers", "/skills", "/agents"})  # the daemon's
 TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
+SHELL_LOCAL_ONLY = "! commands only work in local sessions (not with --shared)"
+SHELL_RUNNING = "a ! command is running"
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
 LOOKUP_GRACE = 0.5  # seconds the picker waits past SHOW_TIMEOUT, so the catalog's own timeout error is the one said
 FAILED_SHOWN = 200
@@ -1602,10 +1604,59 @@ class AgentApp(App[None]):
 
     async def on_chat_input_submitted(self, event: ChatInput.Submitted) -> None:
         text = event.text
+        if text.startswith("!"):
+            await self._shell_command(text)
+            return
         if text.strip().startswith("/"):
             await self._command(text)
             return
         await self._submit(text, text)
+
+    async def _shell_command(self, text: str) -> None:
+        """`!cmd`: run a shell command for the user, with no model turn (local sessions only). A refused one goes back in
+        the box, with a notice."""
+        command = text[1:].strip()
+        if not command:
+            self._restore_draft(text)  # a bare `!`: nothing to run, the input is kept
+            return
+        if self.shared:
+            self._restore_draft(text)
+            await self.query_one(Transcript).add_notice("warn", SHELL_LOCAL_ONLY)
+            return
+        if await self._refuse_if_busy(text):
+            return
+        self.host.begin_workflow(SHELL_RUNNING)  # the claim of a client-run job: no message starts a turn meanwhile
+        self._cancel_diff()
+        self.query_one(StatusBar).busy = True
+        self._refresh_hints()
+        self.run_worker(functools.partial(self._shell_job, text, command), group="turn", exit_on_error=False)
+
+    async def _shell_job(self, text: str, command: str) -> None:
+        self.host.job_entered()
+        transcript = self.query_one(Transcript)
+        agent = self.agent
+        before = len(agent.history)
+        token = 0
+        try:
+            token = await transcript.add_user(text)
+
+            async def work(emit: EventSink) -> None:
+                await agent.shell(command, emit)
+
+            await self._run_with_events(work)
+        finally:
+            with contextlib.suppress(Exception):
+                if len(agent.history) > before:  # recorded: one undo step, one transcript turn
+                    transcript.end_turn(token)
+                    self.query_one(StatusBar).used = self.port.estimate()
+                    self.query_one(StatusBar).estimated = True
+                else:  # refused, denied or cancelled first: no step, so no entry; the text goes back
+                    if token:
+                        await uninterrupted(transcript.remove_turn(token))
+                    self._restore_draft(text)
+            self.host.end_turn()
+            with contextlib.suppress(Exception):
+                await uninterrupted(self.host.bus.drained())
 
     async def _submit(self, prompt: str, typed: str, label: str | None = None) -> None:
         """Send, queue or refuse a message; a refused one goes back in the box, with a notice."""
