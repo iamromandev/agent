@@ -197,7 +197,7 @@ def help_text(keymap: Keymap) -> str:
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
         "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
         "/mcp MCP servers and their tools · /permissions saved permission rules · "
-        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · !cmd run a shell command (no model turn, one /undo step) · /help this help · /quit exit"
+        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /redo bring back what /undo took · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · !cmd run a shell command (no model turn, one /undo step) · /help this help · /quit exit"
     )
 
 
@@ -1812,6 +1812,8 @@ class AgentApp(App[None]):
                 self.query_one(StatusBar).busy = True
             case "/undo":
                 await self._undo_command()
+            case "/redo":
+                await self._redo_command()
             case "/diff":
                 await self._diff_command(rest)
             case "/usage":
@@ -2280,6 +2282,32 @@ class AgentApp(App[None]):
             status.used = self.port.estimate()
             status.estimated = True
         for event in events:
+            if isinstance(event, Notice):
+                await transcript.add_notice(event.level, event.text)
+
+    async def _redo_command(self) -> None:
+        """`/redo`: bring back the turn the last `/undo` took (local sessions, this run only), as one ended turn."""
+        transcript = self.query_one(Transcript)
+        if (reason := self.port.refusal("/redo")) is not None:
+            await transcript.add_notice("warn", reason)
+            return
+        status = self.query_one(StatusBar)
+        self._cancel_diff()
+        status.busy = True
+        try:
+            result = await self.port.redo()  # the host holds the turn claim (and the undo flag) until it is done
+        finally:
+            status.busy = False
+            self._refresh_hints()
+        if result.prompt is not None:
+            await transcript.replay_turn(result.items)
+            self.query_one(TodoPanel).show(self.port.todos)
+            chat = self.query_one(ChatInput)
+            if chat.text == result.prompt:  # the draft `/undo` put back, still as it was
+                chat.clear()
+            status.used = self.port.estimate()
+            status.estimated = True
+        for event in result.events:
             if isinstance(event, Notice):
                 await transcript.add_notice(event.level, event.text)
 

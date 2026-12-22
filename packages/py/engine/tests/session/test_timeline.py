@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sdk.provider import Message
+from sdk.provider import Message, ToolCall
 
 from engine.compaction import SUMMARY_PREFIX
 from engine.session.paths import workspace_dir
@@ -63,6 +63,14 @@ def test_undo_back_to_a_model_marker_keeps_the_marker(tmp_path: Path) -> None:
     rec.undo(2)
     timeline = replay_timeline(data_of(rec))
     assert [type(e).__name__ for e in timeline.entries] == ["MessageEntry", "MessageEntry", "ModelEntry"]
+    rec.redo([Message("user", "c")], {})  # a redo puts the undone messages back after the marker
+    assert contents(replay_timeline(data_of(rec)).entries) == ["a", "b", "c"]
+    rec.undo(2)
+    nan = Message("assistant", "", [ToolCall("c1", "write", {"n": float("nan")})])
+    rec.redo([Message("user", "d"), nan], {})  # all or none: a bad second message drops the whole record
+    after = replay_timeline(data_of(rec))
+    assert contents(after.entries) == ["a", "b"] and after.skipped == 1
+    rec.redo([Message("user", "c")], {})
     entry = timeline.entries[2]
     assert isinstance(entry, ModelEntry) and (entry.model, entry.window) == ("fake/m1", 32768)
     assert timeline.models == ("fake/m1",)

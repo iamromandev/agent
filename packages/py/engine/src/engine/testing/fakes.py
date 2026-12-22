@@ -179,6 +179,11 @@ class RecordedUndo:
 
 
 @dataclass(frozen=True)
+class RecordedRedo:
+    messages: tuple[Message, ...]
+
+
+@dataclass(frozen=True)
 class RecordedModel:
     model: str
     window: int
@@ -201,15 +206,16 @@ class MemoryRecorder:
         self.messages: list[tuple[Message, ToolMeta | None]] = []
         self.compactions: list[RecordedCompaction] = []
         self.undos: list[RecordedUndo] = []
+        self.redos: list[RecordedRedo] = []
         self.models: list[tuple[str, int]] = []
         self.usage_records: list[UsageRecord] = []  # kept apart from `records`: older tests compare that list
         self.titles: list[str] = []  # the titles chosen with /rename, in write order
-        self.records: list[tuple[Message, ToolMeta | None] | RecordedCompaction | RecordedUndo | RecordedModel | RecordedTitle] = []  # all kinds, in write order
+        self.records: list[tuple[Message, ToolMeta | None] | RecordedCompaction | RecordedUndo | RecordedRedo | RecordedModel | RecordedTitle] = []  # all kinds, in write order
         self.fail = fail  # the next `fail` calls raise
         self.error = error  # what they raise (default: SessionWriteError)
         self.calls = 0
         self.closed = 0
-        self._queued: list[tuple[Message, ToolMeta | None] | RecordedCompaction | RecordedUndo | RecordedModel | RecordedTitle | UsageRecord] = []
+        self._queued: list[tuple[Message, ToolMeta | None] | RecordedCompaction | RecordedUndo | RecordedRedo | RecordedModel | RecordedTitle | UsageRecord] = []
 
     def _write(self) -> None:
         """One write attempt for everything queued: all of it, or (when told to fail) none."""
@@ -222,6 +228,8 @@ class MemoryRecorder:
                 self.compactions.append(record)
             elif isinstance(record, RecordedUndo):
                 self.undos.append(record)
+            elif isinstance(record, RecordedRedo):
+                self.redos.append(record)
             elif isinstance(record, RecordedModel):
                 self.models.append((record.model, record.window))
             elif isinstance(record, RecordedTitle):
@@ -254,6 +262,10 @@ class MemoryRecorder:
 
     def undo(self, keep: int) -> None:
         self._queued.append(RecordedUndo(keep))
+        self._write()
+
+    def redo(self, messages: Sequence[Message], tool_meta: Mapping[str, ToolMeta]) -> None:
+        self._queued.append(RecordedRedo(tuple(messages)))
         self._write()
 
     def model(self, model: str, window: int) -> None:

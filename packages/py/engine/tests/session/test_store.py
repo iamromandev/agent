@@ -145,3 +145,19 @@ def test_a_turn_removed_by_undo_stays_removed_when_the_session_is_loaded(store: 
     write_session(root, workspace, ORIGINAL, [user("q"), assistant("a"), user("q2"), assistant("a2"), undo])
 
     assert [m.content for m in store.load(ORIGINAL).history] == ["q", "a"]
+
+
+def test_a_redo_record_puts_the_undone_messages_back_and_a_bad_one_is_skipped(store: SessionStore, root: Path, workspace: Path) -> None:
+    # Bug caught: resume dropping a redone turn (or its tool metadata), or one bad redo record breaking the load.
+    call = ToolCall("c1", "write", {"path": "a"})
+    answer, meta = Message("tool", "ok", tool_call_id="c1", name="write"), ToolMeta("write a", "wrote")
+    embedded = [message_to_obj(Message("user", "q2"), None, embedded=True), message_to_obj(Message("assistant", "", [call]), None, embedded=True), message_to_obj(answer, meta, embedded=True)]
+    redo = {"type": "redo", "messages": embedded, "at": STAMP}
+    bad = {"type": "redo", "messages": [{"role": "nope"}], "at": STAMP}
+    undo = {"type": "undo", "keep": 2, "at": STAMP}
+    write_session(root, workspace, ORIGINAL, [user("q"), assistant("a"), user("q2"), assistant("a2"), undo, redo, bad])
+
+    loaded = store.load(ORIGINAL)
+
+    assert [m.content for m in loaded.history] == ["q", "a", "q2", "", "ok"] and loaded.tool_meta == {"c1": meta}
+    assert [i.kind for i in loaded.items] == ["user", "assistant", "user", "tool"] and loaded.skipped_lines == 1

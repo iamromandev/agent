@@ -25,6 +25,7 @@ BUILTINS: dict[str, str] = {
     "keys": "show the key bindings",
     "init": "write AGENTS.md",
     "undo": "undo the last turn",
+    "redo": "bring back the turn /undo took (this run only)",
     "diff": "show what the last turn changed",
     "usage": "show the session's token totals",
     "export": "export this session as Markdown or JSON (/export [md|json] [path])",

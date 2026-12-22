@@ -24,6 +24,7 @@ from engine.host.session import (
     Level,
     ModelSwitch,
     OpenedSession,
+    RedoResult,
     SendResult,
     SessionHost,
     SessionSource,
@@ -66,6 +67,7 @@ class SessionPort(Protocol):
     def interrupt(self) -> None: ...
     def set_mode(self, mode: Mode) -> None: ...
     async def undo(self) -> UndoResult: ...
+    async def redo(self) -> RedoResult: ...
     def compact(self) -> SendResult: ...
     async def new_session(self, command: str = "/new") -> str | None: ...
     async def open_session(self, info: SessionInfo) -> OpenedSession: ...
@@ -171,6 +173,9 @@ class LocalPort:
 
     async def undo(self) -> UndoResult:
         return await self.host.undo()
+
+    async def redo(self) -> RedoResult:
+        return await self.host.redo()
 
     def compact(self) -> SendResult:
         return self.host.compact()

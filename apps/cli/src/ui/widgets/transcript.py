@@ -313,6 +313,13 @@ class Transcript(VerticalScroll):
         far too long to draw.
         """
         await self.end_assistant()
+        entries = self._entries(items)
+        for start in range(0, len(entries), REPLAY_BATCH):
+            await self.mount_all(entries[start : start + REPLAY_BATCH])
+        self.scroll_end(animate=False)
+
+    @staticmethod
+    def _entries(items: Sequence[TranscriptItem]) -> list[Widget]:
         entries: list[Widget] = []
         for item in items:
             match item.kind:
@@ -324,9 +331,23 @@ class Transcript(VerticalScroll):
                     entries.append(ToolEntry(item.text, item.summary))
                 case "notice":
                     entries.append(NoticeEntry("info", item.text))
-        for start in range(0, len(entries), REPLAY_BATCH):
-            await self.mount_all(entries[start : start + REPLAY_BATCH])
-        self.scroll_end(animate=False)
+        return entries
+
+    async def replay_turn(self, items: Sequence[TranscriptItem]) -> None:
+        """Draw a turn that `/redo` brought back (collapsed tool entries, like a replay) as an ended turn: a later
+        `/undo` removes it again, from its user entry to its last entry."""
+        await self.end_assistant()
+        entries = self._entries(items)
+        first = next((e for e in entries if isinstance(e, UserEntry)), None)
+        token = 0
+        if first is not None:
+            self._turns += 1
+            token = self.latest_turn = first.turn = self._turns
+        if entries:
+            await self.mount_all(entries)
+            self.scroll_end(animate=False)
+            if token:
+                self.end_turn(token)
 
     async def remove_turn(self, token: int) -> bool:
         """Remove one turn: its user entry through the last widget it ended with, not what came after.
