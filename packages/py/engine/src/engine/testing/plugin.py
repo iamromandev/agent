@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import builtins
 import io
 import os
@@ -13,6 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
+from engine import retry
 from engine.config import get_settings
 
 # Resolved at import, before any test touches HOME or XDG_DATA_HOME.
@@ -24,6 +26,7 @@ REAL_DATA_DIRS = tuple(
 )
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 _WRITE_MODE_CHARS = frozenset("wax+")
+_real_sleep = asyncio.sleep  # bound before any test replaces it
 
 
 class RealDataDirWriteError(AssertionError):
@@ -89,6 +92,16 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", deny_async)
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", deny_sync)
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A retried model request must not really wait (a turn against a refused port would take 30 s)."""
+
+    async def only_yield(_seconds: float) -> None:
+        await _real_sleep(0)
+
+    monkeypatch.setattr(retry, "_sleep", only_yield)
 
 
 @pytest.fixture(autouse=True)

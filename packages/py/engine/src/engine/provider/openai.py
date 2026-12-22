@@ -196,7 +196,7 @@ class OpenAIProvider:
                             if isinstance(raw, dict):
                                 calls.setdefault(_index(raw), _Partial()).add(raw)
         except OpenAIError as error:
-            yield ProviderError(str(error))
+            yield ProviderError(str(error), error.temporary, error.retry_after)
             return
         except (KeyError, TypeError, ValueError, AttributeError):
             yield ProviderError(f"{self.spec.name} sent an unexpected response")

@@ -240,6 +240,10 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 
 The model can use the terminal pane too: `term_start` and `term_stop` (both need approval) start and stop long-running processes, and `term_read` reads their output. Every terminal is stopped when the agent quits.
 
+#### Failed model requests
+
+This applies in the app, in `agent run` and in `--shared` sessions. A request to the model that fails for a passing reason is retried up to 4 times, over about 30 seconds, with a notice before each wait. That covers a rate limit (429), a request timeout (408), a server error (500, 502, 503, 504, 529), a lost connection and, with an OpenAI-compatible provider, one that can't be reached; with Ollama, a 503 or a dropped stream. A `Retry-After` header sets the wait, up to 60 seconds: a server that asks for longer ends the turn. A request is retried only before any of the reply has been shown, and `Esc` cancels a wait. Ollama not running fails at once, as do a wrong key, a used-up quota and a read timeout.
+
 ### 9. Configure (optional)
 
 Files are read once at launch. A bad file is a warning, never a crash. Global files are in `~/.config/agent/` (or `$XDG_CONFIG_HOME/agent/`), project files in the launch folder's `.agent/`. Project allow rules, hooks, language servers and MCP servers (`.agent/settings.json`, `.agent/mcp.json`) stay off until you trust that exact file content in a prompt at launch. The choice is remembered per folder in `~/.local/share/agent/permission-trust.json` and `mcp-trust.json`, so editing the file asks again.

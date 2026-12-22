@@ -6,6 +6,7 @@ and of resolved header values before it is shown). Redirects are never followed.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import re
@@ -15,6 +16,7 @@ from typing import Any
 import httpx
 from sdk.text import escape
 
+from engine.client.failures import RETRY_STATUSES, parse_retry_after
 from engine.provider.config import HEADER_NAME, ProviderSpec
 
 # A request's headers carry the key: the HTTP library logs requests at DEBUG/INFO, and `agent serve` writes INFO to
@@ -23,6 +25,9 @@ for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 
 _CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
+_LOST_ERRORS = (httpx.NetworkError, httpx.RemoteProtocolError)  # an established connection dropped
+_RETRY_CODES = frozenset(str(status) for status in RETRY_STATUSES)
+_QUOTA_USED_UP = "insufficient_quota"
 _TEMPLATE = re.compile(r"\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}")
 ERROR_BODY_LIMIT = 64 * 1024  # bytes of an error response read for its message
 MODELS_BODY_LIMIT = 4 * 1024 * 1024  # bytes of a `/models` answer: past it the answer is unexpected
@@ -32,6 +37,11 @@ SCRUBBED = "[redacted]"
 
 class OpenAIError(Exception):
     """Talking to a provider failed. The message is meant for the user: escaped, and never holds the key."""
+
+    def __init__(self, message: str, *, temporary: bool = False, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.temporary = temporary  # the same request may work in a moment
+        self.retry_after = retry_after
 
 
 class OpenAIUnreachable(OpenAIError):
@@ -104,6 +114,16 @@ class OpenAIClient:
                 text = text.replace(secret, SCRUBBED)
         return text
 
+    @staticmethod
+    def _error_object(body: bytes) -> dict[str, Any]:
+        """The body's `error` object; {} when there is none."""
+        try:
+            data = json.loads(body)
+        except ValueError:
+            return {}
+        error = data.get("error") if isinstance(data, dict) else None
+        return error if isinstance(error, dict) else {}
+
     def _server_message(self, body: bytes, secrets: list[str]) -> str:
         """The server's `error.message` (or `error` when it is a string), scrubbed, cut and escaped; "" when none."""
         try:
@@ -116,7 +136,9 @@ class OpenAIClient:
             return ""
         return escape(self._scrub(self._scrub(message.strip(), secrets)[:MESSAGE_SHOWN], secrets))
 
-    def _status_error(self, status: int, body: bytes, secrets: list[str], model: str | None) -> OpenAIError:
+    def _status_error(
+        self, status: int, body: bytes, secrets: list[str], model: str | None, retry_after: str | None = None
+    ) -> OpenAIError:
         if 300 <= status < 400:
             return OpenAIError(f"{self.name}: HTTP {status} redirect not followed")
         if status in (401, 403):
@@ -129,10 +151,16 @@ class OpenAIClient:
         else:
             text = f"{self.name}: HTTP {status}"
         message = self._server_message(body, secrets)
-        return OpenAIError(f"{text}: {message}" if message else text)
+        error = self._error_object(body)
+        used_up = status == 429 and _QUOTA_USED_UP in (error.get("code"), error.get("type"))
+        return OpenAIError(
+            f"{text}: {message}" if message else text,
+            temporary=status in RETRY_STATUSES and not used_up,
+            retry_after=parse_retry_after(retry_after),
+        )
 
     def _unreachable(self) -> OpenAIUnreachable:
-        return OpenAIUnreachable(f"cannot reach {self.name} at {self.spec.shown_url()}")
+        return OpenAIUnreachable(f"cannot reach {self.name} at {self.spec.shown_url()}", temporary=True)
 
     def _unexpected(self) -> OpenAIError:
         return OpenAIError(f"{self.name} sent an unexpected response")
@@ -165,7 +193,12 @@ class OpenAIClient:
         if chunk.get("error") is None and not failed:
             return None
         message = self._server_message(data.encode(), secrets)
-        return OpenAIError(f"{self.name}: {message}" if message else f"{self.name}: the server reported an error")
+        error = self._error_object(data.encode())
+        code = error.get("code")
+        temporary = isinstance(code, (int, str)) and str(code) in _RETRY_CODES and error.get("type") != _QUOTA_USED_UP
+        return OpenAIError(
+            f"{self.name}: {message}" if message else f"{self.name}: the server reported an error", temporary=temporary
+        )
 
     async def chat(self, payload: dict[str, Any]) -> AsyncGenerator[dict[str, Any]]:
         """One streaming `POST /chat/completions`: the parsed `data:` objects, up to `[DONE]` (or the end of a
@@ -178,8 +211,16 @@ class OpenAIClient:
             response = await self._http.send(request, stream=True)
             try:
                 if not response.is_success:
-                    body = await self._read_capped(response)
-                    raise self._status_error(response.status_code, body, secrets, model if isinstance(model, str) else None)
+                    body = b""
+                    with contextlib.suppress(httpx.HTTPError):  # the status is known: only the message is lost
+                        body = await self._read_capped(response)
+                    raise self._status_error(
+                        response.status_code,
+                        body,
+                        secrets,
+                        model if isinstance(model, str) else None,
+                        response.headers.get("Retry-After"),
+                    )
                 async for line in response.aiter_lines():
                     if not line.startswith("data:"):
                         continue  # blank lines, `: keep-alive` comments, `event:`/`id:` fields
@@ -201,7 +242,7 @@ class OpenAIClient:
         except _CONNECT_ERRORS as error:
             raise self._unreachable() from error
         except httpx.HTTPError as error:
-            raise OpenAIError(f"connection to {self.name} lost") from error
+            raise OpenAIError(f"connection to {self.name} lost", temporary=isinstance(error, _LOST_ERRORS)) from error
         if not seen:
             raise self._unexpected()  # a 200 that was not a stream at all
 

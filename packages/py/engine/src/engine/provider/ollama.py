@@ -10,6 +10,7 @@ from typing import Any
 from uuid import uuid4
 
 from sdk.provider import Done, Message, ProviderError, ProviderEvent, TextDelta, ToolCall, ToolCallEvent, ToolSpec
+from sdk.text import escape
 
 from engine.client.ollama import OllamaClient, OllamaError, OllamaUnreachable
 from engine.provider.common import arguments, count, tool_images_note
@@ -123,7 +124,7 @@ class OllamaProvider:
                         yield Done(count(chunk.get("prompt_eval_count")), count(chunk.get("eval_count")))
                         return
         except OllamaError as error:
-            yield ProviderError(str(error))
+            yield ProviderError(escape(str(error)), error.temporary, error.retry_after)
         except (KeyError, TypeError, ValueError, AttributeError):
             yield ProviderError("Ollama sent an unexpected response")
 

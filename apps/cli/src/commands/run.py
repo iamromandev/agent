@@ -66,12 +66,14 @@ class TextRenderer:
             self._finished(event, "")
         elif isinstance(event, Notice):
             self._err(f"[{event.level}] {escape_display(event.text)}\n")
-        elif isinstance(event, TaskProgress):  # a `task` child's tool calls, indented under the parent's
+        elif isinstance(event, TaskProgress):  # a `task` child's tool calls and warnings, indented under the parent's
             child = event.event
             if isinstance(child, ToolStarted):
                 self._started(child, "  ", key=f"{event.call_id}/{child.call_id}")
             elif isinstance(child, ToolFinished):
                 self._finished(child, "  ", key=f"{event.call_id}/{child.call_id}")
+            elif isinstance(child, Notice) and child.level == "warn":  # an error shows in the call's result
+                self._err(f"  [warn] {escape_display(child.text)}\n")
 
     def end(self, status: str, session_id: str) -> None:
         """The turn is over: a reply that did not end with a newline gets one, so the shell prompt starts a line."""
@@ -134,13 +136,15 @@ class JsonRenderer:
                 }
             )
         elif isinstance(event, Notice):
-            self._line({"type": "notice", "level": event.level, "text": event.text})
+            self._line(_notice(event, None))
         elif isinstance(event, TaskProgress):
             child = event.event
             if isinstance(child, ToolStarted):
                 self._line(_started(child, event.call_id))
             elif isinstance(child, ToolFinished):
                 self._line(_finished(child, event.call_id))
+            elif isinstance(child, Notice) and child.level == "warn":
+                self._line(_notice(child, event.call_id))
 
     def session(self, session_id: str, model: str, mode: str) -> None:
         self._line({"type": "session", "session_id": session_id, "model": model, "mode": mode})
@@ -155,6 +159,13 @@ class JsonRenderer:
     def _line(self, obj: dict[str, object]) -> None:
         self._stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
         self._stdout.flush()
+
+
+def _notice(event: Notice, parent: str | None) -> dict[str, object]:
+    obj: dict[str, object] = {"type": "notice", "level": event.level, "text": event.text}
+    if parent is not None:
+        obj["parent_call_id"] = parent
+    return obj
 
 
 def _started(event: ToolStarted, parent: str | None) -> dict[str, object]:

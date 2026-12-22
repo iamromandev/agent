@@ -90,6 +90,7 @@ from engine.redo import (
     capture_around,
     changed_since,
 )
+from engine.retry import stream_with_retries
 from engine.session import NullRecorder, Recorder, ToolMeta, TranscriptItem
 from engine.session.records import compaction_notice
 from engine.session.store import message_items
@@ -718,7 +719,7 @@ class Agent:
             with contextlib.suppress(Exception):  # a status signal: a sink that raises must not stop the summary
                 emit(Compacting(True))
             try:
-                text = await self._summarize(self.history[:cut], window)
+                text = await self._summarize(self.history[:cut], window, emit)
             except asyncio.CancelledError:
                 if pruned:  # the pruning already happened: save it, so the file matches the history
                     self._record_compaction(pruned, 0, before, mid)
@@ -758,7 +759,7 @@ class Agent:
             return False
         return sum(message_tokens(m) for m in self.history[:cut]) >= MIN_SUMMARY_GAIN * window
 
-    async def _summarize(self, older: Sequence[Message], window: int) -> str | None:
+    async def _summarize(self, older: Sequence[Message], window: int, emit: EventSink) -> str | None:
         """One model request, no tools, that summarizes `older`. None when it fails or says nothing.
 
         It is not a step of the turn; its Done is only recorded as usage (main agent).
@@ -766,8 +767,13 @@ class Agent:
         request, _ = summary_input(older, int(window * SUMMARY_BUDGET))
         parts: list[str] = []
         started = time.monotonic()
+
+        def waiting(text: str) -> None:
+            with contextlib.suppress(Exception):  # a sink that raises must not cost the summary
+                emit(Notice("warn", text))
+
         try:
-            async with contextlib.aclosing(self.provider.stream(request, [])) as events:
+            async with contextlib.aclosing(stream_with_retries(self.provider, request, [], waiting)) as events:
                 async for event in events:
                     match event:
                         case TextDelta(text):
@@ -1416,7 +1422,10 @@ class Agent:
         started = time.monotonic()
         writing = False
         try:
-            async with contextlib.aclosing(self.provider.stream(messages, specs)) as events:
+            def waiting(text: str) -> None:
+                emit(Notice("warn", text))
+
+            async with contextlib.aclosing(stream_with_retries(self.provider, messages, specs, waiting)) as events:
                 async for event in events:
                     if not isinstance(event, ProviderError):
                         self._hook_notes.clear()  # the model is answering: this request has it (one request only)

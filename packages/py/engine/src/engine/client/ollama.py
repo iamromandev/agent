@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import contextlib
 import json
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -12,13 +13,20 @@ import httpx
 from sdk.models import SHOW_TIMEOUT, CatalogError, ModelInfo
 from sdk.text import escape
 
+from engine.client.failures import parse_retry_after
 from engine.config import get_settings
 
 _CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
+_LOST_ERRORS = (httpx.NetworkError, httpx.RemoteProtocolError)  # an established connection dropped
 
 
 class OllamaError(Exception):
     """Talking to Ollama failed. The message is meant for the user."""
+
+    def __init__(self, message: str, *, temporary: bool = False, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.temporary = temporary  # the same request may work in a moment
+        self.retry_after = retry_after
 
 
 class OllamaUnreachable(OllamaError):
@@ -43,14 +51,21 @@ class OllamaClient:
             message = json.loads(body).get("error")
         except (ValueError, AttributeError):
             message = None
-        return OllamaError(message or f"HTTP {response.status_code}")
+        return OllamaError(
+            message or f"HTTP {response.status_code}",
+            temporary=response.status_code == 503,  # Ollama is busy
+            retry_after=parse_retry_after(response.headers.get("Retry-After")),
+        )
 
     async def chat(self, payload: dict[str, Any]) -> AsyncGenerator[dict[str, Any]]:
         finished = False
         try:
             async with self._http.stream("POST", "/api/chat", json=payload) as response:
                 if response.is_error:
-                    raise self._http_error(response, await response.aread())
+                    body = b""
+                    with contextlib.suppress(httpx.HTTPError):  # the status is known: only the message is lost
+                        body = await response.aread()
+                    raise self._http_error(response, body)
                 async for line in response.aiter_lines():
                     if not line.strip():
                         continue
@@ -67,9 +82,9 @@ class OllamaClient:
         except _CONNECT_ERRORS as error:
             raise self._unreachable(error) from error
         except httpx.HTTPError as error:
-            raise OllamaError(f"Connection to Ollama failed: {error}") from error
+            raise OllamaError(f"Connection to Ollama failed: {error}", temporary=isinstance(error, _LOST_ERRORS)) from error
         if not finished:
-            raise OllamaError("Ollama closed the stream early")
+            raise OllamaError("Ollama closed the stream early", temporary=True)
 
     async def _get(self, path: str) -> httpx.Response:
         try:
