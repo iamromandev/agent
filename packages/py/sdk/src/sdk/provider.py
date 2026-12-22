@@ -62,6 +62,8 @@ class Done:
 @dataclass(frozen=True)
 class ProviderError:
     message: str
+    temporary: bool = False  # the same request may work in a moment
+    retry_after: float | None = None  # seconds the server asked to wait
 
 
 ProviderEvent = TextDelta | ToolCallEvent | Done | ProviderError
@@ -72,7 +74,8 @@ class Provider(Protocol):
     context_window: int
 
     def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
-        """Never raises (except CancelledError); ends with exactly one Done or ProviderError."""
+        """Never raises (except CancelledError); ends with exactly one Done or ProviderError. A ProviderError says
+        whether the failure is temporary, so the caller can ask again."""
         ...
 
     async def check(self) -> str | None:

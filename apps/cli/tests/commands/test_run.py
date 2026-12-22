@@ -11,7 +11,7 @@ import pytest
 from engine import headless
 from engine.events import AssistantText, Notice, TaskProgress, ToolFinished, ToolStarted, UsageUpdate
 from engine.testing.fakes import FakeCatalog, FakeConnector, ScriptedProvider
-from sdk.provider import Done, TextDelta
+from sdk.provider import Done, ProviderError, TextDelta
 from sdk.tools.base import ToolResult
 from typer.testing import CliRunner
 
@@ -125,3 +125,33 @@ def test_custom_command_expands_and_mentions_attach_while_builtins_are_refused(w
     refused = runner.invoke(app, ["run", "/diff"])
     assert refused.exit_code == 1
     assert "/diff is not available in agent run" in refused.stderr
+
+
+def test_a_run_retries_a_busy_provider_and_prints_only_the_reply_on_stdout(workspace: Path, scripted: Any) -> None:
+    # Bug caught: `agent run` fails on the first 503, or the retry notice lands in the piped reply.
+    provider = scripted([[ProviderError("fake: HTTP 503", temporary=True)], [TextDelta("ok"), Done(1, 1)]])
+    result = runner.invoke(app, ["run", "hi"])
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "ok\n"
+    assert "[warn] fake: HTTP 503; retrying in " in result.stderr
+    assert len(provider.requests) == 2
+
+
+def test_a_subagents_warning_is_shown_by_both_renderers() -> None:
+    # Bug caught: a subagent waiting to retry looks like a hang, or its failure is printed twice.
+    events = [
+        TaskProgress("t1", Notice("warn", "retrying\x1b")),
+        TaskProgress("t1", Notice("error", "the call's result shows this")),
+    ]
+    out, err = streams()
+    renderer = TextRenderer(out, err)
+    for event in events:
+        renderer(event)
+    assert err.getvalue() == "  [warn] retrying\\x1b\n" and out.getvalue() == ""
+    out, err = streams()
+    renderer = JsonRenderer(out, err)
+    for event in events:
+        renderer(event)
+    assert [json.loads(line) for line in out.getvalue().splitlines()] == [
+        {"type": "notice", "level": "warn", "text": "retrying\x1b", "parent_call_id": "t1"}
+    ]

@@ -6,12 +6,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any, ClassVar
 
-from sdk.provider import Done, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.provider import Done, ProviderError, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult
 
 from engine.agents.loader import AgentDef, Agents
 from engine.approval import Choice, Decision
-from engine.events import AgentEvent
+from engine.events import AgentEvent, Notice, TaskProgress
 from engine.loop import Agent
 from engine.permissions.config import RuleFile
 from engine.permissions.rules import parse_rule
@@ -118,3 +118,16 @@ async def test_an_approval_for_an_opted_in_extra_tool_names_the_subagent(ctx: To
     )
     await _run(agent)
     assert [r.subagent for r in approver.requests] == ["a"]
+
+
+async def test_a_childs_request_that_fails_for_a_moment_is_retried(ctx: ToolContext) -> None:
+    # Bug caught: a subagent gives up on the first 503, or its wait is not reported.
+    busy: list[ProviderEvent | Gate] = [ProviderError("fake: HTTP 503", temporary=True)]
+    script = [_call("t1", "task", description="look", prompt="p"), busy, _say("the report"), _say("done")]
+    agent, _, _ = _make(ctx, script)
+
+    events = await _run(agent)
+
+    assert [m.content for m in agent.history if m.role == "tool" and "the report" in m.content]
+    child = [e.event for e in events if isinstance(e, TaskProgress) and isinstance(e.event, Notice)]
+    assert [(n.level, n.text.split(" in ")[0]) for n in child] == [("warn", "fake: HTTP 503; retrying")]

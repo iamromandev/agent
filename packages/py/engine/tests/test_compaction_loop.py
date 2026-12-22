@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sdk.provider import Done, Message, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.provider import Done, Message, ProviderError, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import Tool, ToolContext
 
 from engine.compaction import SUMMARY_PREFIX, SUMMARY_TRUNCATED, cap_summary
 from engine.events import AgentEvent, Notice
-from engine.loop import Agent
+from engine.loop import NOT_SUMMARIZED, Agent
 from engine.session import ToolMeta
 from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 
@@ -119,3 +119,52 @@ async def test_compact_folds_the_old_turns_into_a_capped_summary_and_keeps_the_l
     assert summary == SUMMARY_PREFIX + cap_summary(long_summary, WINDOW) and len(summary) < len(long_summary)
     assert any("ompact" in text or "ummar" in text for _, text in events.notices())
     assert recorder.compactions
+
+
+BUSY = ProviderError("fake: HTTP 503", temporary=True)
+
+
+def old_turns_with_a_tool_result(agent: Agent) -> None:
+    seed(
+        agent,
+        [
+            Message("user", "q0 " + "x" * 4000),  # over the limit even once the result is pruned
+            Message("assistant", tool_calls=[ToolCall("c0", "read", {})]),
+            Message("tool", "y" * 2000, tool_call_id="c0", name="read"),
+            *(m for i in range(1, 4) for m in (Message("user", f"q{i}"), Message("assistant", f"a{i}"))),
+        ],
+    )
+
+
+async def test_a_summary_request_that_fails_for_a_moment_is_retried(ctx: ToolContext) -> None:
+    # Bug caught: one rate limit throws the summary away, or a sink that raises on the retry notice does.
+    agent, provider, _ = make_agent(ctx, [[BUSY], reply(TextDelta("the summary"))])
+    old_turns_with_a_tool_result(agent)
+    shown: list[str] = []
+
+    def sink(event: AgentEvent) -> None:
+        if isinstance(event, Notice) and "retrying" in event.text:
+            shown.append(event.text)
+            raise RuntimeError("broken sink")
+
+    await agent.compact(sink)
+
+    assert agent.history[0].content == SUMMARY_PREFIX + "the summary"
+    assert shown == [shown[0]] and shown[0].startswith("fake: HTTP 503; retrying in ")
+    assert len(provider.requests) == 2
+
+
+async def test_a_summary_that_keeps_failing_leaves_the_pruned_history_and_the_turn_goes_on(ctx: ToolContext) -> None:
+    # Bug caught: the failed summary ends the turn, or the pruning is lost with it.
+    busy: list[ProviderEvent | Gate] = [BUSY]
+    agent, provider, _ = make_agent(ctx, [*[busy] * 5, reply(TextDelta("answer"))])
+    old_turns_with_a_tool_result(agent)
+    events = Events()
+
+    await agent.run_turn("next", events)
+
+    assert len(provider.requests) == 6
+    assert all(r == provider.requests[0] for r in provider.requests[:5])  # all five were the summary
+    assert ("warn", NOT_SUMMARIZED) in events.notices()
+    assert [m.content for m in agent.history if m.role == "tool"] == ["[output pruned: read]"]
+    assert agent.history[-1].content == "answer"
