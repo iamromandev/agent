@@ -19,7 +19,15 @@ from engine.host.asks import Answer, AnswerResult, AskEvent, AskResolved, answer
 from engine.host.events import ModeChanged, ModelChanged, QueueChanged, SessionStarting, TurnOutcome, UserEntry
 from engine.host.queue import Queued
 from engine.host.replay import snapshot_items
-from engine.host.session import Attachments, ModelSwitch, OpenedSession, SendResult, SessionSource, UndoResult
+from engine.host.session import (
+    Attachments,
+    ModelSwitch,
+    OpenedSession,
+    RedoResult,
+    SendResult,
+    SessionSource,
+    UndoResult,
+)
 from engine.host.wire import decode
 from engine.mentions_index import Suggestion
 from engine.mode import Mode
@@ -531,6 +539,10 @@ class RemotePort:
                     events.append(event)
         prompt = data.get("prompt")
         return UndoResult(prompt if isinstance(prompt, str) else None, list(events))
+
+    async def redo(self) -> RedoResult:
+        """The daemon has no redo call (its wire protocol is fixed), so a shared session refuses it."""
+        return RedoResult(None, (), [Notice("warn", "/redo only works in local sessions")])
 
     async def new_session(self, command: str = "/new") -> str | None:
         """`/new`: this client moves to a fresh session of the daemon (the others stay where they are)."""

@@ -312,6 +312,16 @@ class SessionStore:
                         tool_meta.pop(call_id, None)
                     del items[marks[keep] :]
                     marks = {length: size for length, size in marks.items() if length <= keep}
+                elif kind == "redo":
+                    raw = obj.get("messages")
+                    if not isinstance(raw, list):
+                        raise RecordError("bad redo record")
+                    parsed = [message_from_obj(entry, embedded=True) for entry in raw]  # all or none
+                    for message, meta in parsed:
+                        history.append(message)
+                        _remember(tool_meta, message, meta)
+                        items.extend(_items(message, meta))
+                        marks[len(history)] = len(items)
                 elif kind is None:
                     raise RecordError("record without a type")
             except (ValueError, TypeError, AttributeError, RecursionError):  # bad JSON or UTF-8, RecordError
@@ -395,6 +405,9 @@ def _items(message: Message, meta: ToolMeta | None) -> builtins.list[TranscriptI
     own = transcript_item(message, meta)
     lines = [TranscriptItem("notice", f"image {escape_display(i.name)} ({describe(i)})") for i in message.images]
     return [own, *lines] if own is not None else lines
+
+
+message_items = _items  # the transcript entries of a message: what replay shows for it, also for a redone turn
 
 
 def transcript_item(message: Message, meta: ToolMeta | None) -> TranscriptItem | None:

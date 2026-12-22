@@ -49,7 +49,7 @@ from engine.host.events import (
 )
 from engine.host.queue import MessageQueue, Queued, merge
 from engine.instructions import fingerprint, levels
-from engine.loop import NOT_SUMMARIZED, close_recorder
+from engine.loop import NOT_SUMMARIZED, RedoOutcome, close_recorder
 from engine.mentions import MentionNote, apply_vision, expand_mentions, note_text
 from engine.permissions.setup import Rules, RuleSavedNotTrusted
 from engine.prompt import build_init_prompt
@@ -63,6 +63,7 @@ from engine.session import (
     SessionInfo,
     SessionStore,
     SessionWriteError,
+    TranscriptItem,
 )
 from engine.session.records import CHOSEN_TITLE_LIMIT, clean_title, model_notice
 from engine.session.store import UNTITLED
@@ -112,6 +113,13 @@ class SendResult:
 @dataclass(frozen=True)
 class UndoResult:
     prompt: str | None  # the undone turn's prompt (for the input box); None when nothing was undone
+    events: list[AgentEvent]
+
+
+@dataclass(frozen=True)
+class RedoResult:
+    prompt: str | None  # the redone turn's prompt (to clear the input box draft); None when nothing was redone
+    items: tuple[TranscriptItem, ...]  # the transcript entries of the redone messages
     events: list[AgentEvent]
 
 
@@ -667,6 +675,28 @@ class SessionHost:
             self._publish(TurnUndone(client))
             self._publish(TodosChanged(self.agent.todos))
         return UndoResult(prompt, events)
+
+    async def redo(self, client: str = LOCAL_CLIENT) -> RedoResult:
+        """Redo the turn the last `/undo` took, holding the turn claim meanwhile like `undo`. Only a local session has
+        it (the daemon has no such call), so no other client needs telling beyond the todo list."""
+        if (reason := self.refusal("/redo")) is not None:
+            return RedoResult(None, (), [Notice("warn", reason)])
+        self.turn_active = True
+        self.undoing = True
+        events: list[AgentEvent] = []
+        outcome = RedoOutcome(None)
+        try:
+            outcome = await self.agent.redo(events.append)
+        except AgentBusy:
+            events.append(Notice("warn", self.busy_text("/redo")))
+        except Exception as error:
+            events.append(Notice("error", f"Redo failed: {error}"))
+        finally:
+            self.turn_active = False
+            self.undoing = False
+        if outcome.prompt is not None:
+            self._publish(TodosChanged(self.agent.todos))
+        return RedoResult(outcome.prompt, outcome.items, events)
 
     def set_mode(self, mode: Any) -> None:
         self.agent.set_mode(mode)

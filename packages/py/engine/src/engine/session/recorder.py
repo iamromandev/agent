@@ -66,6 +66,8 @@ class Recorder(Protocol):
 
     def undo(self, keep: int) -> None: ...
 
+    def redo(self, messages: Sequence[Message], tool_meta: Mapping[str, ToolMeta]) -> None: ...
+
     def model(self, model: str, window: int) -> None: ...
 
     def usage(self, record: UsageRecord) -> None: ...
@@ -96,6 +98,9 @@ class NullRecorder:
         return None
 
     def undo(self, keep: int) -> None:
+        return None
+
+    def redo(self, messages: Sequence[Message], tool_meta: Mapping[str, ToolMeta]) -> None:
         return None
 
     def model(self, model: str, window: int) -> None:
@@ -246,6 +251,16 @@ class FileRecorder:
     def undo(self, keep: int) -> None:
         stamp = _stamp(self._now())
         line = _encode({"type": "undo", "keep": keep, "at": stamp})
+        self._start(None, stamp)
+        self._pending.append(line)
+        self._flush()
+
+    def redo(self, messages: Sequence[Message], tool_meta: Mapping[str, ToolMeta]) -> None:
+        """Record that an undone turn was put back: its messages (with their tool metadata) are embedded, so replay
+        appends them as if each had been written again. A reader that does not know the record ignores it."""
+        stamp = _stamp(self._now())
+        embedded = [message_to_obj(m, tool_meta.get(m.tool_call_id) if m.tool_call_id else None, embedded=True) for m in messages]
+        line = _encode({"type": "redo", "messages": embedded, "at": stamp})
         self._start(None, stamp)
         self._pending.append(line)
         self._flush()

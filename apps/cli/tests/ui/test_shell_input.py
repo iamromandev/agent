@@ -163,7 +163,7 @@ async def test_a_bang_command_in_a_shared_session_is_refused_and_nothing_is_sent
 
 def test_the_placeholder_mentions_the_bang_prefix() -> None:
     # Bug caught: the feature being undiscoverable.
-    assert "!" in PLACEHOLDER
+    assert "!" in PLACEHOLDER and "/redo" in PLACEHOLDER
 
 
 def test_help_mentions_the_bang_command() -> None:

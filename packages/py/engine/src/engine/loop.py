@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
+import functools
 import os
 import platform
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path, PurePath
 from typing import Any, Literal
@@ -79,8 +80,19 @@ from engine.permissions.rules import RuleError, exact_rule_text, resolve_key
 from engine.permissions.setup import Rules, RuleSavedNotTrusted
 from engine.prompt import build_system_prompt, build_task_prompt
 from engine.provider.vision import VisionCheck
-from engine.session import NullRecorder, Recorder, ToolMeta
+from engine.redo import (
+    MAX_NAMES,
+    NOTHING_TO_REDO,
+    Captured,
+    RedoStack,
+    RedoStep,
+    apply_redo,
+    capture_around,
+    changed_since,
+)
+from engine.session import NullRecorder, Recorder, ToolMeta, TranscriptItem
 from engine.session.records import compaction_notice
+from engine.session.store import message_items
 from engine.task import TaskTool
 from engine.tasks.runner import TasksTool
 from engine.tasks.worktree import WorktreeStore
@@ -147,6 +159,16 @@ class ShellOutcome:
     exit_code: int | None = None
     timed_out: bool = False
     cancelled: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class RedoOutcome:
+    """What `Agent.redo` did: `prompt` is the redone turn's prompt (None: nothing was redone); `messages` are the
+    history entries put back and `items` their transcript entries."""
+
+    prompt: str | None
+    messages: tuple[Message, ...] = ()
+    items: tuple[TranscriptItem, ...] = ()
 
 
 class AgentBusy(RuntimeError):
@@ -336,6 +358,8 @@ class Agent:
         self._shared_undo = undo is not None  # a custom child writes into its parent's turn: it opens none
         self._undo = undo if undo is not None else UndoLog(ctx.workspace, undo_file_limit, undo_total_limit)
         self.ctx = dataclasses.replace(ctx, journal=self._undo)
+        self._redo = RedoStack()  # the steps `/undo` took in this run, for `/redo`
+        self._captured: Captured | None = None  # what the restore running in a thread captured, for `undo` to pick up
         self.max_steps = max_steps
         self._step = 0  # the model request number of the running turn (shown in `Phase` events)
         if not 0 < compact_at <= 1:
@@ -427,6 +451,7 @@ class Agent:
             self.memory.session_reset()
         self._hook_notes.clear()  # context for the old session: the new one's SessionStart hook adds its own
         self._undo.clear()
+        self._redo.clear()
         self._forget_ledger()
         return old
 
@@ -609,6 +634,7 @@ class Agent:
 
     def _clear_undo(self) -> None:
         """Compaction drops the undo history of this agent; a shared log belongs to the parent's turns."""
+        self._redo.clear()
         if not self._shared_undo:
             self._undo.clear()
             self._forget_ledger()
@@ -621,6 +647,7 @@ class Agent:
             self.ledger.retire(self.owner)
 
     def _begin_undo(self, prompt: str) -> None:
+        self._redo.clear()  # a new prompt or operation: what was undone before it can no longer be redone
         self._undo.begin(len(self.history), prompt)
         turn = self._undo.current
         if self.ledger is not None and turn is not None:
@@ -1030,6 +1057,8 @@ class Agent:
             # The restore runs in a thread a cancel cannot stop: let it finish and cut the history
             # to match what it did, then hand the cancel on.
             cut_ids = {m.tool_call_id for m in self.history[turn.start :] if m.tool_call_id}
+            removed = self.history[turn.start :]
+            self._captured = None
             task = asyncio.ensure_future(self._restore(turn, emit, entry))
             cancel: asyncio.CancelledError | None = None
             while not task.done():
@@ -1052,8 +1081,12 @@ class Agent:
                 self._accept_undone(turn, result)
             del self.history[turn.start :]
             kept = {m.tool_call_id for m in self.history if m.tool_call_id}
-            for call_id in cut_ids - kept:
-                self.tool_meta.pop(call_id, None)
+            popped = {call_id: meta for call_id in cut_ids - kept if (meta := self.tool_meta.pop(call_id, None)) is not None}
+            if result is not None and (captured := self._captured) is not None:
+                self._redo.push(
+                    RedoStep(turn, removed, popped, captured.files, captured.left, captured.size, captured.redoable)
+                )
+            self._captured = None
             if self._reported is not None and self._reported.history_len > len(self.history):
                 self._reported = None
             self._save(lambda: self._recorder.undo(turn.start))
@@ -1077,6 +1110,79 @@ class Agent:
                 self.ledger.undone(entry)  # what the undo skipped is still there: it guards the overlapping ones
             self._busy = False
         return turn.prompt
+
+    async def redo(self, emit: EventSink) -> RedoOutcome:
+        """Put back the step the last `/undo` took (this run only): its files, its history and its undo step.
+
+        Refused, with a notice and nothing changed, while every file it would write is not still as the undo left it
+        (the step stays for a later try). Raises `AgentBusy` while a turn or an operation runs."""
+        if self._busy:
+            raise AgentBusy("a turn is already running")
+        step = self._redo.pop()
+        if step is None:
+            emit(Notice("info", NOTHING_TO_REDO))
+            return RedoOutcome(None)
+        if not step.redoable:
+            emit(Notice("warn", "That undone turn changed too much to hold in memory; it cannot be redone"))
+            return RedoOutcome(None)
+        if len(self.history) != step.turn.start:
+            emit(Notice("warn", "The conversation changed since the undo; nothing was redone"))
+            return RedoOutcome(None)
+        self._busy = True
+        try:
+            changed = await asyncio.to_thread(changed_since, self.ctx.workspace, step.left)
+            if changed:
+                self._redo.restack(step)
+                shown = ", ".join(escape(name) for name in changed[:MAX_NAMES])
+                more = f", and {len(changed) - MAX_NAMES} more" if len(changed) > MAX_NAMES else ""
+                emit(Notice("warn", f"Cannot redo: changed since the undo: {shown}{more}. Nothing was changed"))
+                return RedoOutcome(None)
+            # The write runs in a thread a cancel cannot stop: let it finish and put the history back to match.
+            task = asyncio.ensure_future(asyncio.to_thread(apply_redo, self.ctx.workspace, step.files, step.left))
+            cancel: asyncio.CancelledError | None = None
+            while not task.done():
+                try:
+                    await asyncio.shield(task)
+                except asyncio.CancelledError as exc:
+                    cancel = cancel or exc
+                except Exception:
+                    break
+            result = task.result()
+            self._accept_redone(result)
+            self.history.extend(step.messages)
+            self.tool_meta.update(step.tool_meta)
+            self._undo.restack(step.turn)
+            self._save(lambda: self._recorder.redo(step.messages, step.tool_meta))
+            self._flush_save_error(emit)
+            with contextlib.suppress(Exception):  # a status signal: a sink that raises must not break the redo
+                emit(TodosChanged(self.todos))
+            if cancel is not None:
+                raise cancel
+            restored = sum(1 for e in result.entries if e[0] == "restored")
+            deleted = sum(1 for e in result.entries if e[0] == "deleted")
+            skipped = [name for kind, name, _ in result.entries if kind == "skipped"]
+            text = f"Redid the turn: {restored} restored, {deleted} deleted"
+            if skipped:
+                text += (
+                    f", {len(skipped)} skipped: {', '.join(escape(n) for n in skipped[:MAX_NAMES])}"
+                    " (they stay as the undo left them)"
+                )
+            emit(Notice("warn" if skipped else "info", text))
+        finally:
+            self._busy = False
+        return RedoOutcome(
+            step.turn.prompt,
+            tuple(step.messages),
+            tuple(item for m in step.messages for item in message_items(m, step.tool_meta.get(m.tool_call_id or ""))),
+        )
+
+    def _accept_redone(self, result: UndoResult) -> None:
+        """Like `_accept_undone`: the watched files the redo wrote or deleted become the watch's baseline."""
+        workspace = self.ctx.workspace.resolve()
+        paths = [workspace / name for kind, name, _ in result.entries if kind in ("restored", "deleted")]
+        if watched := [p for p in paths if self.watch.watches(p)]:
+            with contextlib.suppress(Exception):
+                self.watch.accept(watched)
 
     def _accept_undone(self, turn: UndoTurn, result: UndoResult) -> None:
         """The restore is the agent's own write: the watched files it put back or deleted (only those of the undone
@@ -1146,10 +1252,28 @@ class Agent:
                 entries, blobs = loaded
                 if foreign.failures:
                     skip = {**self._blanket(turn, entries), **skip}
-                return await asyncio.to_thread(self._restore_checkpoint, turn, entries, blobs, skip), True
+                names = [e.path for e in entries] + self._relative_names(turn)
+                run = functools.partial(self._restore_checkpoint, turn, entries, blobs, skip)
+                return await asyncio.to_thread(self._capturing, names, run), True
         if foreign.failures:
             skip = {**self._blanket(turn, ()), **skip}
-        return await asyncio.to_thread(restore_turn, turn, self.ctx.workspace, skip), False
+        run = functools.partial(restore_turn, turn, self.ctx.workspace, skip)
+        return await asyncio.to_thread(self._capturing, self._relative_names(turn), run), False
+
+    def _relative_names(self, turn: UndoTurn) -> list[str]:
+        """The workspace-relative names of the files the turn's file log has (those outside the workspace are left out)."""
+        root = self.ctx.workspace.resolve()
+        names: list[str] = []
+        for path in turn.changes:
+            with contextlib.suppress(ValueError):
+                names.append(path.relative_to(root).as_posix())
+        return names
+
+    def _capturing(self, names: Iterable[str], run: Callable[[], UndoResult]) -> UndoResult:
+        """`run` the restore (blocking, in a thread) keeping what `/redo` needs: the bytes of `names` before it and the
+        digests of what it leaves."""
+        result, self._captured = capture_around(self.ctx.workspace, names, run)
+        return result
 
     def _blanket(self, turn: UndoTurn, entries: Collection[DiffEntry]) -> dict[str, str]:
         """Every path this turn changed, for a restore that must leave all of them alone."""

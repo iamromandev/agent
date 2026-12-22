@@ -122,6 +122,17 @@ def replay_timeline(data: bytes) -> Timeline:
                 del entries[marks[keep] :]
                 length = keep
                 marks = {n: size for n, size in marks.items() if n <= keep}
+            elif kind == "redo":
+                raw = obj.get("messages")
+                if not isinstance(raw, list):
+                    raise RecordError("bad redo record")
+                parsed = [message_from_obj(entry, embedded=True) for entry in raw]  # all or none
+                for message, _ in parsed:
+                    _check_arguments(message)
+                for message, meta in parsed:
+                    entries.append(MessageEntry(message, meta))
+                    length += 1
+                    marks[length] = len(entries)
             elif kind is None:
                 raise RecordError("record without a type")
         except (ValueError, TypeError, AttributeError, RecursionError):  # bad JSON or UTF-8, RecordError
