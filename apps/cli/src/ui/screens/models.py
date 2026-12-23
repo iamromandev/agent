@@ -12,11 +12,11 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
-from textual.screen import ModalScreen
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
 from src.config.keymap import DEFAULT, close_label
+from src.ui.screens.dialog import Dialog
 
 GIB = 1024**3
 NAME_WIDTH = 40
@@ -38,7 +38,7 @@ def describe(info: ModelInfo, current: bool) -> Text:
     return Text(f"{mark}{name:<{NAME_WIDTH}}  {size:>8}  {params:>7}  {ctx}")
 
 
-class ModelPicker(ModalScreen[str | None]):
+class ModelPicker(Dialog[str | None]):
     DEFAULT_CSS = """
     ModelPicker { align: center middle; }
     ModelPicker > Vertical {

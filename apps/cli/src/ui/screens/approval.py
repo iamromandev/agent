@@ -12,10 +12,10 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
-from textual.screen import ModalScreen
 from textual.widgets import Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
+from src.ui.screens.dialog import Dialog
 from src.ui.styles import TOOL_NAME, diff_theme
 
 
@@ -34,7 +34,7 @@ def _save_label(tool: str, rule: str) -> str:
     return f"Always here: {what}"
 
 
-class ApprovalScreen(ModalScreen[Decision | None]):
+class ApprovalScreen(Dialog[Decision | None]):
     DEFAULT_CSS = """
     ApprovalScreen { align: center middle; }
     ApprovalScreen > Vertical {

@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from engine.permissions.setup import PermissionSetup
     from engine.provider.config import ProvidersSetup
     from engine.provider.vision import VisionCheck
+    from engine.questions import Questions
     from engine.session import Recorder, SessionStore
     from engine.skills.loader import Skills
     from engine.tasks.worktree import WorktreeStore
@@ -115,6 +116,7 @@ class Runtime:
     memory: MemoryFeature | None = None  # the `memory` tool, `/memory` and the prompt index (the app and the daemon; None: off)
     lsp: LspHub | None = None  # language servers behind write/edit results (the app only; None: off)
     instruction_sources: InstructionSources | None = None  # the `instructions` list and the URLs fetched for it
+    questions: Questions | None = None  # who answers `ask_user` (the local app only; None: the tool is not offered)
 
     def kill_all(self) -> None:
         """Synchronous fallback once the loop is gone: whatever `close` did not stop is killed."""
@@ -199,6 +201,7 @@ def build_runtime(
     memory: bool = False,
     lsp: bool = False,
     instruction_transport: httpx.AsyncBaseTransport | None = None,
+    ask_user: bool = False,
 ) -> Runtime:
     """Read the settings files once and wire the run for `workspace` (a folder).
 
@@ -207,7 +210,8 @@ def build_runtime(
     terminal manager and no `term_*` tool. `provider` replaces the Ollama one and skips the launch model lookup
     (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the `tasks` tool by default. `tasks` (default: `images`) decides whether the main agent is offered the `tasks` tool (`agent run` passes False). `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`. `lsp=True` (the app: its main
     agent) builds the language-server hub unless settings turn it off. `instruction_transport` is the HTTP transport the
-    `instructions` URLs are fetched over (for tests)."""
+    `instructions` URLs are fetched over (for tests). `ask_user=True` (the local app, which can show the question)
+    offers the main agent the `ask_user` tool."""
     from sdk.guardrails.setup import prepare as prepare_guardrails
     from sdk.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
     from sdk.tools.base import ToolContext
@@ -246,10 +250,12 @@ def build_runtime(
     from engine.provider.openai import OpenAICatalog, OpenAIProvider
     from engine.provider.router import RoutedCatalog, RoutedProvider
     from engine.provider.vision import VisionCheck
+    from engine.questions import Questions
     from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
     from engine.skills.loader import builtin_skills_dir, load_skills
     from engine.terminal.manager import TerminalManager
     from engine.tools import default_tools, read_only_tools
+    from engine.tools.ask_user import AskUserTool
     from engine.tools.web.setup import WebTools
     from engine.tools.web.tools.fetch import WebFetch
     from engine.tools.web.tools.search import WebSearch
@@ -284,7 +290,7 @@ def build_runtime(
             permission_store,
             # to warn about rules that never apply; the manager is only asked for its tools' names, it starts nothing
             permission_setup.tool_keys(
-                [WebFetch, WebSearch, MemoryTool, *default_tools(
+                [WebFetch, WebSearch, MemoryTool, AskUserTool, *default_tools(
                     TerminalManager(root),
                     skills=skills,
                 )],
@@ -490,13 +496,16 @@ def build_runtime(
         def recorder_factory() -> Recorder:
             return FileRecorder(workspace_dir(sessions, root), root)  # lazy: no file until the first message
 
+        questions = Questions() if ask_user else None
+        asking = [AskUserTool(questions)] if questions is not None else []
+
         def agent_factory(approver: Approver) -> Agent:
             return Agent(
                 run_provider,
                 default_tools(
                     manager,
                     skills=skills,
-                    extra=[*web.tools, *(memory_feature.tools if memory_feature is not None else ())],
+                    extra=[*web.tools, *(memory_feature.tools if memory_feature is not None else ()), *asking],
                 ),
                 approver,
                 ctx,
@@ -593,6 +602,7 @@ def build_runtime(
             memory=memory_feature,
             lsp=lsp_hub,
             instruction_sources=instruction_sources,
+            questions=questions,
         )
     except BaseException:
         web.kill()

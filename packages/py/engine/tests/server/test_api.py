@@ -23,6 +23,7 @@ async def test_hello_needs_no_client_and_every_response_names_the_protocol(serve
     session_id = (await served.open(served.client("B")))["session_id"]
     names = {t.name for t in served.daemon.hosts[session_id].agent.tools}
     assert "web_fetch" in names and "web_search" not in names and "memory" in names  # and the memory tool, with its listing
+    assert "ask_user" not in names  # no dialog in a daemon session
     listing = await served.client("B").get(f"/v1/sessions/{session_id}/info/memory")
     assert listing.status_code == 200 and "No memories." in json.dumps(listing.json())
     # the client learns from the commands answer that memory (and so `/memory`) is on in this daemon

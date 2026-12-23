@@ -253,6 +253,7 @@ def test_continue_appends_to_one_session_file_and_a_session_open_elsewhere_is_re
     first = headless(workspace, "first", [reply("one")])
     assert "web_fetch" in first.provider.requests[-1][1] and "web_search" not in first.provider.requests[-1][1]  # `agent run` has the web tools
     assert "memory" not in first.provider.requests[-1][1]  # and no memory
+    assert "ask_user" not in first.provider.requests[-1][1]  # nor a question nobody could answer
     result = headless(workspace, "second", [reply("two")], continue_=True)
     assert result.code == 0
     assert user_texts(result.provider) == ["first", "second"]

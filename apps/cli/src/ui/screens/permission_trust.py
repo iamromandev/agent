@@ -13,12 +13,13 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical, VerticalScroll
-from textual.screen import ModalScreen
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
+from src.ui.screens.dialog import Dialog
 
-class PermissionTrustScreen(ModalScreen[bool]):
+
+class PermissionTrustScreen(Dialog[bool]):
     DEFAULT_CSS = """
     PermissionTrustScreen { align: center middle; }
     PermissionTrustScreen > Vertical {

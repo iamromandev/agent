@@ -71,6 +71,7 @@ from engine.mentions_index import FileIndex
 from engine.mode import Mode
 from engine.permissions.setup import Rules
 from engine.provider.config import ProvidersSetup
+from engine.questions import Question, Questions
 from engine.session import (
     LoadedSession,
     SessionError,
@@ -126,6 +127,7 @@ from src.ui.screens.global_trust import GlobalTrustScreen
 from src.ui.screens.mcp_trust import McpTrustScreen
 from src.ui.screens.models import ModelPicker
 from src.ui.screens.permission_trust import PermissionTrustScreen
+from src.ui.screens.question import QuestionScreen
 from src.ui.screens.sessions import SessionPicker
 from src.ui.screens.themes import ThemePicker
 from src.ui.screens.usage import UsageScreen
@@ -141,7 +143,7 @@ from src.ui.widgets.terminal import TerminalPane, TerminalView
 from src.ui.widgets.todo_panel import TodoPanel
 from src.ui.widgets.transcript import Transcript
 
-DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, ThemePicker)  # modal screens (and the diff viewer): the app's own keys leave them alone
+DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, ThemePicker, QuestionScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
 KEY_GUARD = 0.5  # seconds an approval dialog that opens over a terminal ignores keys: they were meant for it
 
 
@@ -286,8 +288,10 @@ class AgentApp(App[None]):
         themes: Sequence[CustomTheme] = (),
         save_theme: Callable[[str], Awaitable[None]] | None = None,
         keymap: Keymap | None = None,
+        questions: Questions | None = None,
     ) -> None:
         super().__init__()
+        self.questions = questions  # `ask_user`: this app is who answers (None: the tool is not offered)
         self.keymap = keymap if keymap is not None else DEFAULT_KEYMAP
         # The live session: its turn pipeline, claims and queue are the host's; this app draws them and keeps the
         # input box, the pasted images, the terminals and the image pull.
@@ -388,6 +392,14 @@ class AgentApp(App[None]):
             super().__init__()
             self.event = event
 
+    class QuestionAsked(Message):
+        """The model's `ask_user`: show the dialog and set `answer` (None: skipped)."""
+
+        def __init__(self, screen: QuestionScreen, answer: asyncio.Future[str | None]) -> None:
+            super().__init__()
+            self.screen = screen
+            self.answer = answer
+
     def compose(self) -> ComposeResult:
         yield Transcript(id="transcript")
         if self.terminals is not None:
@@ -427,6 +439,8 @@ class AgentApp(App[None]):
         self._reindex()
         self._stop_on_signals()
         self._loop_thread = threading.get_ident()
+        if self.questions is not None:
+            self.questions.handler = self._ask_user
         if self.config_guard is not None:  # a reaction on another thread tells its listeners on this loop
             self.config_guard.attach_loop(asyncio.get_running_loop())
         self.port.begin_switch()  # claimed before any worker runs (nothing else can hold it yet): `_start` releases it
@@ -1270,15 +1284,19 @@ class AgentApp(App[None]):
             self._keys_ignored_until = time.monotonic() + KEY_GUARD
 
     async def on_event(self, event: events.Event) -> None:
-        if (
-            isinstance(event, events.Key)
-            and not event.is_forwarded
-            and event.key not in self.keymap.keys_for("app.quit")  # it interrupts: it never approves
-            and time.monotonic() < self._keys_ignored_until
-            and isinstance(next(iter(reversed(self.screen_stack)), None), ApprovalScreen | ApplyTasksScreen | DiscardTasksScreen | McpTrustScreen | PermissionTrustScreen | GlobalTrustScreen)  # empty on shutdown
-        ):
-            event.stop()
-            return
+        if isinstance(event, events.Key | events.Paste) and not event.is_forwarded and time.monotonic() < self._keys_ignored_until:
+            top = next(iter(reversed(self.screen_stack)), None)  # None: empty on shutdown
+            if isinstance(event, events.Key):
+                guarded = event.key not in self.keymap.keys_for("app.quit") and isinstance(  # it interrupts: it never approves
+                    top, ApprovalScreen | ApplyTasksScreen | DiscardTasksScreen | McpTrustScreen | PermissionTrustScreen | GlobalTrustScreen | QuestionScreen
+                )
+            else:  # only the question dialog has a box a paste could fill
+                guarded = isinstance(top, QuestionScreen)
+            if guarded:
+                if isinstance(top, QuestionScreen):  # someone is still typing for the chat: wait for a pause
+                    self._keys_ignored_until = time.monotonic() + KEY_GUARD
+                event.stop()
+                return
         await super().on_event(event)
 
     def exit(self, *args: Any, **kwargs: Any) -> None:
@@ -1327,6 +1345,8 @@ class AgentApp(App[None]):
                 await self.port.close()
                 self.host.close()
             self.agent.close()
+        if self.questions is not None:  # only now: with no handler a question counts as skipped
+            self.questions.handler = None
         self.paste.remove()
         try:
             if self.mcp is not None:
@@ -2478,6 +2498,32 @@ class AgentApp(App[None]):
             return  # withdrawn (the turn was cancelled) or answered in another client
         self._answered(ask_id, self.port.answer(ask_id, ApplyDecision(chosen or ())))
 
+    async def _ask_user(self, question: Question) -> str | None:
+        """The dialog for one `ask_user` call. It runs in the host's turn task, so the screen is pushed by a message
+        handler; a cancelled turn closes a dialog still open."""
+        answer: asyncio.Future[str | None] = asyncio.get_running_loop().create_future()
+        screen = QuestionScreen(question)
+        # While the app quits nobody answers: no result, not even a skip. The close cancels the turn and this wait.
+        if not self._shutting_down and not self.post_message(self.QuestionAsked(screen, answer)):
+            return None
+        try:
+            return await answer
+        finally:
+            if not self._shutting_down and screen in self.screen_stack:
+                await self._close_dialog(screen)
+
+    def on_agent_app_question_asked(self, message: QuestionAsked) -> None:
+        answer = message.answer
+        if answer.done() or self._shutting_down:  # cancelled before the dialog was shown, or quitting (see `_ask_user`)
+            return
+
+        def answered(text: str | None) -> None:
+            if not answer.done():
+                answer.set_result(text)
+
+        self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
+        self.push_screen(message.screen, callback=answered)
+
     async def _close_stale_dialogs(self) -> None:
         """Close the ask dialogs whose ask the daemon no longer has (answered or withdrawn while this client was away,
         or of the session it left)."""
@@ -2524,7 +2570,7 @@ class AgentApp(App[None]):
         with contextlib.suppress(NoMatches):
             await self.query_one(Transcript).add_notice("warn", f"could not answer the approval ({result})")
 
-    async def _close_dialog(self, screen: ApprovalScreen | ApplyTasksScreen | DiscardTasksScreen | PermissionTrustScreen) -> None:
+    async def _close_dialog(self, screen: ApprovalScreen | ApplyTasksScreen | DiscardTasksScreen | PermissionTrustScreen | QuestionScreen) -> None:
         """Take a withdrawn dialog off the stack even when another screen sits above it."""
         try:
             while screen in (stack := self.screen_stack) and len(stack) > 1:
@@ -2534,10 +2580,10 @@ class AgentApp(App[None]):
                     self.pop_screen()
         except Exception as exc:  # report it: a dialog that cannot be closed must not fail silently
             with contextlib.suppress(Exception):
-                await self.query_one(Transcript).add_notice("error", f"Could not close the approval dialog: {exc}")
+                await self.query_one(Transcript).add_notice("error", f"Could not close the dialog: {exc}")
         if screen in self.screen_stack:
             with contextlib.suppress(Exception):
-                await self.query_one(Transcript).add_notice("error", "The approval dialog is still open")
+                await self.query_one(Transcript).add_notice("error", "The dialog is still open")
 
     async def _finish_turn(self, events: asyncio.Queue[AgentEvent | None], consumer: asyncio.Task[None]) -> None:
         events.put_nowait(None)

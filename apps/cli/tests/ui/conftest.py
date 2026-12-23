@@ -25,6 +25,7 @@ from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
 from engine.permissions.setup import Rules
 from engine.provider.config import ProvidersSetup
+from engine.questions import Questions
 from engine.session import (
     FileRecorder,
     Recorder,
@@ -38,6 +39,7 @@ from engine.tasks.worktree import WorktreeStore
 from engine.terminal.manager import TerminalManager
 from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider
 from engine.tools import default_tools, read_only_tools
+from engine.tools.ask_user import AskUserTool
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Message, ProviderEvent
 from sdk.testing.helpers import assert_all_gone
@@ -147,6 +149,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         keymap: Keymap | None = None,
         lsp: LspHub | None = None,
         instruction_sources: InstructionSources | None = None,
+        questions: Questions | None = None,  # given: the agent is offered `ask_user`, as in `src.ui.run`
     ) -> AgentApp:
         """Wired like `src.ui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -166,7 +169,10 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         def factory(approver: Approver) -> Agent:
             return Agent(
                 provider,
-                default_tools(manager, skills=skills, extra=[*(memory.tools if memory is not None else ())]) if tools else [],
+                [
+                    *(default_tools(manager, skills=skills, extra=[*(memory.tools if memory is not None else ())]) if tools else []),
+                    *([AskUserTool(questions)] if questions is not None else []),
+                ],
                 approver,
                 ToolContext(root, 5.0, guard=guard),
                 max_steps,
@@ -221,6 +227,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             keymap=keymap,
             lsp=lsp,
             instruction_sources=instruction_sources,
+            questions=questions,
         )
 
     return build

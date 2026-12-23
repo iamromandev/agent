@@ -9,15 +9,16 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical
-from textual.screen import ModalScreen
 from textual.widgets import Button, Label
+
+from src.ui.screens.dialog import Dialog
 
 
 def question(count: int) -> str:
     return f"Discard {count} task cop{'y' if count == 1 else 'ies'}? This cannot be undone."
 
 
-class DiscardTasksScreen(ModalScreen[bool]):
+class DiscardTasksScreen(Dialog[bool]):
     DEFAULT_CSS = """
     DiscardTasksScreen { align: center middle; }
     DiscardTasksScreen > Vertical {

@@ -12,11 +12,11 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
-from textual.screen import ModalScreen
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
 from src.config.keymap import DEFAULT, close_label
+from src.ui.screens.dialog import Dialog
 from src.ui.styles import session_row
 
 TITLE_WIDTH = 40
@@ -53,7 +53,7 @@ def describe(info: SessionInfo, now: datetime | None = None) -> Text:
     return row
 
 
-class SessionPicker(ModalScreen[str | None]):
+class SessionPicker(Dialog[str | None]):
     DEFAULT_CSS = """
     SessionPicker { align: center middle; }
     SessionPicker > Vertical {
