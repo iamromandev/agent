@@ -6,7 +6,7 @@ from src.config.keymap import DEFAULT, Keymap
 from src.ui.hints import hint_text
 
 IDLE = "enter send · ctrl+j newline · tab mode · / commands · @ files · ctrl+t terminal"
-BUSY = "esc interrupt · enter queue message · tab mode · ctrl+t terminal"
+BUSY = "esc interrupt · enter add to turn · tab mode · ctrl+t terminal"
 SUGGESTIONS = "↑↓ select · tab complete · esc close"
 TERMINAL = "ctrl+t chat · ctrl+pageup/pagedown tabs"
 
@@ -22,7 +22,7 @@ def test_the_default_keymap_gives_exactly_the_wording_the_app_always_had() -> No
     assert text(popup=True) == SUGGESTIONS
     assert text(terminal=True) == TERMINAL
     assert text(terminals=False) == "enter send · ctrl+j newline · tab mode · / commands · @ files"
-    assert text(busy=True, terminals=False) == "esc interrupt · enter queue message · tab mode"
+    assert text(busy=True, terminals=False) == "esc interrupt · enter add to turn · tab mode"
     assert text(terminal=True, terminals=False) == IDLE.rsplit(" · ", 1)[0]  # no terminal: falls through to idle
 
 

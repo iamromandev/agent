@@ -21,6 +21,7 @@ from engine.host.queue import Queued
 from engine.host.replay import snapshot_items
 from engine.host.session import (
     Attachments,
+    AttachmentsBack,
     ModelSwitch,
     OpenedSession,
     RedoResult,
@@ -292,9 +293,15 @@ class RemotePort:
         info = SessionInfo(self._session_id, Path(), title or "(shared session)", now, now, count)
         return LoadedSession(info, [], {}, snapshot_items(snapshot.records), 0, self._todos)
 
-    def subscribe(self, on_event: OnEvent, on_ask: OnAsk, attachments: Attachments | None = None) -> None:
+    def subscribe(
+        self,
+        on_event: OnEvent,
+        on_ask: OnAsk,
+        attachments: Attachments | None = None,
+        attachments_back: AttachmentsBack | None = None,
+    ) -> None:
         """Start reading the session's stream into the app's handlers (needs the app's running loop). Pasted images
-        never go to the daemon (`attachments` is ignored)."""
+        never go to the daemon (`attachments` and `attachments_back` are ignored)."""
         self._on_event = on_event
         self._on_ask = on_ask
         self._retry = asyncio.Event()

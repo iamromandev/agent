@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
 from engine.testing.daemon import data_home, serve
 from engine.testing.fakes import Gate
-from sdk.provider import Done, TextDelta
+from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 
+from src.ui import StartChoice
 from src.ui.app import AgentApp
 from src.ui.remote import NOT_SHARED, RemotePort
 from src.ui.widgets.chat_input import ChatInput
-from src.ui.widgets.transcript import NoticeEntry
+from src.ui.widgets.queue_panel import QueuePanel
+from src.ui.widgets.transcript import NoticeEntry, UserEntry
 from tests.ui.conftest import type_and_send, until
 
 __all__ = ["data_home", "serve"]
@@ -86,3 +89,80 @@ async def test_memory_is_listed_and_answered_in_shared_mode_only_when_the_daemon
         await type_and_send(pilot, "/memory")
         await until(pilot, lambda: bool(served.provider.requests))  # the custom command ran as a prompt
         assert not any("memory is off" in t for t in notices(app))
+
+
+READ = ToolCallEvent(ToolCall("c1", "read", {"path": "a.txt"}))
+
+
+def _entries(app: AgentApp) -> list[str]:
+    """The conversation as drawn: the text of each user entry, the kind of the others (notices left out)."""
+    shown = [e for e in app.query("#transcript > *") if not isinstance(e, NoticeEntry)]
+    return [e.text if isinstance(e, UserEntry) else type(e).__name__ for e in shown]
+
+
+async def test_a_message_sent_mid_turn_is_drawn_and_undone_the_same_in_both_clients(serve) -> None:
+    # Bug caught: another client starts a turn of its own at the steered entry, so `/undo` leaves half of the turn there.
+    gate = Gate()
+    served = await serve([[READ, gate, Done(1, 1)], REPLY])
+    served.provider.switch("fake", 100_000)
+    a = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
+    async with a.run_test() as pilot_a:
+        session_id = await _open(a, pilot_a)
+        b = AgentApp(RemotePort(served.socket, served.workspace, client_id="B"), start=StartChoice("resume", session_id))
+        async with b.run_test() as pilot_b:
+            await _open(b, pilot_b)
+            await type_and_send(pilot_a, "go")
+            await asyncio.wait_for(gate.reached.wait(), 5)
+            await until(pilot_b, lambda: b.port.turn_active)
+            await type_and_send(pilot_b, "more")
+            await until(pilot_a, lambda: a.query_one(QueuePanel).plain == "more")
+            gate.release.set()
+            whole = ["go", "ToolEntry", "more", "AssistantEntry"]
+            await until(pilot_a, lambda: _entries(a) == whole and not a.port.turn_active)
+            await until(pilot_b, lambda: _entries(b) == whole and not b.port.turn_active)
+
+            await type_and_send(pilot_a, "/undo")
+            await until(pilot_a, lambda: _entries(a) == [] and a.query_one(ChatInput).text == "go\nmore")
+            await until(pilot_b, lambda: _entries(b) == [])
+
+
+@pytest.mark.parametrize("attached", ["mid-turn", "before the first message is drawn"])
+async def test_a_client_that_attached_during_a_turn_never_drops_a_part_of_it(serve, attached: str) -> None:
+    # Bug caught: a steered entry taken for the start of a turn by a client that did not see the turn begin, or that
+    # client taking a turn whose first entry it did see for one it joined late.
+    first, second, prompt = Gate(), Gate(), Gate()
+    served = await serve([[READ, first, Done(1, 1)], [second, *REPLY]])
+    served.provider.switch("fake", 100_000)
+    a = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
+    async with a.run_test() as pilot_a:
+        session_id = await _open(a, pilot_a)
+        host = served.daemon.host(session_id)
+        hooks = host.agent.prompt_hooks
+
+        async def slow(text: str, emit):
+            prompt.reached.set()
+            await prompt.release.wait()
+            return await hooks(text, emit)
+
+        host.agent.prompt_hooks = slow
+        await type_and_send(pilot_a, "go")
+        await asyncio.wait_for(prompt.reached.wait(), 5)
+        if attached == "mid-turn":
+            prompt.release.set()
+            await asyncio.wait_for(first.reached.wait(), 5)
+        b = AgentApp(RemotePort(served.socket, served.workspace, client_id="B"), start=StartChoice("resume", session_id))
+        async with b.run_test() as pilot_b:
+            await _open(b, pilot_b)
+            prompt.release.set()
+            await until(pilot_b, lambda: "go" in _entries(b))
+            await type_and_send(pilot_b, "more")
+            first.release.set()
+            second.release.set()
+            await until(pilot_a, lambda: _entries(a)[-1:] == ["AssistantEntry"] and not a.port.turn_active)
+            await until(pilot_b, lambda: _entries(b)[-1:] == ["AssistantEntry"] and not b.port.turn_active)
+            before = _entries(b)
+            assert before[0] == "go" and "more" in before
+
+            await type_and_send(pilot_a, "/undo")
+            await until(pilot_b, lambda: any("undone in another client" in t for t in notices(b)))
+            assert _entries(b) == (before if attached == "mid-turn" else [])

@@ -14,8 +14,8 @@ from src.ui.app import HELP, AgentApp
 from src.ui.remote import RemotePort
 from src.ui.widgets.chat_input import ChatInput
 from src.ui.widgets.status import StatusBar
-from src.ui.widgets.transcript import NoticeEntry, ToolEntry, UserEntry
-from tests.ui.conftest import AppFactory, choose, dialog, settled, type_and_send, until
+from src.ui.widgets.transcript import AssistantEntry, NoticeEntry, ToolEntry, UserEntry
+from tests.ui.conftest import AppFactory, choose, dialog, reached, settled, type_and_send, until
 
 __all__ = ["data_home", "serve"]
 
@@ -69,6 +69,7 @@ async def test_interrupt_keys_during_an_undo_do_nothing_to_it(
 
 
 async def test_help_lists_undo(make_app: AppFactory) -> None:
+    assert "Enter during a turn adds the message to it after the running tool calls (Esc before that puts it back)" in HELP
     assert "/undo undo the last turn" in HELP and "/redo bring back what /undo took" in HELP
     app = make_app()
     async with app.run_test() as pilot:
@@ -133,3 +134,35 @@ async def test_redo_is_refused_in_a_shared_session_and_nothing_is_sent(serve) ->
         await pilot.pause()
 
         assert any("local sessions" in n for n in _notices(app))
+
+
+async def test_undo_drops_a_steered_turn_whole_and_the_turn_after_it_alone(make_app: AppFactory) -> None:
+    # Bug caught: `/undo` removing the transcript from the steered message on (or leaving it), so the next `/undo`
+    # takes the wrong entries.
+    gate = Gate()
+    read = ToolCallEvent(ToolCall("c1", "read", {"path": "a.txt"}))
+    app = make_app([[read, gate, Done(1, 1)], REPLY, REPLY], context_window=20_000)
+
+    def shown() -> list[str]:
+        return [e.text for e in app.query(UserEntry)]
+
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "go")
+        await reached(gate)
+        await type_and_send(pilot, "/undo")
+        await type_and_send(pilot, "more")
+        gate.release.set()
+        await settled(app)
+        assert any("busy" in n for n in _notices(app))
+        await type_and_send(pilot, "after")
+        await settled(app)
+        assert shown() == ["go", "more", "after"]
+
+        await _undo(pilot, app)
+        assert shown() == ["go", "more"] and _box(app) == "after"
+        for _ in range(2):
+            await _undo(pilot, app)
+            assert shown() == [] and not app.query(ToolEntry) and not app.query(AssistantEntry)
+            assert _box(app) == "go\nmore" and app.agent.history == []
+            await app._redo_command()
+            assert shown() == ["go", "more"] and len(app.query(ToolEntry)) == 1 and _box(app) == ""

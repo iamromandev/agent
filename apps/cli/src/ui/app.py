@@ -191,7 +191,7 @@ def help_text(keymap: Keymap) -> str:
         return " / ".join(_help_key(k) for k in keymap.keys_for(action)) or "(no key)"
 
     return (
-        f"Enter send · {keys('input.newline')} new line · {keys('input.paste_image')} paste an image (macOS) · {keys('app.interrupt')} on an empty input clears pasted images · {keys('app.mode')} switch BUILD/PLAN · Enter during a turn queues the message (sent when it ends; {keys('app.interrupt')} puts it back) · {keys('app.interrupt')} interrupt · "
+        f"Enter send · {keys('input.newline')} new line · {keys('input.paste_image')} paste an image (macOS) · {keys('app.interrupt')} on an empty input clears pasted images · {keys('app.mode')} switch BUILD/PLAN · Enter during a turn adds the message to it after the running tool calls ({keys('app.interrupt')} before that puts it back) · {keys('app.interrupt')} interrupt · "
         f"{keys('app.quit')} interrupt (quit when idle) · {keys('app.terminal')} terminal pane (show, hide, back to chat) · "
         f"{keys('app.focus_chat')} back to chat · {keys('terminal.prev_tab')} / {keys('terminal.next_tab')} switch terminal tab (these four work inside a terminal too) · "
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
@@ -341,6 +341,8 @@ class AgentApp(App[None]):
         self.paste = paste if paste is not None else PasteFolder(self.workspace)  # removed when the app quits
         self._pending: list[tuple[Path, str, tuple[int, int, int, int]]] = []  # pasted images waiting: (file, chip label, identity)
         self._taken: tuple[int, list[tuple[Path, str, tuple[int, int, int, int]]]] | None = None  # (turn, chips it took)
+        # Images of messages the running turn could not take: no other message may take them until they are pending again.
+        self._held_images: list[tuple[Path, str, tuple[int, int, int, int]]] = []
         self._ask_screens: dict[str, ApprovalScreen | ApplyTasksScreen | PermissionTrustScreen] = {}  # open ask dialogs by ask id
         self._progress_call: str | None = None  # the call whose live line the status bar shows
         self._finished_since_toggle = False  # a tool finished after a mid-turn mode toggle
@@ -432,7 +434,7 @@ class AgentApp(App[None]):
             self.run_worker(self._start_remote(self.port), group="start")
             return
         # the host's events, drawn one after the other; a turn sent here takes the pasted images
-        self.port.subscribe(self._on_port_event, self._on_ask, self._attachments)
+        self.port.subscribe(self._on_port_event, self._on_ask, self._attachments, self._attachments_back)
         self.run_worker(self._run_check(), group="check")
         self.run_worker(self._start(), group="start")
 
@@ -582,6 +584,8 @@ class AgentApp(App[None]):
         transcript = self.query_one(Transcript)
         await transcript.clear_all()
         await transcript.replay(port.snapshot_session(snapshot).items)
+        if port.turn_active and not port.undoing:  # an undo draws no turn and has no outcome that would close one
+            transcript.join_running()
         self.query_one(TodoPanel).show(port.todos)
         self._show_queue()
         status = self.query_one(StatusBar)
@@ -1534,6 +1538,25 @@ class AgentApp(App[None]):
         self._taken = (turn, list(self._pending))
         return await self._take_pasted()
 
+    def _attachments_back(self, turn: int) -> None:
+        """The images taken for a message sent during the host's turn `turn` were not used. They are held, not pending:
+        a message sent before this one's text is back in the box would take them."""
+        self._held_images.extend(self._untake(turn))
+
+    def _untake(self, turn: int) -> list[tuple[Path, str, tuple[int, int, int, int]]]:
+        """The images taken last, when that was for `turn`; they are nobody's then."""
+        if self._taken is None or self._taken[0] != turn:
+            return []
+        taken, self._taken = self._taken[1], None
+        return taken
+
+    def _release_images(self) -> None:
+        """The held images wait for the next message again, before those pasted since."""
+        held, self._held_images = self._held_images, []
+        if held:
+            self._pending[:0] = held
+            self._show_pending()
+
     async def _take_pasted(self) -> tuple[list[Image], list[str]]:
         """The pending images, read now; the chips go. A file that is gone or no image is a warning."""
         taken, self._pending = self._pending, []
@@ -1576,20 +1599,23 @@ class AgentApp(App[None]):
 
     def _apply_outcome(self, outcome: TurnOutcome) -> None:
         """Every turn, compaction and client job (`/tasks apply`) ends here: after a `done` end the host sent the queue as one turn (busy
-        stays on); any other end puts the message that was not sent and the queue back in the box. The host holds its
-        claim until this has run (`outcome_applied`), so a message sent before cannot start a turn the old text then
-        lands on."""
+        stays on); any other end puts the message that was not sent and the queue back in the box. A message the turn
+        could not take goes back in both cases. The host holds its claim until this has run (`outcome_applied`), so a
+        message sent before cannot start a turn the old text then lands on."""
         started = False
+        with contextlib.suppress(NoMatches):  # gone when the app is shutting down
+            self.query_one(Transcript).close_turn()
+        if (back := outcome.restore_for(self.port.client_id)) is not None:  # only what this client sent
+            self._restore_draft(back)
         if not outcome.continued:
-            if (back := outcome.restore_for(self.port.client_id)) is not None:  # only what this client sent
-                self._restore_draft(back)
             started = self.port.outcome_applied(outcome.ack)  # a message queued meanwhile is sent now
         self._refresh_hints()
-        if self._taken is not None and self._taken[0] == outcome.turn:
-            taken, self._taken = self._taken[1], None
-            if taken and not outcome.delivered:
-                self._pending[:0] = taken  # the agent never got the message: its images wait for the next one
-                self._show_pending()
+        taken = self._untake(outcome.turn)
+        if taken and not outcome.delivered:
+            self._pending[:0] = taken  # the agent never got the message: its images wait for the next one
+            self._show_pending()
+        if not (outcome.continued or started):  # else the turn that follows takes its own first (see `Delivering`)
+            self._release_images()
         with contextlib.suppress(NoMatches):  # the status bar is gone when the app is shutting down
             self.query_one(StatusBar).compacting = False
         if outcome.continued or started:
@@ -2363,6 +2389,9 @@ class AgentApp(App[None]):
             case Delivering():
                 self._finished_since_toggle = False
                 self.query_one(StatusBar).pending_mode = False
+                self.query_one(Transcript).turn_started()  # it comes for a turn's first message only
+                if not self.port.queue_entries:  # a waiting message was sent without them: the turn's end gives them back
+                    self._release_images()
             case JobEventsDone():
                 transcript = self.query_one(Transcript)
                 await transcript.end_assistant()

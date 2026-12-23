@@ -191,7 +191,7 @@ async def test_every_key_in_the_hints_line_fires_the_action_it_names(
             await pilot.press(*"hi")
             await pilot.press("enter")
             await reached(gate)
-            await until(pilot, lambda app=app: "queue message" in app.query_one(KeyHints).plain)
+            await until(pilot, lambda app=app: "add to turn" in app.query_one(KeyHints).plain)
             named += check("busy")
             gate.release.set()
             await settled(app)

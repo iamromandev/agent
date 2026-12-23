@@ -109,7 +109,7 @@ class UserEntry(GutterMark, Static):
         self.text = text
         self.label = label
         self.body = body
-        self.turn: int | None = None  # set by Transcript.add_user
+        self.turn: int | None = None  # set by Transcript on the first entry of a turn
 
 
 class AssistantEntry(GutterMark, Markdown):
@@ -254,21 +254,47 @@ class Transcript(VerticalScroll):
         self._tools: dict[str, ToolEntry] = {}
         self._assistant: AssistantEntry | None = None
         self._turns = 0
-        self.latest_turn = 0  # token of the newest user entry, set before it is mounted
+        self.latest_turn = 0  # token of the newest turn, set before its first entry is mounted
+        self._open: int | None = None  # token of the running turn: a user entry drawn meanwhile joins it
         self._last: dict[int, Widget] = {}  # turn token -> the last widget it ended with
         self._ended: list[int] = []  # tokens of the turns that ended, oldest first
 
     async def add_user(self, text: str, label: str | None = None) -> int:
-        """Show a user message (with a dim `label` line above it, e.g. the custom command); returns the turn's token."""
-        self._turns += 1
-        self.latest_turn = self._turns
+        """Show a user message (with a dim `label` line above it, e.g. the custom command); returns the turn's token.
+        While a turn is open the message was sent mid-turn: it joins that turn."""
+        await self.end_assistant()  # what the model says next answers this message: a new entry below it
         entry = UserEntry(text, label)
-        entry.turn = self._turns
+        if self._open is None:
+            self._begin(entry)
+        token = self.latest_turn
         await self._add(entry)
-        return self._turns
+        return token
+
+    def _begin(self, entry: UserEntry) -> None:
+        self._turns += 1
+        self.latest_turn = self._open = entry.turn = self._turns
+
+    def join_running(self) -> None:
+        """A turn runs whose start is not known here (this client attached meanwhile): what is drawn until it ends
+        belongs to it, and it cannot be removed."""
+        self._open = self.latest_turn = 0
+
+    def turn_started(self) -> None:
+        """The user entry drawn last is the first of its turn. News only after `join_running`: the turn had not drawn it
+        yet, so its start is known after all."""
+        if self._open != 0:
+            return
+        entry = next((c for c in reversed(self.children) if isinstance(c, UserEntry)), None)
+        if entry is not None:
+            self._begin(entry)
+
+    def close_turn(self) -> None:
+        """No turn is open any more (also when its `end_turn` never came): the next user message starts one."""
+        self._open = None
 
     def end_turn(self, token: int) -> None:
         """The turn's widgets are all drawn: what is added from here on does not belong to it."""
+        self._open = None
         if last := next(iter(reversed(self.children)), None):
             self._last[token] = last
             self._ended.append(token)
@@ -355,6 +381,7 @@ class Transcript(VerticalScroll):
         A turn that never ended (its message never reached the agent) loses only its user entry.
         False when the turn is not on screen.
         """
+        self._open = None  # a turn is removed only once it is over
         await self.end_assistant()
         children = list(self.children)
         start = next((i for i, c in enumerate(children) if isinstance(c, UserEntry) and c.turn == token), None)
@@ -374,6 +401,7 @@ class Transcript(VerticalScroll):
         return bool(self._ended) and await self.remove_turn(self._ended[-1])
 
     async def clear_all(self) -> None:
+        self._open = None
         await self.end_assistant()
         self._tools.clear()
         self._last.clear()

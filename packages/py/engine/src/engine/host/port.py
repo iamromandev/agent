@@ -20,6 +20,7 @@ from engine.host.queue import Queued
 from engine.host.session import (
     LOCAL_CLIENT,
     Attachments,
+    AttachmentsBack,
     ForkResult,
     Level,
     ModelSwitch,
@@ -54,7 +55,13 @@ class SessionPort(Protocol):
     @property
     def local(self) -> bool: ...
 
-    def subscribe(self, on_event: OnEvent, on_ask: OnAsk, attachments: Attachments | None = None) -> None: ...
+    def subscribe(
+        self,
+        on_event: OnEvent,
+        on_ask: OnAsk,
+        attachments: Attachments | None = None,
+        attachments_back: AttachmentsBack | None = None,
+    ) -> None: ...
     def send(
         self,
         text: str,
@@ -109,10 +116,17 @@ class LocalPort:
     def mode(self) -> Mode:
         return self.host.agent.mode
 
-    def subscribe(self, on_event: OnEvent, on_ask: OnAsk, attachments: Attachments | None = None) -> None:
-        """Start handing the bus's events to `on_event` and the asks to `on_ask` (needs a running loop). A turn this
-        client sends takes its pasted images from `attachments`."""
-        self.host.register_client(LOCAL_CLIENT, attachments=attachments)
+    def subscribe(
+        self,
+        on_event: OnEvent,
+        on_ask: OnAsk,
+        attachments: Attachments | None = None,
+        attachments_back: AttachmentsBack | None = None,
+    ) -> None:
+        """Start handing the bus's events to `on_event` and the asks to `on_ask` (needs a running loop). A message this
+        client sends takes its pasted images from `attachments`; those of one sent mid-turn that could not be added go
+        back through `attachments_back`."""
+        self.host.register_client(LOCAL_CLIENT, attachments=attachments, attachments_back=attachments_back)
         sub = self.host.bus.subscribe(queue_size=0)  # never dropped: the TUI draws everything, as it always did
         self._subscriber = sub
         self._pump = asyncio.get_running_loop().create_task(self._run(sub, on_event, on_ask))
