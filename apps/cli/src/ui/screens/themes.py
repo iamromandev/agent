@@ -11,16 +11,16 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
-from textual.screen import ModalScreen
 from textual.widgets import Label, OptionList
 from textual.widgets.option_list import Option
 
 from src.config.keymap import DEFAULT, close_label
+from src.ui.screens.dialog import Dialog
 
 NAME_SHOWN = 64
 
 
-class ThemePicker(ModalScreen[str | None]):
+class ThemePicker(Dialog[str | None]):
     DEFAULT_CSS = """
     ThemePicker { align: center middle; }
     ThemePicker > Vertical {

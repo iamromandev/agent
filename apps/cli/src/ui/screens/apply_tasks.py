@@ -14,8 +14,9 @@ from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Label, Static
+
+from src.ui.screens.dialog import Dialog
 
 MAX_ROWS = 200  # file rows shown per job
 
@@ -34,7 +35,7 @@ def job_files(job: ApplyJob) -> Text:
     return Text("\n".join(rows) or "  no files")
 
 
-class ApplyTasksScreen(ModalScreen[tuple[str, ...]]):
+class ApplyTasksScreen(Dialog[tuple[str, ...]]):
     DEFAULT_CSS = """
     ApplyTasksScreen { align: center middle; }
     ApplyTasksScreen > Vertical {
