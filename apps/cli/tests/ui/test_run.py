@@ -105,6 +105,8 @@ def test_run_builds_one_guard_from_both_settings_files_and_shares_it(
     assert app.agent.ctx.guard is guard
     assert app.terminals is not None
     assert app.terminals._guard is guard
+    assert "ask_user" in [t.name for t in app.agent.all_tools()]  # the local app can show the question
+    assert app.questions is not None
     assert "GITHUB_TOKEN" in guard.removed_env
     assert "KEPT_TOKEN" not in guard.removed_env
     assert guard.paths.extra_count == 2

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from engine.approval import ApplyRequest, ApprovalRequest
+from engine.questions import Question
 from engine.session import SessionInfo
 from sdk.models import ModelInfo
 from textual import events
@@ -25,6 +26,7 @@ from src.ui.screens.global_trust import GlobalTrustScreen
 from src.ui.screens.mcp_trust import McpTrustScreen
 from src.ui.screens.models import ModelPicker
 from src.ui.screens.permission_trust import PermissionTrustScreen
+from src.ui.screens.question import QuestionScreen
 from src.ui.screens.sessions import SessionPicker
 from src.ui.screens.themes import ThemePicker
 from tests.ui.conftest import until
@@ -44,6 +46,7 @@ def _dialogs() -> list[Screen[Any]]:
         McpTrustScreen(()),
         ModelPicker((ModelInfo("m"),), None),
         PermissionTrustScreen(),
+        QuestionScreen(Question("Which?", ("a", "b"))),
         SessionPicker((SessionInfo("s", Path(), "title", NOW, NOW, 1),)),
         ThemePicker(("textual-dark",), "textual-dark"),
     ]
