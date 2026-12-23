@@ -58,7 +58,8 @@ class TurnUndone:
 
 @dataclass(frozen=True)
 class UserEntry:
-    """The user's message goes into the conversation: draw it (with the custom command's label, if any)."""
+    """The user's message goes into the conversation: draw it (with the custom command's label, if any). The first
+    one starts the turn; any after it and before the turn's `EntryEnd` was sent mid-turn and is part of that turn."""
 
     text: str
     label: str | None = None
@@ -85,9 +86,10 @@ class EntryEnd:
 @dataclass(frozen=True)
 class TurnOutcome:
     """How a turn, a compaction or a client job ended. `continued`: the queue was sent as the next turn (busy stays on).
-    Otherwise `restore_text` (the message that was not sent) and `queue_restore` (the queued messages' typed text)
-    go back to the input box, in that order. `delivered` False: the agent never got the message, so the images the
-    client handed over for turn `turn` are its again. `ack` (not 0): the host holds the claim until a client calls
+    `restore_text` (the message that was not sent) and `queue_restore` (the typed text of messages sent mid-turn: those
+    the turn could not take, also with `continued`, then the ones still queued) go back to the input box, in that
+    order. `delivered` False: the agent never got the turn's first message, so the images the client handed over for
+    turn `turn` are its again. `ack` (not 0): the host holds the claim until a client calls
     `outcome_applied(ack)` once it has applied this outcome (or a short timeout passes), so nothing new starts before
     the box got its text back. With several clients, `restores` says whose each text is: `restore_for(client)` is what
     goes back into that client's box (`restore` is all of it, for a lone client). `client` sent the turn and

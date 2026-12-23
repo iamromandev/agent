@@ -172,6 +172,21 @@ class RedoOutcome:
     items: tuple[TranscriptItem, ...] = ()
 
 
+@dataclasses.dataclass(frozen=True)
+class Steered:
+    """A message the user sent while the turn runs, ready to join it (see `Steer`)."""
+
+    text: str  # what the model gets
+    draft: str  # the typed text: what `/undo` gives back
+    context: Sequence[str] = ()  # from the `UserPromptSubmit` hooks
+    images: Sequence[Image] = ()
+
+
+# Asked before every model request of a turn but the first, when no tool call is open: the message to add, or None. A
+# message it returns is recorded before anything else runs, so whoever gave it up knows that it is in the history.
+Steer = Callable[[EventSink], Awaitable[Steered | None]]
+
+
 class AgentBusy(RuntimeError):
     """A turn is running; wait for it (or cancel it) before starting another or resetting."""
 
@@ -393,6 +408,7 @@ class Agent:
         self._summary_failed = False  # a summary failed in this turn: automatic compaction does not retry it
         self._warned_full = False  # "still full" was shown in this turn
         self._hook_notes: list[str] = []  # redacted context from hooks, for the next request only
+        self._kept_notes = 0  # how many of them an interrupt of the running turn keeps
 
     @property
     def mode(self) -> Mode:
@@ -820,9 +836,11 @@ class Agent:
         draft: str | None = None,
         context: Sequence[str] = (),
         images: Sequence[Image] = (),
+        steer: Steer | None = None,
     ) -> None:
         """Run one user turn. `context` is what the `UserPromptSubmit` hooks added: a system note for the first request.
-        `images` go with the user message as they are: the caller checked the model's vision and the limits."""
+        `images` go with the user message as they are: the caller checked the model's vision and the limits. `steer`
+        gives the messages the user sends meanwhile: they are part of this turn, and cost no step."""
         if self._busy:
             raise AgentBusy("a turn is already running")
         if not text.strip():
@@ -831,7 +849,7 @@ class Agent:
         self._summary_failed = self._warned_full = False  # per turn: one retry of a summary, one warning
         if not self._shared_undo:
             self._begin_undo(draft if draft is not None else text)
-        kept = len(self._hook_notes)  # what stands before this turn's own context (SessionStart's)
+        self._kept_notes = len(self._hook_notes)  # what stands before this turn's own context (SessionStart's)
         try:
             self._record(Message("user", text, images=tuple(images)))
             try:
@@ -847,9 +865,9 @@ class Agent:
                     except BaseException:
                         self.forget_instructions_notice()  # not delivered: the next turn shows it
                         raise
-                await self._run_steps(emit)
+                await self._run_steps(emit, steer)
             except asyncio.CancelledError:
-                del self._hook_notes[kept:]  # the cancelled prompt's context must not go with the next prompt
+                del self._hook_notes[self._kept_notes :]  # the cancelled prompt's context must not go with the next prompt
                 # Esc cancels the worker running this coroutine. Leave a history the model can be
                 # asked again with: every tool call answered, the UI told, then let the cancel go on.
                 self._answer_unanswered_calls(INTERRUPTED, SKIPPED, "interrupted", "skipped")
@@ -1349,10 +1367,25 @@ class Agent:
         except Exception:
             return call.name
 
-    async def _run_steps(self, emit: EventSink) -> None:
+    def _add_steered(self, message: Steered, emit: EventSink) -> None:
+        """Record a message sent mid-turn as part of the running turn. Synchronous: its sender has already let go of
+        it, so an interrupt must not come in between."""
+        self._record(Message("user", message.text, images=tuple(message.images)))
+        if not self._shared_undo:
+            self._undo.extend_prompt(message.draft)
+        # A finished request took the notes that stood before the turn: an interrupt must not keep this one's instead.
+        self._kept_notes = min(self._kept_notes, len(self._hook_notes))
+        for notice in self._add_hook_context("UserPromptSubmit", message.context):
+            emit(notice)
+        self._flush_save_error(emit)
+
+    async def _run_steps(self, emit: EventSink, steer: Steer | None = None) -> None:
         continuations = 0  # times a `Stop` hook sent this user turn on
         for step in range(self.max_steps):
             self._step = step + 1
+            # No await between `steer` returning and the record (see `_add_steered`).
+            if step > 0 and steer is not None and (steered := await steer(emit)) is not None:
+                self._add_steered(steered, emit)
             await self._maybe_compact(emit)
             mode = self.mode  # snapshot: a Tab press mid-step applies from the next request
             self._phase(emit, "waiting")

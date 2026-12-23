@@ -118,6 +118,11 @@ class UndoLog:
         self._current = UndoTurn(start, prompt)
         self._fresh = None
 
+    def extend_prompt(self, draft: str) -> None:
+        """A message joined the turn in progress: its typed text goes back in the input box too, after the first one."""
+        if self._current is not None:
+            self._current.prompt += "\n" + draft
+
     @property
     def current(self) -> UndoTurn | None:
         """The turn in progress."""

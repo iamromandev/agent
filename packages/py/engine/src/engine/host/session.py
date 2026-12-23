@@ -26,7 +26,7 @@ from sdk.models import (
     shown_name,
 )
 from sdk.provider import Image, SwitchableProvider
-from sdk.text import escape, escape_display
+from sdk.text import escape, escape_display, one_line
 
 from engine import Agent, AgentBusy, AgentEvent, EventSink, Notice, TodosChanged, TurnEnded
 from engine.approval import Approver
@@ -49,7 +49,7 @@ from engine.host.events import (
 )
 from engine.host.queue import MessageQueue, Queued, merge
 from engine.instructions import fingerprint, levels
-from engine.loop import NOT_SUMMARIZED, RedoOutcome, close_recorder
+from engine.loop import NOT_SUMMARIZED, RedoOutcome, Steered, close_recorder
 from engine.mentions import MentionNote, apply_vision, expand_mentions, note_text
 from engine.permissions.setup import Rules, RuleSavedNotTrusted
 from engine.prompt import build_init_prompt
@@ -80,6 +80,7 @@ Level = Literal["info", "warn", "error"]
 SessionSource = Literal["startup", "resume", "new", "switch"]
 # What a client hands over with a turn: the pasted images read now, and the warnings for those it could not read.
 Attachments = Callable[[int], Awaitable[tuple[list[Image], list[str]]]]
+AttachmentsBack = Callable[[int], None]  # the images it handed over for that turn's latest message were not used
 NOTHING_TO_FORK = "Nothing to fork: this session has no messages yet"
 
 
@@ -143,6 +144,20 @@ class ForkResult:
     notices: list[tuple[Level, str]]
 
 
+@dataclass(frozen=True)
+class _Prepared:
+    """A user message ready for the agent (see `SessionHost._prepare`)."""
+
+    text: str  # what the hooks and the model get: the message plus the files its @mentions attach
+    notes: tuple[MentionNote, ...] = ()
+    images: tuple[Image, ...] = ()
+    pasted: tuple[Image, ...] = ()  # those of the client's clipboard, sent or not
+    image_warnings: tuple[str, ...] = ()  # images that were not attached, and why
+    hook_events: tuple[AgentEvent, ...] = ()  # what the UserPromptSubmit hooks reported, shown once the prompt is
+    context: tuple[str, ...] = ()  # and what they added for the model
+    blocked: bool = False  # a hook blocked it: the agent must not get it
+
+
 class SessionHost:
     def __init__(
         self,
@@ -172,7 +187,9 @@ class SessionHost:
         self.permissions = permissions if permissions is not None else Rules.empty()
         self.hooks = hooks if hooks is not None else Hooks.empty()
         self.agent = agent_factory(HostApprover(self.asks))
-        self.queue = MessageQueue()  # messages sent while a turn runs, sent together when it ends `done`
+        # Messages sent while a job runs: added together to the running turn before its next model request (`_steer`),
+        # or sent together as the next turn when the job ends `done`.
+        self.queue = MessageQueue()
         self.turn_active = False  # held by a turn, a compaction, an undo or a `/tasks apply`
         self.turn_entered = False  # the job's task has run its first line
         # The switch claim (a session is being loaded or switched to: no turn may start meanwhile) and its client.
@@ -186,6 +203,9 @@ class SessionHost:
         self.not_ready = False  # the last provider check failed: the next turn asks again first
         self.closing = False  # the clients are going away: nothing more is sent
         self._attachments: dict[str, Attachments] = {}  # where each client's pasted images come from
+        self._attachments_back: dict[str, AttachmentsBack] = {}  # and who takes back the unused ones
+        self._attachments_asked = False  # the message being prepared took some: only then are there any to give back
+        self._held: list[Queued] = []  # messages the running turn could not take: its end gives them back
         # Whether a client is attached now (the daemon: it has an event stream open); None: every client is (local).
         self.connected: Callable[[str], bool] | None = None
         # Whether another session of the same daemon holds a job (a turn, a compaction, an undo); None: no other.
@@ -231,17 +251,29 @@ class SessionHost:
         """A session is being loaded or switched to (by some client): no turn may start meanwhile."""
         return self._switch_owner is not None
 
-    def register_client(self, client: str, *, attachments: Attachments | None = None) -> None:
-        """A client's own sources: where its turns take their pasted images from (a local client only)."""
+    def register_client(
+        self,
+        client: str,
+        *,
+        attachments: Attachments | None = None,
+        attachments_back: AttachmentsBack | None = None,
+    ) -> None:
+        """A client's own sources: where its messages take their pasted images from (a local client only), and who is
+        told when those of a message sent mid-turn were not used (`TurnOutcome` speaks for the turn's first one)."""
         if attachments is None:
             self._attachments.pop(client, None)
         else:
             self._attachments[client] = attachments
+        if attachments_back is None:
+            self._attachments_back.pop(client, None)
+        else:
+            self._attachments_back[client] = attachments_back
 
     def client_gone(self, client: str) -> None:
         """`client` disconnected: whatever it held is released (a switch claim, an outcome it was to apply), so it
         cannot hold the session forever. Its queued messages stay: they are part of the conversation's queue."""
         self._attachments.pop(client, None)
+        self._attachments_back.pop(client, None)
         if self._switch_owner == client:
             self._switch_owner = None
         if self._ending and self._ending_client == client:
@@ -359,13 +391,103 @@ class SessionHost:
         self._turn_no += 1
         self._task = asyncio.get_running_loop().create_task(self._turn(text, init, draft, label, pasted, self._turn_no))
 
-    async def _take_attachments(self, pasted: Sequence[Image] | None, turn: int) -> tuple[list[Image], list[str]]:
+    async def _take_attachments(
+        self, client: str, pasted: Sequence[Image] | None, turn: int
+    ) -> tuple[list[Image], list[str]]:
         if pasted is not None:
             return list(pasted), []
-        source = self._attachments.get(self._origin)  # the images pasted in the client that sent the turn
+        source = self._attachments.get(client)  # the images pasted in the client that sent the message
         if source is None:
             return [], []
+        self._attachments_asked = True
         return await source(turn)
+
+    async def _prepare(self, text: str, client: str, given: Sequence[Image] | None, turn: int) -> _Prepared:
+        """What a user message becomes before the agent gets it: the files its @mentions attach, the pasted images the
+        model can take, and what the UserPromptSubmit hooks say. Publishes nothing."""
+        expansion = await asyncio.to_thread(expand_mentions, text, self.workspace, self.guard)
+        pasted, pasted_warnings = await self._take_attachments(client, given, turn)
+        expansion = replace(expansion, images=(*expansion.images, *pasted))
+        expansion, warnings = await apply_vision(expansion, self.vision, self.provider.model)
+        hook_events: list[AgentEvent] = []
+        decision = await self.agent.prompt_hooks(expansion.text, hook_events.append)
+        return _Prepared(
+            expansion.text,
+            expansion.notes,
+            tuple(expansion.images),
+            tuple(pasted),
+            (*pasted_warnings, *warnings),
+            tuple(hook_events),
+            tuple(decision.context),
+            decision.blocked,
+        )
+
+    def _publish_blocked(self, message: _Prepared) -> None:
+        """Say why a hook blocked a message (nothing of it is drawn)."""
+        for warning in message.image_warnings:  # still true when it is sent again, so say it now
+            self._publish(Notice("warn", warning))
+        for hook_event in message.hook_events:
+            if isinstance(hook_event, Notice):
+                self._publish(hook_event)
+
+    def _publish_entry(self, text: str, label: str | None, client: str, message: _Prepared) -> None:
+        """The message goes into the conversation: its entry, then the notices about what it carries."""
+        self._publish(UserEntry(text, label, client))
+        for note in message.notes:
+            self._publish(Notice("info" if note.attached else "warn", note_text(note)))
+        for image in message.pasted:  # the pasted images that were sent (vision may have dropped some)
+            if any(image is i for i in message.images):
+                self._publish(Notice("info", f"image clipboard ({describe(image)})"))
+        for warning in message.image_warnings:
+            self._publish(Notice("warn", warning))
+
+    async def _steer(self, emit: EventSink) -> Steered | None:
+        """The agent asks before each further model request of a turn: everything queued, as one message, or None.
+
+        The entries stay queued while they are prepared, so an interrupt meanwhile gives them back like any queued
+        message. From the moment they are taken out until the agent has recorded the message nothing awaits: an
+        interrupt finds the text in the queue or in the history, never in neither."""
+        if not self.queue or self.closing or self.interrupted:
+            return None
+        entries = self.queue.entries
+        merged = merge(entries)
+        client = merged.parts[0][0]
+        self._attachments_asked = False
+        try:
+            message = await self._prepare(merged.prompt, client, None, self._turn_no)
+        except asyncio.CancelledError:
+            self._return_attachments(client)
+            raise
+        except Exception as exc:  # it must not cost the running turn
+            self._hold(entries, client)
+            self._publish(Notice("error", f"Could not add the message to the turn: {one_line(str(exc), 200)}"))
+            return None
+        if message.blocked:
+            self._hold(entries, client)
+            self._publish_blocked(message)
+            return None
+        self._drop_queued(len(entries))
+        self._publish_entry(merged.prompt, merged.label, client, message)
+        for hook_event in message.hook_events:
+            emit(hook_event)
+        return Steered(message.text, merged.draft, message.context, message.images)
+
+    def _drop_queued(self, count: int) -> None:
+        self.queue.drop(count)
+        self._publish(QueueChanged(self.queue.entries))
+
+    def _hold(self, entries: Sequence[Queued], client: str) -> None:
+        """The running turn cannot take these (the first ones queued): keep them for its end, which gives them back."""
+        self._drop_queued(len(entries))
+        self._held.extend(entries)
+        self._return_attachments(client)
+
+    def _return_attachments(self, client: str) -> None:
+        """The images `client` handed over for the message that was being prepared are its again."""
+        back = self._attachments_back.get(client)
+        if back is not None and self._attachments_asked:
+            with contextlib.suppress(Exception):  # the client's display bug must not cost the turn
+                back(self._turn_no)
 
     async def _turn(
         self, text: str, init: bool, draft: str | None, label: str | None, given: Sequence[Image] | None, turn: int
@@ -376,54 +498,37 @@ class SessionHost:
         sent = False
         shown = False  # the user entry was published (and is being drawn)
         started = False  # the agent was handed the message
-        hook_events: list[AgentEvent] = []  # what the UserPromptSubmit hooks reported, shown once the prompt is
-        context: list[str] = []  # and what they added for the model
-        sent_text = text  # what the hooks and the model get: `text` plus the files its @mentions attach
-        notes: tuple[MentionNote, ...] = ()
-        images: tuple[Image, ...] = ()
-        image_warnings: list[str] = []  # images that were not attached, and why
-        pasted: list[Image] = []
+        message = _Prepared(text)
         init_notice: tuple[str, str] | None = None
 
         async def work(emit: EventSink) -> None:
             nonlocal started
             started = True
-            for hook_event in hook_events:
+            for hook_event in message.hook_events:
                 emit(hook_event)
-            await self.agent.run_turn(sent_text, emit, draft=draft, context=context, images=images)
+            await self.agent.run_turn(
+                message.text,
+                emit,
+                draft=draft,
+                context=message.context,
+                images=message.images,
+                steer=None if init else self._steer,  # /init's prompt is the app's own: a message waits for its end
+            )
 
         try:
             if self.not_ready and not await self.check():  # re-check before giving up on the model
                 return
             if not init:  # /init's prompt is the app's own, not something the user sent
-                expansion = await asyncio.to_thread(expand_mentions, text, self.workspace, self.guard)
-                pasted, pasted_warnings = await self._take_attachments(given, turn)
-                expansion = replace(expansion, images=(*expansion.images, *pasted))
-                expansion, image_warnings = await apply_vision(expansion, self.vision, self.provider.model)
-                image_warnings = [*pasted_warnings, *image_warnings]
-                sent_text, notes, images = expansion.text, expansion.notes, expansion.images
-                decision = await self.agent.prompt_hooks(sent_text, hook_events.append)
-                if decision.blocked:  # the prompt is dropped: the end puts it back in the box
-                    for warning in image_warnings:  # still true when it is sent again, so say it now
-                        self._publish(Notice("warn", warning))
-                    for hook_event in hook_events:
-                        if isinstance(hook_event, Notice):
-                            self._publish(hook_event)
+                message = await self._prepare(text, self._origin, given, turn)
+                if message.blocked:  # the prompt is dropped: the end puts it back in the box
+                    self._publish_blocked(message)
                     await self.bus.drained()
                     return
-                context = decision.context
             self._draft = None  # from here the message is part of the conversation
             sent = True
             before = fingerprint(agents_md)
             shown = True
-            self._publish(UserEntry(text, label, self._origin))
-            for note in notes:
-                self._publish(Notice("info" if note.attached else "warn", note_text(note)))
-            for image in pasted:  # the pasted images that were sent (vision may have dropped some)
-                if any(image is i for i in images):
-                    self._publish(Notice("info", f"image clipboard ({describe(image)})"))
-            for warning in image_warnings:
-                self._publish(Notice("warn", warning))
+            self._publish_entry(text, label, self._origin, message)
             self._publish(Delivering())
             await self.bus.drained()  # the entry is drawn: an interrupt until here keeps the message out
             await self._run_job(work)
@@ -561,7 +666,8 @@ class SessionHost:
 
     def _end_turn(self, *, delivered: bool = False, turn: int = 0, init_notice: tuple[str, str] | None = None) -> None:
         """Every job ends here: a `done` end sends the queue as one turn, any other gives it back to the client (and
-        the claim stays until the client applied that, see `outcome_applied`)."""
+        the claim stays until the client applied that, see `outcome_applied`). Messages the turn could not take
+        (`_hold`) go back in every case, before the queued ones: they are never sent with them."""
         if self.on_job_end is not None:
             with contextlib.suppress(Exception):  # its owner's bug must not keep the turn from ending
                 self.on_job_end()
@@ -574,20 +680,30 @@ class SessionHost:
         self.interrupted = False
         self.interrupted_by = ""
         queued = self._take_queue()
+        held, self._held = self._held, []
         draft, self._draft = self._draft, None  # set when the turn ended before it sent the message
         parts = self._draft_parts if draft is not None else ()
         self._draft_parts = ()
         if queued and done and draft is None and not self.closing:
             merged = merge(queued)
+            back = merge(held)
             self.workflow_active = False
             self._begin(merged.prompt, merged.draft, label=merged.label, parts=merged.parts)  # the claim stays on
             self._publish(
                 TurnOutcome(
-                    kind, status, continued=True, delivered=delivered, turn=turn, init_check=init_notice, client=origin
+                    kind,
+                    status,
+                    continued=True,
+                    queue_restore=back.draft if held else None,
+                    delivered=delivered,
+                    turn=turn,
+                    init_check=init_notice,
+                    client=origin,
+                    restores=back.parts,
                 )
             )
             return
-        merged_back = merge(queued) if queued and not self.closing else None
+        merged_back = merge((*held, *queued)) if (held or queued) and not self.closing else None
         if self.closing or not self._can_apply(origin):  # no client will apply it
             self.turn_active = False
             self.workflow_active = False

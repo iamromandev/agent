@@ -1,4 +1,4 @@
-"""Messages typed while a turn runs: the queue and how it merges into one turn (UI-free)."""
+"""Messages typed while a turn runs: the queue and how it merges into one message (UI-free)."""
 
 from __future__ import annotations
 
@@ -33,6 +33,10 @@ class MessageQueue:
         taken = tuple(self._entries)
         self._entries.clear()
         return taken
+
+    def drop(self, count: int) -> None:
+        """Take out the first `count` entries (a message sent since stays)."""
+        del self._entries[:count]
 
     @property
     def entries(self) -> tuple[Queued, ...]:
