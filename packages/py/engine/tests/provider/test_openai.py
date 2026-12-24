@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
-from sdk.provider import Done, Message, ProviderError, TextDelta, ToolCall, ToolCallEvent
+import pytest
+from sdk.provider import Done, Image, Message, ProviderError, TextDelta, ToolCall, ToolCallEvent
 
 from engine.client.openai import OpenAIClient
-from engine.provider.config import ProviderSpec
+from engine.provider.config import ModelOverride, ProviderSpec
 from engine.provider.openai import OpenAIProvider
 from tests.fixtures.openai_server import Reply, serve_openai, sse
 
@@ -73,3 +75,76 @@ async def test_ac13_each_stream_shape_is_assembled_into_the_same_events() -> Non
         if events != expected:
             failures[name] = events
     assert not failures, failures
+
+
+async def _body(base_url: str, model: str, cache: bool | None, messages: list[Message]) -> dict[str, Any]:
+    """The request body a provider configured with `base_url` sends (to the fake server, whatever that URL says)."""
+    with serve_openai(chat=[sse("text")]) as fake:
+        client = OpenAIClient(_spec(fake.url), {})
+        spec = _spec(base_url, models={model: ModelOverride(cache=cache)})
+        _ = [e async for e in OpenAIProvider(client, spec, model, 4096).stream(messages, [])]
+        await client.aclose()
+    return fake.chats()[0]
+
+
+ROUTER, GATEWAY = "https://openrouter.ai/api/v1", "https://gateway.test/v1"
+
+
+@pytest.mark.parametrize(
+    ("base_url", "model", "cache", "marked"),
+    [
+        (ROUTER, "anthropic/claude-x", None, True),
+        (ROUTER, "~anthropic/claude-x", None, True),
+        (ROUTER, "anthropic/claude-x", False, False),
+        (ROUTER, "openai/gpt-x", None, False),
+        (GATEWAY, "anthropic/claude-x", None, False),
+        ("https://openrouter.ai.gateway.test/v1", "anthropic/claude-x", None, False),
+        (GATEWAY, "m1", True, True),
+    ],
+)
+async def test_cache_markers_are_sent_only_where_caching_is_on(
+    base_url: str, model: str, cache: bool | None, marked: bool
+) -> None:
+    # Bug caught: a strict server gets the new content shape, a Claude model on OpenRouter gets no marker, or a later
+    # system message stays one (some models and servers refuse it), with caching on or off.
+    png = Image("png", b"\x89PNG", "a.png")
+    messages = [
+        Message("system", "rules", cache_end=True),
+        Message("user", "look", images=(png,), cache_end=True),
+        Message("assistant", "", tool_calls=[ToolCall("c1", "read", {})]),
+        Message("tool", "body", tool_call_id="c1", name="read", cache_end=True),
+        Message("system", "note"),
+    ]
+
+    body = await _body(base_url, model, cache, messages)
+
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw=="}}
+    call = {"id": "c1", "type": "function", "function": {"name": "read", "arguments": "{}"}}
+
+    def text(value: str) -> Any:
+        return [{"type": "text", "text": value, "cache_control": {"type": "ephemeral"}}] if marked else value
+
+    look = [*text("look"), image] if marked else [{"type": "text", "text": "look"}, image]
+    assert body["messages"] == [
+        {"role": "system", "content": text("rules")},
+        {"role": "user", "content": look},
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "c1", "content": text("body")},
+        {"role": "user", "content": "note"},
+    ]
+    assert set(body) == {"model", "messages", "stream", "stream_options"}
+
+
+@pytest.mark.parametrize(
+    ("details", "cached"),
+    [({"cached_tokens": 900}, 900), ({"cached_tokens": 5000}, 1000), ({"cached_tokens": -5}, 0), ({"cached_tokens": "9"}, 0), ({"cached_tokens": True}, 0), (7, 0)],
+)
+async def test_the_cached_part_of_the_prompt_is_reported(details: object, cached: int) -> None:
+    # Bug caught: the count is ignored, is bigger than the prompt it is part of, or a wrong type breaks the reply.
+    chunk = {"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 2, "prompt_tokens_details": details}}
+    with serve_openai(chat=[Reply(body=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n".encode())]) as fake:
+        client = OpenAIClient(_spec(fake.url), {})
+        events = [e async for e in OpenAIProvider(client, _spec(fake.url), "m1", 4096).stream([Message("user", "hi")], [])]
+        await client.aclose()
+
+    assert events == [Done(1000, 2, cached)]

@@ -7,12 +7,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sdk.provider import Message, ToolCall
+from sdk.provider import Done, Message, TextDelta, ToolCall
+from sdk.tools.base import ToolContext
 
+from engine.loop import Agent
+from engine.session import FileRecorder
 from engine.session.paths import workspace_dir
-from engine.session.records import SessionHeader, ToolMeta, dumps, message_to_obj
+from engine.session.records import RecordError, SessionHeader, ToolMeta, dumps, message_to_obj
 from engine.session.store import SessionError, SessionStore
 from engine.session.timeline import MessageEntry
+from engine.testing.fakes import RecordingApprover, ScriptedProvider
+from engine.usage import usage_from_obj
 
 STAMP = "2026-11-12T15:03:18Z"
 
@@ -161,3 +166,28 @@ def test_a_redo_record_puts_the_undone_messages_back_and_a_bad_one_is_skipped(st
 
     assert [m.content for m in loaded.history] == ["q", "a", "q2", "", "ok"] and loaded.tool_meta == {"c1": meta}
     assert [i.kind for i in loaded.items] == ["user", "assistant", "user", "tool"] and loaded.skipped_lines == 1
+
+
+async def test_cached_counts_survive_a_resume_and_a_file_without_them_loads(
+    store: SessionStore, root: Path, workspace: Path
+) -> None:
+    # Bug caught: a reply's or a summary's cached count is not recorded or not written, a resume loses it, or a record
+    # without the field (or with a bad one) is read wrongly.
+    provider = ScriptedProvider(
+        [[TextDelta("a"), Done(1000, 5, cached_tokens=900)], [TextDelta("b"), Done(10, 1)], [TextDelta("sum"), Done(50, 1, 40)]],
+        context_window=100_000,
+    )
+    recorder = FileRecorder(workspace_dir(root, workspace), workspace)
+    agent = Agent(provider, [], RecordingApprover(), ToolContext(workspace, 5.0), 5, recorder=recorder, compact_keep_turns=1)
+    await agent.run_turn("one", lambda event: None)
+    await agent.run_turn("two", lambda event: None)
+    await agent.compact(lambda event: None)
+    agent.close()
+
+    loaded = store.load(store.list()[0].id)
+
+    assert loaded.usage == agent.usage and loaded.usage.total.cached_tokens == 940
+    old = {"type": "usage", "model": "m", "input_tokens": 7, "output_tokens": 3, "duration_ms": 1, "compaction": False, "at": "t"}
+    assert usage_from_obj(old).cached_tokens == 0
+    with pytest.raises(RecordError, match="cached_tokens"):
+        usage_from_obj({**old, "cached_tokens": "9"})

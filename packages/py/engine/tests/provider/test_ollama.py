@@ -50,3 +50,25 @@ async def test_non_string_or_empty_tool_name_becomes_an_empty_name(name: Any) ->
     body = _ndjson(_call_line({"id": "c1", "function": {"name": name, "arguments": {}}}), DONE_LINE)
     events = await _events(_provider(_serving(body)))
     assert events[0] == ToolCallEvent(ToolCall("c1", "", {}))
+
+
+async def test_a_cache_mark_and_a_later_system_note_change_nothing_in_the_request() -> None:
+    # Bug caught: Ollama gets a marker or a new content shape, or the note is sent as a user message.
+    bodies: list[Any] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, content=_ndjson(DONE_LINE))
+
+    messages = [Message("system", "rules", cache_end=True), Message("user", "hi", cache_end=True), Message("system", "note")]
+    provider = _provider(handler)
+    await _events(provider, messages)
+
+    assert not provider.notes_stay  # so the loop places its notes as before, not at the end of the request
+    assert bodies[0] == {
+        "model": "foo",
+        "messages": [{"role": "system", "content": "rules"}, {"role": "user", "content": "hi"}, {"role": "system", "content": "note"}],
+        "tools": [],
+        "stream": True,
+        "options": {"num_ctx": 4096},
+    }

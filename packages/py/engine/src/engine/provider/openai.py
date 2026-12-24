@@ -11,6 +11,7 @@ import time
 from collections.abc import AsyncGenerator, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from sdk.guardrails.env import MIN_SECRET_LENGTH
@@ -48,9 +49,21 @@ def _with_images(text: str, images: Sequence[Image]) -> str | list[dict[str, Any
     return [{"type": "text", "text": text}, *(_image_part(image) for image in images)]
 
 
-def _messages_payload(messages: Sequence[Message]) -> list[dict[str, Any]]:
+def is_openrouter(spec: ProviderSpec) -> bool:
+    return urlsplit(spec.base_url).hostname == "openrouter.ai"
+
+
+def is_claude(model: str) -> bool:
+    """A Claude model by its OpenRouter id (`~` leads the alias ids)."""
+    return model.removeprefix("~").startswith("anthropic/")
+
+
+def _messages_payload(messages: Sequence[Message], cache: bool) -> list[dict[str, Any]]:
     """The wire messages. Tool images move to one user message after each run of tool messages (the same text and
-    placement as Ollama's: servers refuse images on a `tool` message)."""
+    placement as Ollama's: servers refuse images on a `tool` message).
+
+    A `system` message after the first is sent as `user`: some models and servers refuse one there, and moving it into
+    the system prompt would break the prefix. With `cache`, a marked message's text is a part with `cache_control`."""
     out: list[dict[str, Any]] = []
     pending: list[Image] = []
     for message in messages:
@@ -59,10 +72,22 @@ def _messages_payload(messages: Sequence[Message]) -> list[dict[str, Any]]:
             pending = []
         if message.role == "tool":
             pending.extend(message.images)
-        out.append(_message_payload(message))
+        payload = _message_payload(message)
+        if message.role == "system" and out:
+            payload["role"] = "user"
+        if cache and message.cache_end and message.content:
+            _mark(payload)
+        out.append(payload)
     if pending:
         out.append({"role": "user", "content": _with_images(tool_images_note(pending), pending)})
     return out
+
+
+def _mark(payload: dict[str, Any]) -> None:
+    """Put the cache marker on the payload's text, as a content part; image parts stay after it."""
+    content = payload["content"]
+    parts = content if isinstance(content, list) else [{"type": "text", "text": content}]
+    payload["content"] = [{**parts[0], "cache_control": {"type": "ephemeral"}}, *parts[1:]]
 
 
 def _message_payload(message: Message) -> dict[str, Any]:
@@ -151,12 +176,24 @@ class _Scrubber:
         return held
 
 
+def _cached(usage: dict[str, Any], prompt: int) -> int:
+    """The cached part of the prompt, at most all of it; 0 when the server sent none or something else."""
+    details = usage.get("prompt_tokens_details")
+    value = details.get("cached_tokens") if isinstance(details, dict) else None
+    if not isinstance(value, int) or isinstance(value, bool):
+        return 0
+    return max(min(value, prompt), 0)
+
+
 def _index(raw: dict[str, Any]) -> int:
     index = raw.get("index", 0)
     return index if isinstance(index, int) and not isinstance(index, bool) else 0
 
 
 class OpenAIProvider:
+
+    notes_stay = True  # the server's prompt cache covers a request that extends the last one
+
     def __init__(self, client: OpenAIClient, spec: ProviderSpec, model: str, window: int) -> None:
         self._client = client
         self.spec = spec
@@ -171,8 +208,15 @@ class OpenAIProvider:
         self.model = model
         self.context_window = context_window
 
+    def _caches(self) -> bool:
+        """Whether requests carry cache markers: the model's `cache` setting, else only Claude on OpenRouter."""
+        override = self.spec.models.get(self.model)
+        if override is not None and override.cache is not None:
+            return override.cache
+        return is_openrouter(self.spec) and is_claude(self.model)
+
     async def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
-        payload: dict[str, Any] = {"model": self.model, "messages": _messages_payload(messages)}
+        payload: dict[str, Any] = {"model": self.model, "messages": _messages_payload(messages, self._caches())}
         if tools:
             payload["tools"] = [_tool_payload(t) for t in tools]
         payload["stream"] = True
@@ -205,7 +249,8 @@ class OpenAIProvider:
             yield TextDelta(tail)
         for index in sorted(calls):
             yield ToolCallEvent(calls[index].call(scrubber.scrub))
-        yield Done(count(usage.get("prompt_tokens")), count(usage.get("completion_tokens")))
+        prompt = count(usage.get("prompt_tokens"))
+        yield Done(prompt, count(usage.get("completion_tokens")), _cached(usage, prompt))
 
     async def check(self) -> str | None:
         """None when the provider answers `/models` (a 404 counts as ready) and lists the model (or lists none);

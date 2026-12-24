@@ -218,7 +218,7 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/redo` | Bring back the turn the last `/undo` took: its files, its messages and its place in the transcript (so `/undo` removes it again); repeat to go forward. Local sessions only, this run only. It refuses, naming up to 5 files and changing nothing, when a file it would write was edited since the undo, and a step over 64 MiB (8 MiB per file) of file content cannot be redone. A new prompt, a `!command`, `/compact`, `/new`, switching or forking a session, and a restart clear what could be redone. A redo is saved as a `redo` record in the session file, so a resumed session shows the redone turn (a version without redo ignores the record, so such a file replays wrongly there after a later `/undo`). A file edited between the check and the write is skipped and left as the undo left it, and says so. A redone turn is not registered again for cross-session overlap protection (the per-file check still applies) |
 | `/diff` | Show what the last turn changed |
 | `/compact` | Shrink the context (also automatic) |
-| `/usage` | Token totals, model calls and speed for the session |
+| `/usage` | Token totals, model calls and speed for the session; input tokens also show how many came from a provider's prompt cache |
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
 | `/init` | Have the model write `AGENTS.md` for this folder |
 | `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`AGENT_MEMORY_SHARE=0` turns memory off) |
@@ -255,7 +255,7 @@ Files are read once at launch. A bad file is a warning, never a crash. Global fi
 
 | File | What it holds |
 | --- | --- |
-| `settings.json` | `permissions` (allow/deny rules), `guardrails` (sandbox, protected paths), `hooks`, `lsp` (language servers), `instructions` (extra instruction files), `model` |
+| `settings.json` | `permissions` (allow/deny rules), `guardrails` (sandbox, protected paths), `hooks`, `lsp` (language servers), `instructions` (extra instruction files), `providers` (OpenAI-compatible servers, global file only), `model` |
 | `mcp.json` | stdio MCP servers; their tools appear as `mcp__<server>__<tool>`, every call needs approval and is refused in plan mode |
 | `commands/<name>.md` | Custom slash command `/name` (`$ARGUMENTS` is the text after it) |
 | `skills/<name>/SKILL.md` | A skill the model can load with the `skill` tool |
@@ -322,6 +322,27 @@ docker run -d -p 8888:8080 -v "$PWD/searxng:/etc/searxng" searxng/searxng
 ```
 
 Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]`, otherwise SearXNG answers 403), restart the container, then set `AGENT_SEARCH_URL=http://localhost:8888`. `web_fetch` and `web_search` are built in (also for the `task` child, custom agents, `agent run` and `--shared`).
+
+#### Providers
+
+`providers` adds OpenAI-compatible servers (LM Studio, llama.cpp, vLLM, OpenRouter, ...). It is read from the global `settings.json` only; the project file's key is ignored with a warning.
+
+```json
+{
+  "providers": {
+    "openrouter": {
+      "baseURL": "https://openrouter.ai/api/v1",
+      "apiKeyEnv": "OPENROUTER_API_KEY",
+      "headers": { "X-Org": "${env:ORG_ID}" },
+      "models": { "anthropic/claude-sonnet-5.6": { "context": 200000, "vision": true, "cache": true } }
+    }
+  }
+}
+```
+
+- `baseURL` is required; plain `http` only for loopback. `apiKeyEnv` names the environment variable that holds the key (never put a key in the file). A header value that looks like a credential must come from `${env:NAME}`.
+- `models` is optional, per model id: `context` (window size), `vision` (`true` or `false`) and `cache` (`true` or `false`). A bad value is a launch warning and that model's settings are ignored.
+- Prompt caching: for Claude models (`anthropic/...`) on `openrouter.ai`, requests mark their reusable prefix, so later requests read it from the cache. `"cache": true` sends the same markers to any provider, `"cache": false` never sends them. Other models and servers get no markers (many cache by themselves). With some models a cache write costs more than plain input.
 
 ### 10. Develop and test
 

@@ -48,8 +48,11 @@ def records(host: SessionHost, redact: Callable[[str], str]) -> list[dict[str, A
 
 def usage(host: SessionHost, redact: Callable[[str], str]) -> dict[str, Any]:
     totals = host.agent.usage
+    by_model = [{"model": redact(name), **dataclasses.asdict(model)} for name, model in totals.by_model]
+    for row in by_model:
+        del row["cached_tokens"]  # not part of the wire protocol
     return {
-        "by_model": [{"model": redact(name), **dataclasses.asdict(model)} for name, model in totals.by_model],
+        "by_model": by_model,
         "unrecorded": host.agent.usage_unrecorded,
     }
 

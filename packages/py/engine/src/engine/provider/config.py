@@ -1,6 +1,6 @@
 """The `providers` key of the global settings: OpenAI-compatible endpoints, read once at launch. No HTTP.
 
-`{"providers": {"<name>": {"baseURL", "apiKeyEnv"?, "headers"?, "models"?: {"<id>": {"context"?, "vision"?}}}}}`.
+`{"providers": {"<name>": {"baseURL", "apiKeyEnv"?, "headers"?, "models"?: {"<id>": {"context"?, "vision"?, "cache"?}}}}}`.
 A bad entry (or one model override) is one escaped launch warning that skips it; the project file's key is ignored
 with one warning. Keys are never in the file: `apiKeyEnv` names a variable of the agent's own environment, and a
 header value that looks like a credential must come from `${env:NAME}`."""
@@ -28,6 +28,7 @@ PROJECT_WARNING = ".agent/settings.json: providers are read from the global sett
 class ModelOverride:
     context: int | None = None
     vision: bool | None = None
+    cache: bool | None = None  # prompt-cache markers; None: only for a Claude model on OpenRouter
 
 
 @dataclass(frozen=True)
@@ -93,7 +94,10 @@ def _override(raw: object) -> ModelOverride | str:
     vision: Any = raw.get("vision")
     if vision is not None and not isinstance(vision, bool):
         return '"vision" must be true or false'
-    return ModelOverride(context, vision)
+    cache: Any = raw.get("cache")
+    if cache is not None and not isinstance(cache, bool):
+        return '"cache" must be true or false'
+    return ModelOverride(context, vision, cache)
 
 
 def _entry(name: str, raw: object, warn: list[str]) -> ProviderSpec | str:

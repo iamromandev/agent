@@ -32,6 +32,7 @@ class Message:
     tool_call_id: str | None = None  # tool only
     name: str | None = None  # tool only: tool name
     images: tuple[Image, ...] = ()  # user and tool messages only
+    cache_end: bool = field(default=False, compare=False, repr=False)  # a reusable prefix of the request ends here
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,7 @@ class Done:
     # that reports the cached part separately must add it. completion_tokens is the reply's size.
     prompt_tokens: int
     completion_tokens: int
+    cached_tokens: int = 0  # the part of prompt_tokens the backend read from its prompt cache
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,12 @@ ProviderEvent = TextDelta | ToolCallEvent | Done | ProviderError
 class Provider(Protocol):
     model: str
     context_window: int
+
+    @property
+    def notes_stay(self) -> bool:
+        """Whether the agent's request notes keep their place in later requests (so a prompt cache stays valid), or are
+        placed beside the latest user message anew in each request."""
+        ...
 
     def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
         """Never raises (except CancelledError); ends with exactly one Done or ProviderError. A ProviderError says

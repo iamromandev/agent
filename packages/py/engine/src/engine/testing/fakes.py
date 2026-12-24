@@ -43,7 +43,9 @@ class ScriptedProvider:
         model: str = "fake",
         context_window: int = 1000,
         check_result: str | None = None,
+        notes_stay: bool = False,
     ) -> None:
+        self.notes_stay = notes_stay
         self.script = list(script)
         self.delay = delay
         self.model = model

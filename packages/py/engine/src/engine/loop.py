@@ -75,6 +75,7 @@ from engine.ledger import Foreign, LedgerEntry, TurnLedger
 from engine.lsp.hub import LspHub
 from engine.memory.feature import MemoryFeature
 from engine.mode import Mode
+from engine.notes import RequestNotes
 from engine.permissions.config import agent_config_files
 from engine.permissions.rules import RuleError, exact_rule_text, resolve_key
 from engine.permissions.setup import Rules, RuleSavedNotTrusted
@@ -207,6 +208,17 @@ def close_recorder(recorder: Recorder) -> None:
     if callable(close):
         with contextlib.suppress(Exception):
             close()
+
+
+def _mark_prefixes(messages: list[Message], previous: int) -> None:
+    """Mark, on copies, where a provider's prompt cache may end: the system message, the last message of the previous
+    request (`previous` messages long; 0: none) and the last one. One without text can't carry a mark: the nearest
+    earlier one with text does. The second mark starts a lookback of its own, so a reply with many tool calls still
+    finds the previous request's cache entry."""
+    for end in (0, min(previous, len(messages)) - 1, len(messages) - 1):
+        found = next((i for i in range(end, -1, -1) if messages[i].content.strip()), None)
+        if found is not None:
+            messages[found] = dataclasses.replace(messages[found], cache_end=True)
 
 
 def _window(result: ToolResult) -> tuple[ToolResult, int]:
@@ -409,6 +421,11 @@ class Agent:
         self._warned_full = False  # "still full" was shown in this turn
         self._hook_notes: list[str] = []  # redacted context from hooks, for the next request only
         self._kept_notes = 0  # how many of them an interrupt of the running turn keeps
+        self._notes = RequestNotes()  # the ones already sent, kept at their place in later requests
+        # The last answered request's length, for the cache marks; 0 once messages or notes were removed, and always
+        # with a provider whose notes don't stay.
+        self._previous = 0
+        self._switches = 0  # `model_switched` calls: a request from before one keeps no note or mark
 
     @property
     def mode(self) -> Mode:
@@ -467,6 +484,8 @@ class Agent:
             self.watch.check(Cause.background())  # before memory reads its folders: a changed entry is held first
             self.memory.session_reset()
         self._hook_notes.clear()  # context for the old session: the new one's SessionStart hook adds its own
+        self._notes.clear()
+        self._previous = 0
         self._undo.clear()
         self._redo.clear()
         self._forget_ledger()
@@ -515,13 +534,17 @@ class Agent:
         specs = [t.spec() for t in self.tools_for(self.mode)]
         loaded = self._loaded if self._loaded is not None else self.instructions()
         total = estimate_tokens(self._system(self.mode, loaded), self.history, self._reported, specs)
+        # Sent before and part of the next request, but not in the model's count (all of them when there is none).
+        total += self._notes.tokens(0 if self._reported is None else self._reported.history_len)
         hook = self._hook_note()  # not sent yet, so never in the model's count
         if hook is not None:
             total += message_tokens(hook)
-        if self._reported is not None:
+        if self._reported is not None and (self._notes or not self.provider.notes_stay):
             return total  # the model's count already includes the note it was sent
         note = self._todo_note()
-        return total + message_tokens(note) if note is not None else total
+        if note is None or not self._notes.todo_due(note.content):
+            return total
+        return total + message_tokens(note)
 
     def instructions(self) -> Instructions:
         """The instruction files as they are on disk now, fitted to this model's window; remembered for `estimate`."""
@@ -612,7 +635,17 @@ class Agent:
 
     def model_switched(self, name: str, window: int, emit: EventSink | None = None) -> None:
         """Record that the provider now uses `name` with `window` (the provider itself was switched by the caller).
-        The history is untouched. Never raises; a failed save is shown through `emit` when there is one."""
+        The history is untouched. Never raises; a failed save is shown through `emit` when there is one.
+
+        Sent notes are forgotten, those a `/redo` would bring back too: the new provider may place them differently."""
+        self._switches += 1
+        self._redo.forget_notes()
+        had_notes = bool(self._notes)
+        self._drop_notes()
+        todo = self._todo_note()
+        if had_notes and not self.provider.notes_stay and todo is not None and self._reported is not None:
+            # the estimate takes this provider's count to include the list, which the next request holds again
+            self._reported = Reported(self._reported.total + message_tokens(todo), self._reported.history_len)
         self._save(lambda: self._recorder.model(name, window))
         if emit is not None:
             self._flush_save_error(emit)
@@ -628,7 +661,7 @@ class Agent:
             self._save_failing = False
 
     def _record_usage(
-        self, prompt_tokens: int, completion_tokens: int, started: float, *, compaction: bool
+        self, prompt_tokens: int, completion_tokens: int, started: float, *, compaction: bool, cached: int = 0
     ) -> None:
         """One finished model call of the main agent: add it to the totals, then save it (a failed save is a notice)."""
         if self.role != "main":
@@ -640,6 +673,7 @@ class Agent:
             duration_ms=max(int((time.monotonic() - started) * 1000), 0),
             compaction=compaction,
             at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            cached_tokens=max(cached, 0),
         )
         self.usage = self.usage.add(record)
         self._save(lambda: self._recorder.usage(record))
@@ -708,8 +742,17 @@ class Agent:
         """Before each model request: compact when the estimate has reached `compact_at` of the window."""
         await self._compact(emit, force=False)
 
+    def _drop_notes(self) -> None:
+        """Forget the sent notes, keeping the model's count of everything else."""
+        if (reported := self._reported) is not None:
+            covered = self._notes.tokens() - self._notes.tokens(reported.history_len)
+            self._reported = Reported(max(reported.total - covered, 0), reported.history_len)
+        self._notes.clear()
+        self._previous = 0
+
     async def _compact(self, emit: EventSink, force: bool) -> None:
-        """Prune old tool results, then summarize what is older than the kept turns if it is still too big.
+        """Drop the request notes, then, if still too big, prune old tool results and summarize what is older than the
+        kept turns. Dropping the notes alone changes nothing that is saved: no record, no notice, `/undo` stays.
 
         Only called where no tool call is pending (before a request, or between turns), so the history
         can be swapped. Whatever changed is saved as one compaction record first, then shown as notices:
@@ -722,11 +765,20 @@ class Agent:
         before = self.estimate()
         if not force and before < limit:
             return
+        todo = self._todo_note()
+        dropped = self._notes.frees(todo.content if todo is not None else None)
+        if dropped:  # an open list is then due again
+            self._drop_notes()
+        mid = self.estimate() if dropped else before
+        if not force and mid < limit:
+            emit(UsageUpdate(mid, window, estimated=True))
+            return
         pruned_history, pruned = prune(self.history, self.tool_meta, self.compact_keep_turns)
         if pruned:
             self.history[:] = pruned_history  # new Message objects: the recorder's earlier records stay as they were
+            self._previous = 0
             self._reported = None  # the model's count was for the unpruned history
-        mid = self.estimate() if pruned else before
+            mid = self.estimate()
         cut = cut_index(self.history, self.compact_keep_turns)
         older = cut - (1 if is_summary(self.history, 0) else 0)  # the real messages before the cut
         summarized = 0
@@ -749,6 +801,8 @@ class Agent:
             if text:
                 self.todo_base = self.todos  # the summarized calls leave the history: keep their list (R12)
                 self.history[:] = [Message("user", SUMMARY_PREFIX + text), *self.history[cut:]]
+                self._notes.clear()  # one left in place would now stand at the wrong message
+                self._previous = 0
                 self._reported = None  # the summary request's own Done is never kept as the count
                 summarized = older
             else:
@@ -762,6 +816,7 @@ class Agent:
             self._flush_save_error(emit)
         if pruned or summarized or force:
             notices.append(Notice("info", compaction_notice(pruned, summarized, before, after)))
+        if pruned or summarized or force or dropped:
             notices.append(UsageUpdate(after, window, estimated=True))
         if after >= window and not self._warned_full:
             self._warned_full = True
@@ -794,8 +849,8 @@ class Agent:
                     match event:
                         case TextDelta(text):
                             parts.append(text)
-                        case Done(prompt_tokens, completion_tokens):
-                            self._record_usage(prompt_tokens, completion_tokens, started, compaction=True)
+                        case Done(prompt_tokens, completion_tokens, cached):
+                            self._record_usage(prompt_tokens, completion_tokens, started, compaction=True, cached=cached)
                         case ProviderError():
                             return None
         except Exception:  # a provider breaking its contract: the pruned history is still fine to go on with
@@ -850,6 +905,7 @@ class Agent:
         if not self._shared_undo:
             self._begin_undo(draft if draft is not None else text)
         self._kept_notes = len(self._hook_notes)  # what stands before this turn's own context (SessionStart's)
+        self._notes.new_turn()
         try:
             self._record(Message("user", text, images=tuple(images)))
             try:
@@ -1104,11 +1160,13 @@ class Agent:
             if result is not None:
                 self._accept_undone(turn, result)
             del self.history[turn.start :]
+            notes = self._notes.cut(len(self.history))
+            self._previous = 0
             kept = {m.tool_call_id for m in self.history if m.tool_call_id}
             popped = {call_id: meta for call_id in cut_ids - kept if (meta := self.tool_meta.pop(call_id, None)) is not None}
             if result is not None and (captured := self._captured) is not None:
                 self._redo.push(
-                    RedoStep(turn, removed, popped, captured.files, captured.left, captured.size, captured.redoable)
+                    RedoStep(turn, removed, popped, captured.files, captured.left, captured.size, captured.redoable, notes)
                 )
             self._captured = None
             if self._reported is not None and self._reported.history_len > len(self.history):
@@ -1174,6 +1232,8 @@ class Agent:
             result = task.result()
             self._accept_redone(result)
             self.history.extend(step.messages)
+            self._notes.restore(step.notes)
+            self._previous = 0
             self.tool_meta.update(step.tool_meta)
             self._undo.restack(step.turn)
             self._save(lambda: self._recorder.redo(step.messages, step.tool_meta))
@@ -1427,6 +1487,28 @@ class Agent:
         if total is not None:
             self._reported = Reported(total, len(self.history))
 
+    def _with_notes(self, system: Message) -> tuple[list[Message], str, str | None]:
+        """The messages of the next request, with the hook context and the todo list placed by the provider's rule.
+        Also the note to keep once the model answers ("": none) and the list it holds."""
+        hook, todo = self._hook_note(), self._todo_note()
+        if not self.provider.notes_stay:
+            messages = [system, *self.history]
+            notes = [n.content for n in (hook, todo) if n is not None]
+            if notes:
+                # Just before the latest user message: the model reads it next to what it is asked now.
+                last_user = max((i for i, m in enumerate(messages) if m.role == "user"), default=len(messages))
+                messages.insert(last_user, Message("system", "\n\n".join(notes)))
+            return messages, "", None
+        # After the whole conversation, and kept there once the model answers (see `RequestNotes`).
+        if todo is not None and not self._notes.todo_due(todo.content):
+            todo = None
+        pending = "\n\n".join(n.content for n in (hook, todo) if n is not None)
+        messages = [system, *self._notes.placed(self.history)]
+        if pending:
+            messages.append(Message("system", pending))
+        _mark_prefixes(messages, self._previous)
+        return messages, pending, todo.content if todo is not None else None
+
     async def _request(self, mode: Mode, emit: EventSink) -> tuple[Message, int | None] | None:
         """One model call. Returns the assistant message and the model's token count for the exchange
         (None if it sent none), or None after a ProviderError.
@@ -1439,14 +1521,9 @@ class Agent:
             for text in self.memory.take_warnings():  # the memory reload or index failed since the last request
                 emit(Notice("warn", text))
         specs = [t.spec() for t in self.tools_for(mode)]
-        messages = [system, *self.history]
-        notes = [n.content for n in (self._hook_note(), self._todo_note()) if n is not None]
-        if notes:
-            # Just before the latest user message: the model reads it next to what it is asked now.
-            # Trade-off: the note changes the request prefix after it, so a provider's prompt cache
-            # is reused only up to here; placing it last would keep the cache but sit apart from the question.
-            last_user = max((i for i, m in enumerate(messages) if m.role == "user"), default=len(messages))
-            messages.insert(last_user, Message("system", "\n\n".join(notes)))
+        messages, pending, todo = self._with_notes(system)
+        sent = len(messages) if self.provider.notes_stay else 0  # for the next request's cache marks
+        switches = self._switches
         parts: list[str] = []
         calls: list[ToolCall] = []
         # aclosing so that leaving the loop early (cancel, error) closes the provider stream now
@@ -1454,14 +1531,20 @@ class Agent:
         total: int | None = None
         started = time.monotonic()
         writing = False
+        answered = False
         try:
             def waiting(text: str) -> None:
                 emit(Notice("warn", text))
 
             async with contextlib.aclosing(stream_with_retries(self.provider, messages, specs, waiting)) as events:
                 async for event in events:
-                    if not isinstance(event, ProviderError):
-                        self._hook_notes.clear()  # the model is answering: this request has it (one request only)
+                    if not answered and not isinstance(event, ProviderError):
+                        answered = True  # the model is answering: the pending note was sent, and stays where it was
+                        if switches == self._switches:  # else the daemon switched the model meanwhile
+                            if pending:
+                                self._notes.add(len(self.history), pending, todo)
+                            self._previous = sent
+                        self._hook_notes.clear()
                     match event:
                         case TextDelta(text):
                             parts.append(text)
@@ -1471,9 +1554,9 @@ class Agent:
                             emit(AssistantText(text))
                         case ToolCallEvent(call):
                             calls.append(call)
-                        case Done(prompt_tokens, completion_tokens):
+                        case Done(prompt_tokens, completion_tokens, cached):
                             total = prompt_tokens + completion_tokens
-                            self._record_usage(prompt_tokens, completion_tokens, started, compaction=False)
+                            self._record_usage(prompt_tokens, completion_tokens, started, compaction=False, cached=cached)
                             emit(UsageUpdate(total, self.provider.context_window, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens))
                         case ProviderError(message):
                             failure = message

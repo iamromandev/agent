@@ -24,6 +24,7 @@ class UsageRecord:
     duration_ms: int
     compaction: bool
     at: str  # ISO 8601 UTC
+    cached_tokens: int = 0  # part of input_tokens
 
     def to_obj(self) -> dict[str, object]:
         obj: dict[str, object] = {
@@ -35,6 +36,8 @@ class UsageRecord:
             "compaction": self.compaction,
             "at": self.at,
         }
+        if self.cached_tokens > 0:
+            obj["cached_tokens"] = self.cached_tokens
         return obj
 
 
@@ -49,6 +52,7 @@ class ModelUsage:
     compactions: int = 0
     compaction_tokens: int = 0  # input + output of compaction calls
     all_duration_ms: int = 0  # every call (model time)
+    cached_tokens: int = 0  # part of input_tokens
 
     def add(self, record: UsageRecord) -> ModelUsage:
         compaction = record.compaction
@@ -63,6 +67,7 @@ class ModelUsage:
             compactions=self.compactions + (1 if compaction else 0),
             compaction_tokens=self.compaction_tokens + (record.input_tokens + record.output_tokens if compaction else 0),
             all_duration_ms=self.all_duration_ms + record.duration_ms,
+            cached_tokens=self.cached_tokens + record.cached_tokens,
         )
 
     def merged(self, other: ModelUsage) -> ModelUsage:
@@ -98,6 +103,7 @@ class _Sums:
 
     __slots__ = (
         "all_duration_ms",
+        "cached_tokens",
         "calls",
         "compaction_tokens",
         "compactions",
@@ -111,6 +117,7 @@ class _Sums:
     def __init__(self) -> None:
         self.calls = self.input_tokens = self.output_tokens = self.duration_ms = 0
         self.out_for_rate = self.rate_ms = self.compactions = self.compaction_tokens = self.all_duration_ms = 0
+        self.cached_tokens = 0
 
 
 class UsageAccumulator:
@@ -126,6 +133,7 @@ class UsageAccumulator:
         tokens = record.input_tokens + record.output_tokens
         sums.calls += 1
         sums.input_tokens += record.input_tokens
+        sums.cached_tokens += record.cached_tokens
         sums.output_tokens += record.output_tokens
         sums.all_duration_ms += record.duration_ms
         if record.compaction:
@@ -167,6 +175,7 @@ def usage_from_obj(obj: Mapping[str, object]) -> UsageRecord:
         _count(obj, "duration_ms"),
         compaction,
         at,
+        _count(obj, "cached_tokens") if "cached_tokens" in obj else 0,
     )
 
 
@@ -214,8 +223,9 @@ def summary(
     if total.input_tokens == 0 and total.output_tokens == 0:
         lines += [(label, UNKNOWN_COUNTS) for label in ("Input tokens", "Output tokens", "Total")]
     else:
+        cached = f" ({total.cached_tokens:,} from cache)" if total.cached_tokens else ""
         lines += [
-            ("Input tokens", f"{total.input_tokens:,}"),
+            ("Input tokens", f"{total.input_tokens:,}" + cached),
             ("Output tokens", f"{total.output_tokens:,}"),
             ("Total", f"{total.input_tokens + total.output_tokens:,}"),
         ]
