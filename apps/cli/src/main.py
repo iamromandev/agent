@@ -5,6 +5,7 @@ from typing import Any
 import typer
 from typer.core import TyperGroup
 
+from src.commands.acp import acp_command
 from src.commands.export import export_command
 from src.commands.health import app as health_app
 from src.commands.run import PICK, RootOptions, RunCommand, run_command
@@ -39,6 +40,7 @@ app = typer.Typer(name="agent", help="Agent command-line client.", no_args_is_he
 app.add_typer(health_app, name="health")
 app.command("run", cls=RunCommand)(run_command)
 app.command("export")(export_command)
+app.command("acp")(acp_command)
 
 
 def _version(value: bool) -> None:

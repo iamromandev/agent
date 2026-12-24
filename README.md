@@ -181,6 +181,7 @@ cd ~/projects/other-app && agent
 | `agent --version` | Print the version |
 | `agent health check [--json]` | Check the API |
 | `agent run [PROMPT...]` | Run one turn without the app (see below) |
+| `agent acp [--model <name>]` | Serve the agent to an editor (see below) |
 
 Sessions are saved per folder under `~/.local/share/agent/sessions/`, never inside the project.
 
@@ -200,6 +201,36 @@ agent run --format json --no-save "list all TODOs in src/"
 - `--format text` prints the reply on stdout and tool progress on stderr. `--format json` prints one event per line on stdout.
 - `--model`, `--continue` and `--resume <id>` also work before `run`. `--no-save` writes no session file.
 - Exit codes: `0` done, `1` error, step limit, a blocked prompt, or bad input, `130` Ctrl+C.
+
+#### Use it from an editor (`agent acp`)
+
+`agent acp` serves the agent over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP v1), so an editor that supports it can show the chat in its own panel. The editor starts the command and talks to it on stdin and stdout; you don't run it yourself. Install `agent` on your `PATH` first (step 6).
+
+In [Zed](https://zed.dev/docs/ai/external-agents), open Agent Settings, go to External Agents, choose Add Agent and then Add Custom Agent, and add this to the settings file it opens:
+
+```json
+{
+  "agent_servers": {
+    "agent": {
+      "type": "custom",
+      "command": "agent",
+      "args": ["acp"],
+      "env": {}
+    }
+  }
+}
+```
+
+In other editors, add an external (ACP) agent with the command `agent` and the argument `acp`. If the editor doesn't find `agent`, give the full path that `command -v agent` prints.
+
+- **Saved files only:** the agent reads and changes the files on disk. It doesn't see unsaved text in the editor, so save first.
+- Approvals appear in the chat: Allow once, Always in this chat, or Deny. Protected files are never offered "Always". Pick the mode (`build`, `edits` or `plan`) in the editor. A change applies from the next model request: calls of the reply already received keep the old mode.
+- Secrets are redacted in tool calls, their output, diffs, notices and errors. As in the app, two texts are not redacted: the command, new file or MCP arguments an approval asks about, so you see exactly what you allow, and the model's own replies.
+- Deny rules, protected paths and hooks work as in the app. A project's allow rules, hooks, instruction URLs and MCP servers stay off until you trust them: open the folder once with `agent` in a terminal. `agent acp` never asks for trust.
+- Chats are saved like any other session: `agent --resume <id>` opens one in the terminal once the chat is closed.
+- Settings come from the environment the editor starts the command with and from the `.env` of the folder it starts in, not from each project's `.env`. Set variables under `env`, and a model with `"args": ["acp", "--model", "<name>"]`.
+- Not supported yet: reopening a chat from the editor, switching the model there, slash commands (`/name` goes to the model as typed), pasted images, `ask_user` and MCP servers set in the editor (use the agent's own `mcp.json`).
+- Not available: unsaved text, the editor's terminal, `/undo`, `/redo`, `!cmd`, the `tasks` tool, interactive terminals and language servers.
 
 ### 8. Inside the app
 
