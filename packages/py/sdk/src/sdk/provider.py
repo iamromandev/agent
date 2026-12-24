@@ -24,6 +24,17 @@ class Image:
     name: str = ""  # display only: "screens/login.png", "clipboard"
 
 
+@dataclass(frozen=True)
+class Reasoning:
+    """A reply's reasoning, kept in memory only so that it can be sent back to the model that wrote it. Never shown,
+    saved or scrubbed: a changed piece is no longer valid."""
+
+    field: str  # the wire field it came in and goes back in (no value: `field()` below is still the function)
+    value: Any = field(repr=False)  # text, or the list of `reasoning_details` pieces in order
+    source: str  # "<provider>/<wire model>": returned to the same model only
+    prefix: str  # digest of the payload it answered
+
+
 @dataclass
 class Message:
     role: Role
@@ -33,6 +44,7 @@ class Message:
     name: str | None = None  # tool only: tool name
     images: tuple[Image, ...] = ()  # user and tool messages only
     cache_end: bool = field(default=False, compare=False, repr=False)  # a reusable prefix of the request ends here
+    reasoning: Reasoning | None = field(default=None, compare=False, repr=False)  # assistant only
 
 
 @dataclass(frozen=True)
@@ -59,6 +71,7 @@ class Done:
     prompt_tokens: int
     completion_tokens: int
     cached_tokens: int = 0  # the part of prompt_tokens the backend read from its prompt cache
+    reasoning: Reasoning | None = field(default=None, compare=False, repr=False)  # of a finished reply only
 
 
 @dataclass(frozen=True)
@@ -68,7 +81,12 @@ class ProviderError:
     retry_after: float | None = None  # seconds the server asked to wait
 
 
-ProviderEvent = TextDelta | ToolCallEvent | Done | ProviderError
+@dataclass(frozen=True)
+class Thinking:
+    """The model reasons and has sent no reply text yet. Holds no text."""
+
+
+ProviderEvent = TextDelta | ToolCallEvent | Thinking | Done | ProviderError
 
 
 class Provider(Protocol):

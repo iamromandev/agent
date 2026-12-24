@@ -28,6 +28,8 @@ def activity(bar: StatusBar) -> str:
 def test_format_phase_with_tokens_and_rate() -> None:
     assert format_phase("writing", "", 1, 50, 2, 48, 21) == "● writing reply · step 1/50 · 2s · 48 tok · 21 tok/s"
     assert format_phase("writing", "", 1, 50, 0, 48, None) == "● writing reply · step 1/50 · 0s · 48 tok"
+    assert format_phase("waiting", "thinking", 1, 50, 2, None, None) == "● thinking · step 1/50 · 2s"
+    assert format_phase("waiting", "", 1, 50, 2, None, None) == "● waiting for model · step 1/50 · 2s"
 
 
 async def test_tokens_grow_and_a_rate_shows_after_half_a_second() -> None:

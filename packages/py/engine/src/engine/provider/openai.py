@@ -6,6 +6,7 @@ import asyncio
 import base64
 import builtins
 import contextlib
+import hashlib
 import json
 import time
 from collections.abc import AsyncGenerator, Callable, Sequence
@@ -22,7 +23,9 @@ from sdk.provider import (
     Message,
     ProviderError,
     ProviderEvent,
+    Reasoning,
     TextDelta,
+    Thinking,
     ToolCall,
     ToolCallEvent,
     ToolSpec,
@@ -33,6 +36,8 @@ from engine.client.openai import OpenAIClient, OpenAIError
 from engine.provider.common import arguments, count, tool_images_note
 from engine.provider.config import ProviderSpec
 
+DETAILS = "reasoning_details"  # OpenRouter's structured reasoning: a list of pieces, some of them signed
+TEXT_REASONING = ("reasoning_content", "reasoning")  # plain text, under either name
 LENGTH_FIELDS = ("context_length", "context_window", "max_model_len")  # OpenRouter, some gateways, vLLM
 LISTING_KEPT_FOR = 30.0  # seconds a `/models` answer is reused by the catalog's lookups
 
@@ -58,17 +63,28 @@ def is_claude(model: str) -> bool:
     return model.removeprefix("~").startswith("anthropic/")
 
 
-def _messages_payload(messages: Sequence[Message], cache: bool) -> list[dict[str, Any]]:
-    """The wire messages. Tool images move to one user message after each run of tool messages (the same text and
+def _messages_payload(
+    messages: Sequence[Message], tools: list[dict[str, Any]], cache: bool, model: str, source: str
+) -> tuple[list[dict[str, Any]], str]:
+    """The wire messages and the digest of what they ask (model, tools, messages). Tool images move to one user message after each run of tool messages (the same text and
     placement as Ollama's: servers refuse images on a `tool` message).
 
     A `system` message after the first is sent as `user`: some models and servers refuse one there, and moving it into
-    the system prompt would break the prefix. With `cache`, a marked message's text is a part with `cache_control`."""
+    the system prompt would break the prefix. With `cache`, a marked message's text is a part with `cache_control`.
+
+    An assistant message gets its reasoning back when the same `source` wrote it and it is plain text, or when all that
+    is sent before it is still what it answered (a signed piece is refused otherwise)."""
     out: list[dict[str, Any]] = []
     pending: list[Image] = []
+    digest = hashlib.sha256(json.dumps([model, tools]).encode())
+
+    def add(payload: dict[str, Any]) -> None:
+        out.append(payload)
+        digest.update(json.dumps(_unmarked(payload)).encode())
+
     for message in messages:
         if pending and message.role != "tool":
-            out.append({"role": "user", "content": _with_images(tool_images_note(pending), pending)})
+            add({"role": "user", "content": _with_images(tool_images_note(pending), pending)})
             pending = []
         if message.role == "tool":
             pending.extend(message.images)
@@ -77,10 +93,28 @@ def _messages_payload(messages: Sequence[Message], cache: bool) -> list[dict[str
             payload["role"] = "user"
         if cache and message.cache_end and message.content:
             _mark(payload)
-        out.append(payload)
+        reasoning = message.reasoning
+        if (
+            reasoning is not None
+            and message.role == "assistant"
+            and reasoning.source == source
+            and (isinstance(reasoning.value, str) or reasoning.prefix == digest.hexdigest())
+        ):
+            payload[reasoning.field] = reasoning.value
+        add(payload)
     if pending:
-        out.append({"role": "user", "content": _with_images(tool_images_note(pending), pending)})
-    return out
+        add({"role": "user", "content": _with_images(tool_images_note(pending), pending)})
+    return out, digest.hexdigest()
+
+
+def _unmarked(payload: dict[str, Any]) -> dict[str, Any]:
+    """The message as the digest sees it: without cache markers, which move between requests (a marked text is one
+    text part, the same one unmarked a string)."""
+    content = payload["content"]
+    if not isinstance(content, list):
+        return payload
+    parts = [{key: value for key, value in part.items() if key != "cache_control"} for part in content]
+    return {**payload, "content": parts[0]["text"] if len(parts) == 1 and parts[0]["type"] == "text" else parts}
 
 
 def _mark(payload: dict[str, Any]) -> None:
@@ -176,6 +210,41 @@ class _Scrubber:
         return held
 
 
+class _Thoughts:
+    """The reasoning of one attempt, collected from its deltas as sent (never scrubbed: a changed piece is invalid)."""
+
+    def __init__(self) -> None:
+        self._details: list[Any] = []
+        self._field = ""  # the first text field seen
+        self._text: list[str] = []
+
+    def add(self, delta: dict[str, Any]) -> bool:
+        """Whether the delta held any."""
+        details = delta.get(DETAILS)
+        if isinstance(details, list) and details:
+            self._details.extend(details)
+            return True
+        for name in TEXT_REASONING:
+            if isinstance(text := delta.get(name), str) and text:
+                self._field = self._field or name
+                self._text.append(text)
+                return True
+        return False
+
+    def whole(self) -> tuple[str, Any] | None:
+        """`(field, value)`: the details when there are any, else the text. None when there is nothing, or it can't be
+        sent as UTF-8 (a lone surrogate would fail every later request)."""
+        try:
+            if self._details:
+                json.dumps(self._details, ensure_ascii=False).encode()  # only checked: a changed piece is invalid
+                return DETAILS, self._details
+            # joins a surrogate pair that was split between two deltas into its character
+            text = "".join(self._text).encode("utf-16", "surrogatepass").decode("utf-16")
+        except UnicodeError:
+            return None
+        return (self._field, text) if text else None
+
+
 def _cached(usage: dict[str, Any], prompt: int) -> int:
     """The cached part of the prompt, at most all of it; 0 when the server sent none or something else."""
     details = usage.get("prompt_tokens_details")
@@ -208,22 +277,41 @@ class OpenAIProvider:
         self.model = model
         self.context_window = context_window
 
-    def _caches(self) -> bool:
+    def _caches(self, model: str) -> bool:
         """Whether requests carry cache markers: the model's `cache` setting, else only Claude on OpenRouter."""
-        override = self.spec.models.get(self.model)
+        override = self.spec.models.get(model)
         if override is not None and override.cache is not None:
             return override.cache
-        return is_openrouter(self.spec) and is_claude(self.model)
+        return is_openrouter(self.spec) and is_claude(model)
+
+    def _returns(self, model: str, field: str) -> bool:
+        """Whether `model`'s reasoning in `field` is sent back: its `reasoning` setting, else only OpenRouter's details."""
+        override = self.spec.models.get(model)
+        if override is not None and override.reasoning is not None:
+            return override.reasoning
+        return field == DETAILS and is_openrouter(self.spec)
 
     async def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
-        payload: dict[str, Any] = {"model": self.model, "messages": _messages_payload(messages, self._caches())}
-        if tools:
-            payload["tools"] = [_tool_payload(t) for t in tools]
+        model = self.model  # a switch may land while the reply streams
+        source = f"{self.spec.name}/{model}"
+        specs = [_tool_payload(t) for t in tools]
+        wire, prefix = _messages_payload(messages, specs, self._caches(model), model, source)
+        payload: dict[str, Any] = {"model": model, "messages": wire}
+        if specs:
+            payload["tools"] = specs
+        override = self.spec.models.get(model)
+        if override is not None and override.effort is not None:
+            if is_openrouter(self.spec):
+                payload["reasoning"] = {"effort": override.effort}
+            else:
+                payload["reasoning_effort"] = override.effort
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}
         calls: dict[int, _Partial] = {}
         usage: dict[str, Any] = {}
         scrubber = _Scrubber(self._client.secret_values())
+        thoughts = _Thoughts()
+        thinking = texted = False
         try:
             async with contextlib.aclosing(self._client.chat(payload)) as chunks:
                 async for chunk in chunks:
@@ -233,9 +321,14 @@ class OpenAIProvider:
                         delta = choice.get("delta") if isinstance(choice, dict) else None
                         if not isinstance(delta, dict):
                             continue
-                        content = delta.get("content")  # `reasoning_content` / `reasoning` are never read
-                        if content and isinstance(content, str) and (shown := scrubber.feed(content)):
-                            yield TextDelta(shown)
+                        if thoughts.add(delta) and not (thinking or texted):
+                            thinking = True
+                            yield Thinking()
+                        content = delta.get("content")
+                        if content and isinstance(content, str):
+                            texted = True
+                            if shown := scrubber.feed(content):
+                                yield TextDelta(shown)
                         for raw in delta.get("tool_calls") or []:
                             if isinstance(raw, dict):
                                 calls.setdefault(_index(raw), _Partial()).add(raw)
@@ -249,8 +342,11 @@ class OpenAIProvider:
             yield TextDelta(tail)
         for index in sorted(calls):
             yield ToolCallEvent(calls[index].call(scrubber.scrub))
+        reasoning = None
+        if (whole := thoughts.whole()) is not None and self._returns(model, whole[0]):
+            reasoning = Reasoning(*whole, source, prefix)
         prompt = count(usage.get("prompt_tokens"))
-        yield Done(prompt, count(usage.get("completion_tokens")), _cached(usage, prompt))
+        yield Done(prompt, count(usage.get("completion_tokens")), _cached(usage, prompt), reasoning)
 
     async def check(self) -> str | None:
         """None when the provider answers `/models` (a 404 counts as ready) and lists the model (or lists none);

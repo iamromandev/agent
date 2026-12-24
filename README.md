@@ -334,15 +334,17 @@ Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]
       "baseURL": "https://openrouter.ai/api/v1",
       "apiKeyEnv": "OPENROUTER_API_KEY",
       "headers": { "X-Org": "${env:ORG_ID}" },
-      "models": { "anthropic/claude-sonnet-5.6": { "context": 200000, "vision": true, "cache": true } }
+      "models": { "anthropic/claude-sonnet-5.6": { "context": 200000, "vision": true, "cache": true, "effort": "high" } }
     }
   }
 }
 ```
 
 - `baseURL` is required; plain `http` only for loopback. `apiKeyEnv` names the environment variable that holds the key (never put a key in the file). A header value that looks like a credential must come from `${env:NAME}`.
-- `models` is optional, per model id: `context` (window size), `vision` (`true` or `false`) and `cache` (`true` or `false`). A bad value is a launch warning and that model's settings are ignored.
+- `models` is optional, per model id: `context` (window size), `vision` (`true` or `false`), `cache` (`true` or `false`), `reasoning` (`true` or `false`) and `effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`). A bad value is a launch warning and that model's settings are ignored.
 - Prompt caching: for Claude models (`anthropic/...`) on `openrouter.ai`, requests mark their reusable prefix, so later requests read it from the cache. `"cache": true` sends the same markers to any provider, `"cache": false` never sends them. Other models and servers get no markers (many cache by themselves). With some models a cache write costs more than plain input.
+- Effort: with `effort`, every request to that model asks for it, as `reasoning.effort` on `openrouter.ai` and as `reasoning_effort` elsewhere. If the server refuses it, the turn ends with its error. Without it neither field is sent.
+- Reasoning: on `openrouter.ai`, a reply's `reasoning_details` go back with that message in later requests, so the model keeps its train of thought between tool calls. `"reasoning": true` sends back what any provider sent, in the field it came in (`reasoning_content`, `reasoning` or `reasoning_details`); `"reasoning": false` sends nothing back. It is left out once something before it changes (signed or structured reasoning) and dropped on a model switch. The reasoning text is never shown and never saved; a local session's status line says `thinking` while it arrives.
 
 ### 10. Develop and test
 

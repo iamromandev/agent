@@ -6,12 +6,12 @@ import json
 from typing import Any
 
 import pytest
-from sdk.provider import Done, Image, Message, ProviderError, TextDelta, ToolCall, ToolCallEvent
+from sdk.provider import Done, Image, Message, ProviderError, TextDelta, Thinking, ToolCall, ToolCallEvent
 
 from engine.client.openai import OpenAIClient
 from engine.provider.config import ModelOverride, ProviderSpec
 from engine.provider.openai import OpenAIProvider
-from tests.fixtures.openai_server import Reply, serve_openai, sse
+from tests.fixtures.openai_server import Reply, serve_openai, sse, status
 
 
 def _spec(url: str, **kwargs: object) -> ProviderSpec:
@@ -55,7 +55,7 @@ SHAPES = {
     "usage_only_chunk": [TextDelta("ok"), Done(7, 1)],
     "no_usage": [TextDelta("ok"), Done(0, 0)],
     "keepalive": [TextDelta("ok"), Done(3, 1)],
-    "reasoning": [TextDelta("Answer"), Done(5, 20)],
+    "reasoning": [Thinking(), TextDelta("Answer"), Done(5, 20)],
     "malformed": [TextDelta("partial"), ProviderError("fake sent an unexpected response")],
 }
 
@@ -77,11 +77,13 @@ async def test_ac13_each_stream_shape_is_assembled_into_the_same_events() -> Non
     assert not failures, failures
 
 
-async def _body(base_url: str, model: str, cache: bool | None, messages: list[Message]) -> dict[str, Any]:
+async def _body(
+    base_url: str, model: str, cache: bool | None, messages: list[Message], effort: str | None = None
+) -> dict[str, Any]:
     """The request body a provider configured with `base_url` sends (to the fake server, whatever that URL says)."""
     with serve_openai(chat=[sse("text")]) as fake:
         client = OpenAIClient(_spec(fake.url), {})
-        spec = _spec(base_url, models={model: ModelOverride(cache=cache)})
+        spec = _spec(base_url, models={model: ModelOverride(cache=cache, effort=effort)})
         _ = [e async for e in OpenAIProvider(client, spec, model, 4096).stream(messages, [])]
         await client.aclose()
     return fake.chats()[0]
@@ -148,3 +150,28 @@ async def test_the_cached_part_of_the_prompt_is_reported(details: object, cached
         await client.aclose()
 
     assert events == [Done(1000, 2, cached)]
+
+
+async def test_the_effort_is_asked_for_in_the_providers_own_form() -> None:
+    # Bug caught: the field has the wrong shape for the server, is sent without the setting (a strict server refuses
+    # it), or a refusal of it is swallowed or retried.
+    asked: list[tuple[str, str | None, dict[str, Any]]] = [
+        (ROUTER, "high", {"reasoning": {"effort": "high"}}),
+        (GATEWAY, "high", {"reasoning_effort": "high"}),
+        (GATEWAY, "none", {"reasoning_effort": "none"}),
+        (ROUTER, None, {}),
+        (GATEWAY, None, {}),
+    ]
+    for base_url, effort, expected in asked:
+        body = await _body(base_url, "m1", None, [Message("user", "hi")], effort)
+        sent = {k: v for k, v in body.items() if k not in ("model", "messages", "stream", "stream_options")}
+        assert sent == expected, (base_url, effort)
+
+    with serve_openai(chat=[status(400, {"error": {"message": "effort xhigh is not supported"}})]) as fake:
+        spec = _spec(fake.url, models={"m1": ModelOverride(effort="xhigh")})
+        client = OpenAIClient(spec, {})
+        events = [e async for e in OpenAIProvider(client, spec, "m1", 4096).stream([Message("user", "hi")], [])]
+        await client.aclose()
+
+    [error] = events
+    assert isinstance(error, ProviderError) and "effort xhigh is not supported" in error.message and not error.temporary
