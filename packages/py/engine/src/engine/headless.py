@@ -308,7 +308,7 @@ async def _run(
         if kind in ("failed", "exited", "warn"):
             emit(Notice("warn", text))
 
-    _launch_notices(rt, emit)
+    launch_notices(rt, emit)
     rt.config_guard.listen(config_warning)
     rt.mcp.listen(mcp_event)
     agent = rt.agent_factory(NonInteractiveApprover())
@@ -381,7 +381,8 @@ def _internal_error(rt: Runtime, error: Exception) -> str:
     return redacted
 
 
-def _launch_notices(rt: Runtime, emit: EventSink) -> None:
+def launch_notices(rt: Runtime, emit: EventSink) -> None:
+    """What a client that never asks for trust says once at the start: the launch warnings and what stays off."""
     for note in rt.model_notices:
         emit(Notice("info", note))
     for text in rt.warnings:
