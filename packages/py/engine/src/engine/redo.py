@@ -32,6 +32,7 @@ from engine.checkpoints.restore import (
     remove_empty_folders,
 )
 from engine.checkpoints.store import DiffEntry
+from engine.notes import Note
 from engine.session import ToolMeta
 from engine.undo import (
     CHANGED,
@@ -57,6 +58,7 @@ class RedoStep:
     left: dict[str, str | None] = field(default_factory=dict)  # path -> sha256 hex the restore left (None: absent)
     size: int = 0
     redoable: bool = True  # False: over the size cap; `/redo` says so and drops it
+    notes: list[Note] = field(default_factory=list)  # the request notes the undo removed
 
 
 class RedoStack:
@@ -77,6 +79,11 @@ class RedoStack:
     def restack(self, step: RedoStep) -> None:
         """Put back the step `pop` took, when it was not redone."""
         self._stack.append(step)
+
+    def forget_notes(self) -> None:
+        """A redo from here on brings back no request notes."""
+        for step in self._stack:
+            step.notes = []
 
     def clear(self) -> None:
         self._stack.clear()

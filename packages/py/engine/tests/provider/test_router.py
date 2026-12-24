@@ -16,6 +16,7 @@ class Backend:
         self.label = label
         self.model = model
         self.context_window = window
+        self.notes_stay = label != "ollama"
         self.used: list[tuple[str, str, int]] = []
 
     def pinned(self, model: str) -> Backend:
@@ -52,4 +53,7 @@ async def test_pinned_runs_on_its_backend_and_leaves_the_parent_unchanged() -> N
     await _ask(routed)
 
     assert child.model == "fake/m1" and routed.model == "qwen3:8b"
+    assert child.notes_stay and not routed.notes_stay  # each follows the rule of its own backend
+    routed.switch("other/m2", 4096)
+    assert routed.notes_stay
     assert fake.used == [("fake", "m1", 4096)] and ollama.used == [("ollama", "qwen3:8b", 4096)]

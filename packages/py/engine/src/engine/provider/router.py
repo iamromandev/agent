@@ -26,6 +26,9 @@ class Backend(Protocol):
     model: str
     context_window: int
 
+    @property
+    def notes_stay(self) -> bool: ...
+
     def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]: ...
 
     async def check(self) -> str | None: ...
@@ -69,6 +72,10 @@ class RoutedProvider:
     @context_window.setter
     def context_window(self, value: int) -> None:
         self._backend.context_window = value
+
+    @property
+    def notes_stay(self) -> bool:
+        return self._backend.notes_stay
 
     def switch(self, model: str, context_window: int) -> None:
         """Use `model` (a full name) with `context_window` from the next request on, on whichever backend it names."""

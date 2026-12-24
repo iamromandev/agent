@@ -47,3 +47,12 @@ def test_the_held_trust_row_shows_the_url_as_everywhere_else() -> None:
     spec = ProviderSpec("p", "https://Api.Example.COM:8443/v1", key_env="K")
     assert spec.held_text() == "p: https://api.example.com:8443/v1 (key: K)"
     assert spec.held_text() == f"p: {spec.shown_url()} (key: K)"
+
+
+def test_a_models_cache_setting_loads_and_a_bad_one_is_one_warning_that_skips_the_model() -> None:
+    # Bug caught: `"yes"` turns caching on or crashes the launch, or `false` is read as unset.
+    models = {"on": {"cache": True}, "off": {"cache": False}, "unset": {}, "bad": {"cache": "yes"}}
+    setup = load_providers({"providers": {"p": {**OK, "models": models}}}, None, held=False)
+
+    assert {name: m.cache for name, m in setup.specs[0].models.items()} == {"on": True, "off": False, "unset": None}
+    assert setup.warnings == ('settings.json: providers.p: models.bad: "cache" must be true or false; ignored',)
