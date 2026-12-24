@@ -1,6 +1,6 @@
 """The `providers` key of the global settings: OpenAI-compatible endpoints, read once at launch. No HTTP.
 
-`{"providers": {"<name>": {"baseURL", "apiKeyEnv"?, "headers"?, "models"?: {"<id>": {"context"?, "vision"?, "cache"?}}}}}`.
+`{"providers": {"<name>": {"baseURL", "apiKeyEnv"?, "headers"?, "models"?: {"<id>": {"context"?, "vision"?, "cache"?, "reasoning"?, "effort"?}}}}}`.
 A bad entry (or one model override) is one escaped launch warning that skips it; the project file's key is ignored
 with one warning. Keys are never in the file: `apiKeyEnv` names a variable of the agent's own environment, and a
 header value that looks like a credential must come from `${env:NAME}`."""
@@ -21,6 +21,7 @@ OLLAMA = "ollama"
 _TEMPLATE = re.compile(r"\$\{([^}]*)\}")
 _ENV_REF = re.compile(r"env:([A-Za-z_][A-Za-z0-9_]*)")
 HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")  # an RFC 7230 token: what httpx and h11 can send
+EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 PROJECT_WARNING = ".agent/settings.json: providers are read from the global settings only; ignored"
 
 
@@ -29,6 +30,8 @@ class ModelOverride:
     context: int | None = None
     vision: bool | None = None
     cache: bool | None = None  # prompt-cache markers; None: only for a Claude model on OpenRouter
+    reasoning: bool | None = None  # send it back; None: only OpenRouter's `reasoning_details`
+    effort: str | None = None  # one of `EFFORTS`; None: not asked for
 
 
 @dataclass(frozen=True)
@@ -97,7 +100,13 @@ def _override(raw: object) -> ModelOverride | str:
     cache: Any = raw.get("cache")
     if cache is not None and not isinstance(cache, bool):
         return '"cache" must be true or false'
-    return ModelOverride(context, vision, cache)
+    reasoning: Any = raw.get("reasoning")
+    if reasoning is not None and not isinstance(reasoning, bool):
+        return '"reasoning" must be true or false'
+    effort: Any = raw.get("effort")
+    if effort is not None and effort not in EFFORTS:
+        return f'"effort" must be one of {", ".join(EFFORTS)}'
+    return ModelOverride(context, vision, cache, reasoning, effort)
 
 
 def _entry(name: str, raw: object, warn: list[str]) -> ProviderSpec | str:

@@ -15,6 +15,7 @@ from sdk.provider import (
     ProviderError,
     ProviderEvent,
     TextDelta,
+    Thinking,
     ToolCall,
     ToolCallEvent,
     ToolSpec,
@@ -64,8 +65,9 @@ async def test_a_temporary_failure_is_retried_with_growing_waits(waits: list[flo
     assert waits == [2.0, 4.0]
     assert notices == ["fake: HTTP 503; retrying in 2 s (1 of 4)", "fake: HTTP 503; retrying in 4 s (2 of 4)"]
     assert len(provider.requests) == 3
-    events, _, provider = await _ask([TextDelta(""), BUSY], REPLY)  # an empty delta shows nothing
-    assert events == [TextDelta(""), *REPLY] and len(provider.requests) == 2
+    for unshown in (TextDelta(""), Thinking()):  # an empty delta and reasoning show nothing
+        events, _, provider = await _ask([unshown, BUSY], REPLY)
+        assert events == [unshown, *REPLY] and len(provider.requests) == 2
 
 
 async def test_a_failed_attempts_stream_is_closed_before_the_wait(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -37,7 +37,11 @@ def message_tokens(m: Message) -> int:
         if m.tool_calls
         else ""
     )
-    return (len(m.content) + len(calls)) // CHARS_PER_TOKEN + MESSAGE_OVERHEAD + IMAGE_TOKENS * len(m.images)
+    thought = "" if m.reasoning is None else m.reasoning.value  # sent back with the message
+    if not isinstance(thought, str):
+        thought = json.dumps(thought, ensure_ascii=False, default=str)
+    chars = len(m.content) + len(calls) + len(thought)
+    return chars // CHARS_PER_TOKEN + MESSAGE_OVERHEAD + IMAGE_TOKENS * len(m.images)
 
 
 def estimate_tokens(

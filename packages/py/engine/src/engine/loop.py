@@ -24,7 +24,9 @@ from sdk.provider import (
     Message,
     Provider,
     ProviderError,
+    Reasoning,
     TextDelta,
+    Thinking,
     ToolCall,
     ToolCallEvent,
 )
@@ -635,11 +637,13 @@ class Agent:
 
     def model_switched(self, name: str, window: int, emit: EventSink | None = None) -> None:
         """Record that the provider now uses `name` with `window` (the provider itself was switched by the caller).
-        The history is untouched. Never raises; a failed save is shown through `emit` when there is one.
+        The history keeps its text and loses its reasoning. Never raises; a failed save is shown through `emit` when there is one.
 
         Sent notes are forgotten, those a `/redo` would bring back too: the new provider may place them differently."""
         self._switches += 1
         self._redo.forget_notes()
+        # a reply's reasoning goes back to the model that wrote it only
+        self.history[:] = [dataclasses.replace(m, reasoning=None) if m.reasoning else m for m in self.history]
         had_notes = bool(self._notes)
         self._drop_notes()
         todo = self._todo_note()
@@ -1529,6 +1533,7 @@ class Agent:
         # aclosing so that leaving the loop early (cancel, error) closes the provider stream now
         failure: str | None = None
         total: int | None = None
+        reasoning: Reasoning | None = None
         started = time.monotonic()
         writing = False
         answered = False
@@ -1538,7 +1543,7 @@ class Agent:
 
             async with contextlib.aclosing(stream_with_retries(self.provider, messages, specs, waiting)) as events:
                 async for event in events:
-                    if not answered and not isinstance(event, ProviderError):
+                    if not answered and not isinstance(event, ProviderError | Thinking):
                         answered = True  # the model is answering: the pending note was sent, and stays where it was
                         if switches == self._switches:  # else the daemon switched the model meanwhile
                             if pending:
@@ -1554,7 +1559,11 @@ class Agent:
                             emit(AssistantText(text))
                         case ToolCallEvent(call):
                             calls.append(call)
-                        case Done(prompt_tokens, completion_tokens, cached):
+                        case Thinking():
+                            self._phase(emit, "waiting", "thinking")
+                        case Done(prompt_tokens, completion_tokens, cached, thought):
+                            if switches == self._switches:
+                                reasoning = thought
                             total = prompt_tokens + completion_tokens
                             self._record_usage(prompt_tokens, completion_tokens, started, compaction=False, cached=cached)
                             emit(UsageUpdate(total, self.provider.context_window, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens))
@@ -1578,7 +1587,10 @@ class Agent:
             emit(Notice("error", failure))
             emit(TurnEnded("error"))
             return None
-        return Message("assistant", "".join(parts), calls), total
+        text = "".join(parts)
+        if not (text or calls):
+            reasoning = None  # reasoning alone is an empty reply
+        return Message("assistant", text, calls, reasoning=reasoning), total
 
     def _vision_asker(self, model: str, emit: EventSink) -> Callable[[], Awaitable[bool]]:
         async def ask() -> bool:

@@ -40,7 +40,7 @@ def format_phase_text(kind: str, detail: str) -> str:
     shown = escape_display(detail)
     match kind:
         case "waiting":
-            return "waiting for model"
+            return "thinking" if detail == "thinking" else "waiting for model"
         case "writing":
             return "writing reply"
         case "approval":

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from engine.provider.config import ProviderSpec, load_providers
 
 OK = {"baseURL": "http://127.0.0.1:1234/v1/"}
@@ -49,10 +51,21 @@ def test_the_held_trust_row_shows_the_url_as_everywhere_else() -> None:
     assert spec.held_text() == f"p: {spec.shown_url()} (key: K)"
 
 
-def test_a_models_cache_setting_loads_and_a_bad_one_is_one_warning_that_skips_the_model() -> None:
-    # Bug caught: `"yes"` turns caching on or crashes the launch, or `false` is read as unset.
-    models = {"on": {"cache": True}, "off": {"cache": False}, "unset": {}, "bad": {"cache": "yes"}}
+@pytest.mark.parametrize(
+    ("key", "good", "bad", "reason"),
+    [
+        ("cache", (True, False), "yes", "must be true or false"),
+        ("reasoning", (True, False), 1, "must be true or false"),
+        ("effort", ("high", "none"), "huge", "must be one of none, minimal, low, medium, high, xhigh, max"),
+    ],
+)
+def test_a_model_setting_loads_and_a_bad_one_is_one_warning_that_skips_the_model(
+    key: str, good: tuple[object, object], bad: object, reason: str
+) -> None:
+    # Bug caught: a bad value turns the feature on or crashes the launch, or `false` is read as unset.
+    models = {"on": {key: good[0]}, "off": {key: good[1]}, "unset": {}, "bad": {key: bad}}
     setup = load_providers({"providers": {"p": {**OK, "models": models}}}, None, held=False)
 
-    assert {name: m.cache for name, m in setup.specs[0].models.items()} == {"on": True, "off": False, "unset": None}
-    assert setup.warnings == ('settings.json: providers.p: models.bad: "cache" must be true or false; ignored',)
+    loaded = {name: getattr(m, key) for name, m in setup.specs[0].models.items()}
+    assert loaded == {"on": good[0], "off": good[1], "unset": None}
+    assert setup.warnings == (f'settings.json: providers.p: models.bad: "{key}" {reason}; ignored',)

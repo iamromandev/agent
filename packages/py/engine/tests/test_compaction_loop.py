@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sdk.provider import Done, Message, ProviderError, ProviderEvent, TextDelta, ToolCall, ToolCallEvent
+from sdk.provider import Done, Message, ProviderError, ProviderEvent, Reasoning, TextDelta, ToolCall, ToolCallEvent
 from sdk.tools.base import Tool, ToolContext
 
 from engine.compaction import SUMMARY_PREFIX, SUMMARY_TRUNCATED, cap_summary
@@ -124,12 +124,13 @@ async def test_compact_folds_the_old_turns_into_a_capped_summary_and_keeps_the_l
 BUSY = ProviderError("fake: HTTP 503", temporary=True)
 
 
-def old_turns_with_a_tool_result(agent: Agent) -> None:
+def old_turns_with_a_tool_result(agent: Agent, reasoning: Reasoning | None = None) -> None:
+    """With `reasoning`, the weight that stays after pruning is in it instead of in the first question."""
     seed(
         agent,
         [
-            Message("user", "q0 " + "x" * 4000),  # over the limit even once the result is pruned
-            Message("assistant", tool_calls=[ToolCall("c0", "read", {})]),
+            Message("user", "q0 " + "x" * (0 if reasoning else 4000)),  # over the limit even once the result is pruned
+            Message("assistant", tool_calls=[ToolCall("c0", "read", {})], reasoning=reasoning),
             Message("tool", "y" * 2000, tool_call_id="c0", name="read"),
             *(m for i in range(1, 4) for m in (Message("user", f"q{i}"), Message("assistant", f"a{i}"))),
         ],
@@ -154,11 +155,23 @@ async def test_a_summary_request_that_fails_for_a_moment_is_retried(ctx: ToolCon
     assert len(provider.requests) == 2
 
 
-async def test_a_summary_that_keeps_failing_leaves_the_pruned_history_and_the_turn_goes_on(ctx: ToolContext) -> None:
-    # Bug caught: the failed summary ends the turn, or the pruning is lost with it.
+@pytest.mark.parametrize(
+    "reasoning",
+    [
+        None,
+        Reasoning("reasoning_content", "x" * 4000, "fake/m1", ""),
+        Reasoning("reasoning_details", [{"type": "reasoning.text", "text": "x" * 4000}], "fake/m1", ""),
+    ],
+    ids=["in-the-question", "in-reasoning", "in-details"],
+)
+async def test_a_summary_that_keeps_failing_leaves_the_pruned_history_and_the_turn_goes_on(
+    ctx: ToolContext, reasoning: Reasoning | None
+) -> None:
+    # Bug caught: the failed summary ends the turn, the pruning is lost with it, or returned reasoning counts as nothing
+    # and a needed summary never runs.
     busy: list[ProviderEvent | Gate] = [BUSY]
     agent, provider, _ = make_agent(ctx, [*[busy] * 5, reply(TextDelta("answer"))])
-    old_turns_with_a_tool_result(agent)
+    old_turns_with_a_tool_result(agent, reasoning)
     events = Events()
 
     await agent.run_turn("next", events)
