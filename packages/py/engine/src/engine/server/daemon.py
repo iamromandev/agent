@@ -423,7 +423,7 @@ class Daemon:
     async def switch_model(self, host: SessionHost, name: str, client: str) -> ModelSwitch:
         """`/model` in one session: the provider is the daemon's, so the switch is every session's. Each session is
         told (`ModelChanged`), and every other one also gets a notice saying so."""
-        if host.other_session_busy():  # its turn must not change model mid-way
+        if host.other_session_busy():  # its turn must not change model mid-way (the host checks again)
             return ModelSwitch([("warn", OTHER_SESSION)])
         result = await host.switch_model(name, client=client)
         if result.model is not None and result.window is not None:

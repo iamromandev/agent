@@ -1115,6 +1115,10 @@ class SessionHost:
             except TimeoutError:
                 failed = f"{self._backend_label(target)} did not answer within {SHOW_TIMEOUT:g} s"
         window = resolve_window(length, self.window_cap)
+        # Again, as a turn may have started there during the lookups. Nothing from here on awaits, so none can start
+        # before the daemon has told every session.
+        if self.other_session_busy():
+            return ModelSwitch([("warn", OTHER_SESSION)])
         self.provider.switch(target, window)
         notices.append(("info", model_notice(target, window)))
         if failed is not None:
