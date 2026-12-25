@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +25,23 @@ def _prefs_and_themes(workspace: Path, prefs: Any) -> tuple[Any, list[Any]]:
     return dataclasses.replace(prefs, warnings=(*prefs.warnings, *warnings)), themes
 
 
+def _shared_redact(workspace: Path) -> Callable[[str], str]:
+    """The redactor for `--shared`, where no runtime is built here: the same guard a local run builds, from both settings
+    files and this process's secret environment values. If it cannot be built, every call raises (nothing is saved)."""
+    from engine.export.setup import export_guard
+
+    try:
+        guard = export_guard(workspace)
+    except Exception as error:
+        problem = type(error).__name__
+
+        def refuse(text: str) -> str:
+            raise RuntimeError(f"no redactor ({problem})")
+
+        return refuse
+    return lambda text: guard.redactor.redact(text)[0]
+
+
 def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, shared: bool = False) -> int:
     """Open the coding agent for `workspace` (a folder) and block until the user quits; returns the exit code.
 
@@ -40,6 +58,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
     from src.config.keymap import build_keymap
     from src.config.prefs import load_prefs
     from src.ui.app import BUILTINS, AgentApp
+    from src.ui.history import PromptHistory, history_path
 
     rt = build_runtime(workspace, BUILTINS, model=model, checkpoints=True, images=True, memory=True, lsp=True, ask_user=True)
     prefs, themes = _prefs_and_themes(rt.root, load_prefs(rt.root))
@@ -89,6 +108,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             themes=themes,
             save_theme=save_theme_here,
             keymap=build_keymap(prefs.global_keys, prefs.project_keys),
+            history=PromptHistory(history_path(rt.root), lambda text: rt.guard.redactor.redact(text)[0]),
         )
     except BaseException:
         rt.abort()  # the app could not be built, so it can never close them
@@ -122,6 +142,7 @@ def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = No
         return 1
     from src.config.keymap import build_keymap
     from src.config.prefs import load_prefs
+    from src.ui.history import PromptHistory, history_path
 
     prefs, themes = _prefs_and_themes(ws, load_prefs(ws, report_unreadable=True))  # read here: no runtime in this mode
     port = RemotePort(socket, ws)
@@ -133,6 +154,7 @@ def run_shared(workspace: Path, start: StartChoice = NEW, model: str | None = No
         themes=themes,
         save_theme=port.save_theme,  # the daemon writes, under its own config watch
         keymap=build_keymap(prefs.global_keys, prefs.project_keys),
+        history=PromptHistory(history_path(ws), _shared_redact(ws)),
     )
     app.run()
     return app.return_code or 0

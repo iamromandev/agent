@@ -113,3 +113,31 @@ def test_run_builds_one_guard_from_both_settings_files_and_shares_it(
     (warning,) = [w for w in app._permission_warnings if "guardrails" in w]
     assert "guardrails.sandbox is no longer supported and is ignored" in warning
     assert "ghp_agentsecret1234" not in " ".join(app._permission_warnings)
+
+
+@pytest.mark.parametrize("shared", [False, True], ids=["local", "shared"])
+def test_the_saved_prompts_are_redacted_with_this_runs_secrets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, shared: bool
+) -> None:
+    # Bug caught: a mode saves prompts in memory only, or with a redactor that knows no environment secret (NFR1).
+    import json
+
+    from engine.permissions.config import global_settings_path
+    from engine.server import serve
+
+    from src.ui.history import history_path
+
+    monkeypatch.setattr(serve, "ensure_daemon", lambda *_: tmp_path / "socket")
+    settings = global_settings_path()
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    provider = {"baseURL": "https://example.invalid/v1", "apiKeyEnv": "CORP_LOGIN"}
+    settings.write_text(json.dumps({"providers": {"corp": provider}}))
+    monkeypatch.setenv("MY_API_TOKEN", "planted-token-value-42")
+    monkeypatch.setenv("CORP_LOGIN", "planted-provider-value-43")
+
+    app = _run_app(monkeypatch, tmp_path, shared=shared)
+    app.prompts.add("try planted-token-value-42 and planted-provider-value-43")
+    app.prompts.close()
+
+    saved = history_path(tmp_path.resolve()).read_text()
+    assert "planted" not in saved and "try " in saved

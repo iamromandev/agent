@@ -63,3 +63,20 @@ def test_a_project_symlink_is_refused_but_the_global_one_is_followed(folders: tu
     prefs = load_prefs(ws)
 
     assert (prefs.global_theme, prefs.project_theme) == ("nord", None)
+
+
+def test_notify_is_read_from_the_global_file_only(folders: tuple[Path, Path]) -> None:
+    # Bug caught: `0` silently turns notifications off, or a repository decides whether the user is told (R18).
+    glob, ws = folders
+    project = ws / ".agent" / "settings.json"
+    for value, expected, warnings in (
+        (True, True, 0), (False, False, 0), ("bell", "bell", 0), (0, True, 1), (1, True, 1), ("off", True, 1),
+    ):
+        project.unlink(missing_ok=True)
+        _put(glob, {"tui": {"notify": value}})
+        prefs = load_prefs(ws)
+        assert (type(prefs.notify), prefs.notify, len(prefs.warnings)) == (type(expected), expected, warnings), value
+
+        _put(project, {"tui": {"notify": False}})
+        again = load_prefs(ws)
+        assert (again.notify, len(again.warnings)) == (expected, warnings + 1), value

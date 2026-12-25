@@ -13,6 +13,7 @@ from textual.message import Message
 from textual.widgets import Static, TextArea
 
 from src.config.keymap import DEFAULT, Keymap
+from src.ui.history import PromptHistory
 from src.ui.widgets.command_suggestions import CommandSuggestions
 from src.ui.widgets.path_suggestions import PathSuggestions
 
@@ -63,6 +64,7 @@ class ChatInput(TextArea):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+j,shift+enter", "newline", "New line", show=False, id="input.newline"),
         Binding("ctrl+v", "paste_image", "Paste", show=False, id="input.paste_image"),
+        Binding("ctrl+g", "open_editor", "Editor", show=False, id="input.editor"),
     ]
 
     class Submitted(Message):
@@ -73,11 +75,16 @@ class ChatInput(TextArea):
     class PasteImage(Message):
         """ctrl+v: the app looks for an image on the clipboard and falls back to `action_paste`."""
 
+    class OpenEditor(Message):
+        """The editor key: the app edits the box's text in `$EDITOR`."""
+
     def __init__(self, text: str = "", **kwargs: Any) -> None:
         super().__init__(text, **kwargs)
         self.suggestions: CommandSuggestions | None = None  # set by the app; its keys are ours while it is open
         self.paths: PathSuggestions | None = None  # same for the `@path` list
         self.keymap: Keymap = DEFAULT  # set by the app: an open list takes the mode keys (complete) and interrupt keys (close)
+        self.prompts: PromptHistory | None = None  # set by the app; `history` is the TextArea's own undo stack
+        self.recalled: str | None = None  # the text Up or Down put here, until it is edited: it opens no list
 
     @property
     def popup_open(self) -> bool:
@@ -132,8 +139,39 @@ class ChatInput(TextArea):
     def action_paste_image(self) -> None:
         self.post_message(self.PasteImage())
 
+    def action_open_editor(self) -> None:
+        self.post_message(self.OpenEditor())
+
     def action_newline(self) -> None:
         self.insert("\n")
+
+    def forget_recall(self) -> None:
+        """The text changed since it was recalled: the browsing ends."""
+        if self.recalled is not None and self.text != self.recalled:
+            self.recalled = None
+            if self.prompts is not None:
+                self.prompts.stop()
+
+    def _recall(self, key: str) -> bool:
+        """Up on the first row, or Down on the last one while browsing, puts another prompt in the box. False: the key
+        only moves the cursor, as always."""
+        prompts = self.prompts
+        if prompts is None:
+            return False
+        self.forget_recall()  # an edit whose change event has not reached the app yet
+        if key == "up":
+            if not self.navigator.is_first_wrapped_line(self.cursor_location):
+                return False
+            text = prompts.older(self.text)
+        else:
+            if not (prompts.browsing and self.navigator.is_last_wrapped_line(self.cursor_location)):
+                return False
+            text = prompts.newer()
+        if text is not None:  # None: nothing older, and the text stays
+            self.recalled = text
+            self.load_text(text)
+            self.move_cursor(self.document.end)
+        return True
 
     async def _on_key(self, event: events.Key) -> None:
         paths = self.paths
@@ -164,6 +202,10 @@ class ChatInput(TextArea):
                 popup.hide()
             else:  # an interrupt key
                 popup.hide()
+            return
+        if event.key in ("up", "down") and self._recall(event.key):
+            event.stop()
+            event.prevent_default()
             return
         if event.key == "enter":  # TextArea would insert a newline
             event.stop()

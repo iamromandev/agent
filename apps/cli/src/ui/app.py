@@ -102,7 +102,7 @@ from sdk.models import (
 from sdk.provider import Image, SwitchableProvider
 from sdk.text import escape, escape_display, one_line
 from textual import events
-from textual.app import App, ComposeResult, ScreenStackError
+from textual.app import App, ComposeResult, ScreenStackError, SuspendNotSupported
 from textual.binding import Binding, BindingType
 from textual.css.query import NoMatches
 from textual.dom import DOMNode
@@ -115,8 +115,9 @@ from src.config.keymap import DEFAULT as DEFAULT_KEYMAP
 from src.config.keymap import describe as describe_keys
 from src.config.prefs import Prefs, pick_theme
 from src.config.themes import CustomTheme
-from src.ui import NEW, StartChoice
+from src.ui import NEW, StartChoice, editor, notify
 from src.ui.hints import MIN_ROWS, hint_text
+from src.ui.history import PromptHistory
 from src.ui.remote import NOT_SHARED, DaemonGone, Reconnected, RemotePort
 from src.ui.screens.apply_tasks import ApplyTasksScreen
 from src.ui.screens.approval import ApprovalScreen
@@ -193,7 +194,7 @@ def help_text(keymap: Keymap) -> str:
         return " / ".join(_help_key(k) for k in keymap.keys_for(action)) or "(no key)"
 
     return (
-        f"Enter send · {keys('input.newline')} new line · {keys('input.paste_image')} paste an image (macOS) · {keys('app.interrupt')} on an empty input clears pasted images · {keys('app.mode')} switch BUILD/PLAN · Enter during a turn adds the message to it after the running tool calls ({keys('app.interrupt')} before that puts it back) · {keys('app.interrupt')} interrupt · "
+        f"Enter send · {keys('input.newline')} new line · {keys('input.paste_image')} paste an image (macOS) · Up / Down recall earlier prompts (on the first / last row) · {keys('input.editor')} or /editor [text] edit the prompt in $EDITOR · {keys('app.interrupt')} on an empty input clears pasted images · {keys('app.mode')} switch BUILD/PLAN · Enter during a turn adds the message to it after the running tool calls ({keys('app.interrupt')} before that puts it back) · {keys('app.interrupt')} interrupt · "
         f"{keys('app.quit')} interrupt (quit when idle) · {keys('app.terminal')} terminal pane (show, hide, back to chat) · "
         f"{keys('app.focus_chat')} back to chat · {keys('terminal.prev_tab')} / {keys('terminal.next_tab')} switch terminal tab (these four work inside a terminal too) · "
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
@@ -227,6 +228,8 @@ TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 SHELL_LOCAL_ONLY = "! commands only work in local sessions (not with --shared)"
 SHELL_RUNNING = "a ! command is running"
+NOTIFY_AFTER = 10.0  # seconds a turn must have run for its end to notify
+NOTIFY_GAP = 1.0  # asks that open at once share one notification
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
 LOOKUP_GRACE = 0.5  # seconds the picker waits past SHOW_TIMEOUT, so the catalog's own timeout error is the one said
 FAILED_SHOWN = 200
@@ -289,8 +292,10 @@ class AgentApp(App[None]):
         save_theme: Callable[[str], Awaitable[None]] | None = None,
         keymap: Keymap | None = None,
         questions: Questions | None = None,
+        history: PromptHistory | None = None,
     ) -> None:
         super().__init__()
+        self.prompts = history if history is not None else PromptHistory(None, str)  # None: kept in memory only
         self.questions = questions  # `ask_user`: this app is who answers (None: the tool is not offered)
         self.keymap = keymap if keymap is not None else DEFAULT_KEYMAP
         # The live session: its turn pipeline, claims and queue are the host's; this app draws them and keeps the
@@ -352,6 +357,10 @@ class AgentApp(App[None]):
         self._finished_since_toggle = False  # a tool finished after a mid-turn mode toggle
         self._signals_before: dict[signal.Signals, Any] = {}  # what SIGTERM and SIGHUP did before the app
         self._keys_ignored_until = 0.0  # time.monotonic() until which an approval dialog takes no keys
+        self._clock: Callable[[], float] = time.monotonic  # of the notifications; tests replace it and the write
+        self._terminal_write: Callable[[str], None] = self._write_terminal
+        self._turn_started: float | None = None  # when the running turn's first message was delivered
+        self._notified = float("-inf")
         self._closing_tabs: set[str] = set()  # terminals whose tab is being closed (they are being stopped)
 
     @property
@@ -400,6 +409,13 @@ class AgentApp(App[None]):
             self.screen = screen
             self.answer = answer
 
+    class HistoryProblem(Message):
+        """The prompt history could not be saved (posted by its writer thread)."""
+
+        def __init__(self, text: str) -> None:
+            super().__init__()
+            self.text = text
+
     def compose(self) -> ComposeResult:
         yield Transcript(id="transcript")
         if self.terminals is not None:
@@ -432,6 +448,9 @@ class AgentApp(App[None]):
         self.query_one(ChatInput).suggestions = self.query_one(CommandSuggestions)
         self.query_one(ChatInput).paths = self.query_one(PathSuggestions)
         self.query_one(ChatInput).focus()
+        self.query_one(ChatInput).prompts = self.prompts
+        self.prompts.on_problem = self._history_problem
+        self.run_worker(self.prompts.load, thread=True, group="history", exit_on_error=False)
         self.watch(status, "busy", lambda _: self._refresh_hints(), init=False)
         # A failed check shows `not ready` (a `ProviderState`); the host itself asks again before the next turn.
         self._refresh_hints()
@@ -710,6 +729,7 @@ class AgentApp(App[None]):
         for line in self._held.notices():  # one per kind, with its count (names come from files: counts only here)
             await transcript.add_notice("warn", line)
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
+        self._attention("trust")
         screen = GlobalTrustScreen(
             self.permissions.global_allow,
             hooks,
@@ -741,6 +761,7 @@ class AgentApp(App[None]):
         if not rules and not hooks and not servers and not urls:
             return
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
+        self._attention("trust")
         trusted = await self.push_screen_wait(PermissionTrustScreen(rules, hooks, lsp=[lsp_line(s) for s in servers], urls=urls))
         outcome = await asyncio.to_thread(  # writes the trust store: not on the event loop
             apply_trust,
@@ -760,6 +781,7 @@ class AgentApp(App[None]):
             return
         servers = self.mcp.untrusted("project")  # the global ones held by the marker have their own prompt
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
+        self._attention("trust")
         trusted = await self.push_screen_wait(McpTrustScreen(servers))
         outcome = await asyncio.to_thread(
             apply_trust, "mcp_trust", bool(trusted), mcp_trust=self._mcp_trust, servers=[s.name for s in servers]
@@ -1307,11 +1329,11 @@ class AgentApp(App[None]):
     def _stop_on_signals(self) -> None:
         """Quit properly on SIGTERM and SIGHUP (closing the window), which stops the terminals' processes too.
 
-        Without a handler the process would die at once and leave processes that ignore SIGHUP behind. The exit
-        code is 128 + the signal, as for a process the signal kills.
+        Without a handler the process would die at once and leave processes that ignore SIGHUP behind, or the
+        editor's temporary file (`--shared` too; quitting never stops the daemon's session). A signal that comes
+        while the editor runs is handled once it returns. The exit code is 128 + the signal, as for a process the
+        signal kills.
         """
-        if self.terminals is None and self.mcp is None:
-            return
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGTERM, signal.SIGHUP):
             with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):  # not the main thread, or no signals
@@ -1345,6 +1367,8 @@ class AgentApp(App[None]):
                 await self.port.close()
                 self.host.close()
             self.agent.close()
+        with contextlib.suppress(Exception):  # the queued prompts are written before the slow cleanup below
+            await asyncio.to_thread(self.prompts.close)
         if self.questions is not None:  # only now: with no handler a question counts as skipped
             self.questions.handler = None
         self.paste.remove()
@@ -1603,10 +1627,16 @@ class AgentApp(App[None]):
         return images, warnings
 
     def _restore_draft(self, text: str) -> None:
-        """Put a message that was not sent back in the input, ahead of anything typed since."""
+        """Put a message that was not sent back in the input, ahead of anything typed since. An unedited recalled
+        prompt is not typed text: the draft the history holds is."""
         with contextlib.suppress(NoMatches):  # gone when the app is shutting down
             chat = self.query_one(ChatInput)
-            chat.load_text(f"{text}\n{chat.text}" if chat.text else text)
+            typed = chat.text
+            if chat.recalled == typed and self.prompts.browsing:
+                typed = self.prompts.draft
+                chat.recalled = None
+                self.prompts.stop()
+            chat.load_text(f"{text}\n{typed}" if typed else text)
             chat.move_cursor(chat.document.end)
 
     def _queueing(self) -> bool:
@@ -1648,8 +1678,70 @@ class AgentApp(App[None]):
 
     # turns
 
+    def _history_problem(self, text: str) -> None:
+        self.post_message(self.HistoryProblem(text))  # from the history's writer thread
+
+    async def on_agent_app_history_problem(self, message: HistoryProblem) -> None:
+        with contextlib.suppress(NoMatches):  # gone when the app is shutting down
+            await self.query_one(Transcript).add_notice("warn", escape(message.text))
+
+    def _write_terminal(self, data: str) -> None:
+        if self._driver is not None and not self.is_headless:
+            self._driver.write(data)
+
+    def _attention(self, kind: notify.Attention) -> None:
+        """Tell a user who is looking elsewhere. `app_focus` stays true until the terminal reports losing focus."""
+        if self._shutting_down or self.app_focus or self._clock() - self._notified < NOTIFY_GAP:
+            return
+        mode = self.prefs.notify if self.prefs is not None else True
+        if data := notify.sequence(kind, mode, os.environ):
+            self._notified = self._clock()
+            with contextlib.suppress(Exception):  # a terminal that cannot be written to must not break the dialog
+                self._terminal_write(data)
+
+    async def on_chat_input_open_editor(self, event: ChatInput.OpenEditor) -> None:
+        await self._edit_prompt(self.query_one(ChatInput).text)
+
+    async def _edit_prompt(self, text: str, typed: str | None = None) -> None:
+        """Edit `text` in the user's editor; the result replaces the box's text, unsent. `typed` is the `/editor` line
+        that left the box: it goes back when there is no result (with the key, the box was never touched)."""
+        reason = self.port.refusal("/editor")  # suspending pauses the whole app, a running turn with it
+        if reason is None and self.port.session_starting:
+            reason = "busy — a session is loading"
+        if reason is None and (len(self.screen_stack) > 1 or self._picking() or self._theme_picking):
+            reason = "Another dialog is open; open the editor again after closing it"
+        if reason is None and any(w.group == "mcp-login" and not w.is_finished for w in self.workers):
+            reason = "busy — an MCP login or logout is running"  # suspended, the browser login would time out
+        result, level, problem = None, "warn", reason
+        if reason is None:
+            level = "error"
+            try:
+                argv = editor.command(os.environ)
+                if argv is None:
+                    raise editor.EditorError("set $VISUAL or $EDITOR to your editor")
+                with self.suspend():
+                    try:  # inside: Textual takes the terminal back only when nothing passes through `suspend`
+                        result = editor.edit(text, argv)
+                    except Exception as exc:
+                        problem = f"editor: {_reason(exc)}"
+            except editor.EditorError as exc:
+                problem = f"editor: {_reason(exc)}"
+            except SuspendNotSupported:
+                problem = "editor: this terminal cannot suspend the app"
+            self.refresh(layout=True)
+        if result is None:
+            if typed is not None:
+                self._restore_draft(typed)
+            await self.query_one(Transcript).add_notice(level, problem or "editor: no result")
+            return
+        chat = self.query_one(ChatInput)
+        chat.load_text(result)
+        chat.move_cursor(chat.document.end)
+        chat.focus()
+
     async def on_chat_input_submitted(self, event: ChatInput.Submitted) -> None:
         text = event.text
+        self.prompts.add(text)  # everything sent with Enter, also what is then refused
         if text.startswith("!"):
             await self._shell_command(text)
             return
@@ -1874,6 +1966,8 @@ class AgentApp(App[None]):
                 await self._tasks_command(rest)
             case "/theme":
                 await self._theme_command(rest.strip())
+            case "/editor":
+                await self._edit_prompt(rest[1:], typed=original)
             case "/keys":
                 if rest.strip():
                     await transcript.add_notice("warn", "usage: /keys (it takes no arguments)")
@@ -1954,18 +2048,24 @@ class AgentApp(App[None]):
 
     def _update_suggestions(self, box: ChatInput) -> None:
         """Command names for a bare `/prefix`, otherwise paths for the `@token` at the cursor; never both."""
-        if box.suggestions is not None:
+        if box.suggestions is not None and box.recalled == box.text:  # a recalled prompt keeps Up and Down
+            box.suggestions.hide()
+        elif box.suggestions is not None:
             box.suggestions.update_for(box.text, self._suggestion_entries())
         self._update_paths(box)
 
     def _update_paths(self, box: ChatInput) -> None:
         if box.paths is None:
             return
+        if box.recalled == box.text:
+            box.paths.hide()
+            return
         token = None if box.suggestions is not None and box.suggestions.is_open else box.token_before_cursor()
         box.paths.update_for(self.port.suggest_paths(token) if token is not None else [])
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         if isinstance(event.text_area, ChatInput):
+            event.text_area.forget_recall()  # the recall's own change event matches, and ends nothing
             self._update_suggestions(event.text_area)
 
     def on_text_area_selection_changed(self, event: TextArea.SelectionChanged) -> None:
@@ -2408,6 +2508,7 @@ class AgentApp(App[None]):
                     self.port.interrupt()  # the entry was not drawn: the turn stops before the agent gets the message
             case Delivering():
                 self._finished_since_toggle = False
+                self._turn_started = self._clock()
                 self.query_one(StatusBar).pending_mode = False
                 self.query_one(Transcript).turn_started()  # it comes for a turn's first message only
                 if not self.port.queue_entries:  # a waiting message was sent without them: the turn's end gives them back
@@ -2480,6 +2581,7 @@ class AgentApp(App[None]):
         self.guard_keys()  # before the dialog is shown: keys typed from now on are not meant for it
         self._ask_screens[event.ask_id] = screen
         self.push_screen(screen, callback=functools.partial(self._approval_answered, event.ask_id))
+        self._attention("approval")
 
     def _on_apply_ask(self, ask_id: str, request: ApplyRequest) -> None:
         """Which `tasks` jobs to apply. Nothing is ticked, Esc is Skip (it does not interrupt the turn: the model
@@ -2492,6 +2594,7 @@ class AgentApp(App[None]):
         self._keys_ignored_until = time.monotonic() + KEY_GUARD
         self._ask_screens[ask_id] = screen
         self.push_screen(screen, callback=functools.partial(self._apply_answered, ask_id))
+        self._attention("choice")
 
     def _apply_answered(self, ask_id: str, chosen: tuple[str, ...] | None) -> None:
         if self._ask_screens.pop(ask_id, None) is None:
@@ -2523,6 +2626,7 @@ class AgentApp(App[None]):
 
         self._keys_ignored_until = time.monotonic() + KEY_GUARD  # keys typed for the chat must not answer it
         self.push_screen(message.screen, callback=answered)
+        self._attention("question")
 
     async def _close_stale_dialogs(self) -> None:
         """Close the ask dialogs whose ask the daemon no longer has (answered or withdrawn while this client was away,
@@ -2541,6 +2645,7 @@ class AgentApp(App[None]):
         self._keys_ignored_until = time.monotonic() + KEY_GUARD
         self._ask_screens[ask_id] = screen
         self.push_screen(screen, callback=functools.partial(self._trust_answered, ask_id))
+        self._attention("trust")
 
     def _trust_answered(self, ask_id: str, trusted: bool | None) -> None:
         if self._ask_screens.pop(ask_id, None) is None:
@@ -2648,6 +2753,9 @@ class AgentApp(App[None]):
                 if not estimated and completion_tokens:
                     status.set_reply_tokens(completion_tokens)
             case TurnEnded(turn_status):
+                started, self._turn_started = self._turn_started, None
+                if turn_status != "interrupted" and started is not None and self._clock() - started >= NOTIFY_AFTER:
+                    self._attention("failed" if turn_status == "error" else "done")
                 status.clear_phase()
                 self._reindex()
                 status.pending_mode = False

@@ -3,6 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import os
+import shlex
+import signal
+import sys
+import tempfile
+from pathlib import Path
 
 import pytest
 from engine.testing.daemon import data_home, serve
@@ -45,6 +52,55 @@ async def test_esc_interrupts_the_daemons_turn(serve) -> None:
         host = served.daemon.host(session_id)
         await until(pilot, lambda: not host.turn_active)
         await until(pilot, lambda: any("interrupted" in t for t in notices(app)))
+
+
+async def _exited(app: AgentApp) -> None:
+    async def wait() -> None:
+        while app.return_code is None:
+            await asyncio.sleep(0.01)
+
+    await asyncio.wait_for(wait(), 5)
+
+
+async def test_a_signal_quits_a_shared_client_and_leaves_no_editor_file_or_stopped_turn(
+    serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bug caught: with no handler the signal kills `--shared` with the editor open, and its temp file stays (R12).
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    child = "import os, signal; os.kill(os.getppid(), signal.SIGHUP)"
+    monkeypatch.setenv("VISUAL", shlex.join([sys.executable, "-c", child]))
+    gate = Gate()
+    served = await serve([[gate, *REPLY]])
+    # A handler of this test stands where the default would kill the whole run.
+    heard: list[int] = []
+    before = {s: signal.signal(s, lambda n, _: heard.append(n)) for s in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        mine = {s: signal.getsignal(s) for s in before}
+        app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
+        async with app.run_test() as pilot:
+            session_id = await _open(app, pilot)
+            await type_and_send(pilot, "slow")
+            await asyncio.wait_for(gate.reached.wait(), 5)
+            os.kill(os.getpid(), signal.SIGTERM)
+            await _exited(app)
+        host = served.daemon.host(session_id)
+        assert app.return_code == 128 + signal.SIGTERM and host.turn_active
+        gate.release.set()
+
+        app = AgentApp(RemotePort(served.socket, served.workspace, client_id="B"))
+        app.suspend = contextlib.nullcontext  # ty: ignore[invalid-assignment]
+        async with app.run_test() as pilot:
+            await _open(app, pilot)
+            await pilot.press("ctrl+g")
+            await _exited(app)
+        assert app.return_code == 128 + signal.SIGHUP
+        assert list(scratch.iterdir()) == [] and heard == []
+        assert {s: signal.getsignal(s) for s in before} == mine
+    finally:
+        for sig, previous in before.items():
+            signal.signal(sig, previous)
 
 
 async def test_an_image_paste_is_refused(serve) -> None:
