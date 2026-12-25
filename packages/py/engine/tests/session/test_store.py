@@ -168,6 +168,33 @@ def test_a_redo_record_puts_the_undone_messages_back_and_a_bad_one_is_skipped(st
     assert [i.kind for i in loaded.items] == ["user", "assistant", "user", "tool"] and loaded.skipped_lines == 1
 
 
+def test_each_message_keeps_its_own_tool_meta_when_call_ids_repeat(store: SessionStore, root: Path, workspace: Path) -> None:
+    # Bug caught: a call shows as a later one that reused its id, also after a compaction or redo record, which were
+    # written from the by-id lookup and so hold the wrong meta.
+    first, second, third = ToolMeta("bash rm", "exit 1"), ToolMeta("bash ls", "exit 0"), ToolMeta("bash pwd", "exit 0")
+
+    def turn(text: str, meta: ToolMeta) -> list[tuple[Message, ToolMeta | None]]:
+        call = ToolCall("c", "bash", {"command": "x"})
+        return [(Message("user", text), None), (Message("assistant", "", [call]), None), (Message("tool", "ok", tool_call_id="c", name="bash"), meta)]
+
+    def embedded(messages: list[tuple[Message, ToolMeta | None]], wrong: ToolMeta | None) -> list[dict[str, Any]]:
+        return [message_to_obj(m, wrong if m.role == "tool" else None, embedded=True) for m, _ in messages]
+
+    early, late = [*turn("q", first), *turn("q2", second)], turn("q3", third)
+    records = [
+        *(msg_obj(m, meta) for m, meta in early),
+        {"type": "compaction", "history": embedded(early, second), "pruned": 0, "summarized": 0, "at": STAMP},
+        *(msg_obj(m, meta) for m, meta in late),
+        {"type": "undo", "keep": 6, "at": STAMP},
+        {"type": "redo", "messages": embedded(late, None), "at": STAMP},
+    ]
+    write_session(root, workspace, ORIGINAL, records)
+
+    loaded = store.load(ORIGINAL)
+
+    assert [meta for m, meta in zip(loaded.history, loaded.metas, strict=True) if m.role == "tool"] == [first, second, third]
+
+
 async def test_cached_counts_survive_a_resume_and_a_file_without_them_loads(
     store: SessionStore, root: Path, workspace: Path
 ) -> None:

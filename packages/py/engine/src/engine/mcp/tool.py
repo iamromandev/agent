@@ -133,7 +133,8 @@ class McpTool(Tool):
     uncancellable: ClassVar[bool | None] = False  # but a call to a server can be interrupted: Esc must not wait for it
     grant_arg: ClassVar[str | None] = None  # "Always" covers this tool (by name), not one argument value
 
-    def __init__(self, caller: Caller, server: str, info: ToolInfo, name: str) -> None:
+    def __init__(self, caller: Caller, server: str, info: ToolInfo, name: str, *, saved_rules: bool = True) -> None:
+        self.saved_rules = saved_rules  # False for an editor's server: a saved allow rule was written for another one
         self._caller = caller
         self._server = server
         self._tool = info.name

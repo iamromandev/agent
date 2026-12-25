@@ -8,7 +8,8 @@ import logging
 import os
 import signal
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -16,13 +17,22 @@ from engine.acp.stdio import claim_stdio, open_streams
 
 if TYPE_CHECKING:
     from engine.acp.agent import AcpAgent
+    from engine.mcp.config import ServerConfig
     from engine.runtime import Runtime
 
 EXIT_WAIT = 4.5  # seconds after the end of input (or a signal) by which the process is gone, whatever still runs
 
 
-def runtime(cwd: Path, model: str | None = None, **seams: Any) -> Runtime:
-    """One chat's runtime. `seams` are the fakes of a test."""
+def runtime(
+    cwd: Path,
+    model: str | None = None,
+    *,
+    ask_user: bool = False,
+    client_servers: Sequence[ServerConfig] = (),
+    **seams: Any,
+) -> Runtime:
+    """One chat's runtime: with the `ask_user` tool when the editor can show its form, and with the MCP servers the
+    editor passed. `seams` are the fakes of a test."""
     from engine.commands.builtins import BUILTINS
     from engine.runtime import build_runtime
 
@@ -36,7 +46,8 @@ def runtime(cwd: Path, model: str | None = None, **seams: Any) -> Runtime:
         tasks=False,
         memory=True,
         lsp=False,
-        ask_user=False,
+        ask_user=ask_user,
+        client_servers=client_servers,
         **seams,
     )
 
@@ -85,7 +96,7 @@ async def _serve(agent: AcpAgent, in_fd: int, out_fd: int, deadline: threading.T
     await connection.close()
 
 
-def serve(model: str | None = None, *, factory: Callable[[Path], Runtime] | None = None) -> int:
+def serve(model: str | None = None, *, factory: Callable[..., Runtime] | None = None) -> int:
     """Serve until the editor closes stdin (or SIGTERM or SIGINT); returns the exit code. `factory` replaces the
     runtime of a chat (for tests)."""
     fds = claim_stdio()
@@ -93,7 +104,7 @@ def serve(model: str | None = None, *, factory: Callable[[Path], Runtime] | None
     from engine.acp.agent import AcpAgent
     from engine.acp.session import log
 
-    agent = AcpAgent(factory or (lambda cwd: runtime(cwd, model)), version=importlib.metadata.version("agent-engine"))
+    agent = AcpAgent(factory or partial(runtime, model=model), version=importlib.metadata.version("agent-engine"))
     deadline = threading.Timer(EXIT_WAIT, _give_up, (agent,))
     deadline.daemon = True
     try:

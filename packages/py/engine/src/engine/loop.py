@@ -75,6 +75,7 @@ from engine.instruction_settings import InstructionSources
 from engine.instructions import Instructions, load_instructions
 from engine.ledger import Foreign, LedgerEntry, TurnLedger
 from engine.lsp.hub import LspHub
+from engine.mcp.tool import McpTool
 from engine.memory.feature import MemoryFeature
 from engine.mode import Mode
 from engine.notes import RequestNotes
@@ -2058,18 +2059,19 @@ class Agent:
         guarded = tool.needs_approval and any(
             self._edits_agent_config(tool, call, target) for target in (files or (None,))  # no file: resolve the argument
         )
+        saved_rules = not isinstance(tool, McpTool) or tool.saved_rules
         asked = False  # the user approved this very call in the dialog (not a rule, a grant or accept-edits)
         if tool.needs_approval and (
             guarded
             or not (
-                (mode is not Mode.PLAN and self.rules.allow(call.name, tool.key_args(call.arguments), tool.grant_arg))
+                (mode is not Mode.PLAN and saved_rules and self.rules.allow(call.name, tool.key_args(call.arguments), tool.grant_arg))
                 or self.grants.covers(call.name, tool.key_args(call.arguments), mode, tool.grant_arg)
                 or self._accepts_edit(tool, prepared, mode)
                 or self._confined(tool, prepared, mode)
             )
         ):
             allow_always = mode is not Mode.PLAN and not guarded
-            save_rule = self._offered_rule(tool, call) if allow_always else None
+            save_rule = self._offered_rule(tool, call) if allow_always and saved_rules else None
             request = ApprovalRequest(
                 call.name,
                 tool.label(call.arguments),

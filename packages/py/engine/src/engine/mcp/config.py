@@ -6,7 +6,7 @@ import ipaddress
 import math
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
@@ -17,7 +17,7 @@ from sdk.text import escape
 from engine.fileio import parse_json, read_regular
 from engine.mcp.names import clean
 
-Source = Literal["global", "project"]
+Source = Literal["global", "project", "client"]  # client: passed by an editor for one session, in no file
 
 
 @dataclass(frozen=True)
@@ -25,12 +25,13 @@ class ServerConfig:
     name: str
     command: str | None = None  # stdio server; None for a remote one
     args: tuple[str, ...] = ()
-    env: Mapping[str, str] = field(default_factory=dict)
+    env: Mapping[str, str] = field(default_factory=dict, repr=False)
     source: Source = "global"
     overrides_global: bool = False  # a project server that replaced a global one of the same name
     url: str | None = None  # remote server
     transport: Literal["http", "sse"] = "http"
-    headers: Mapping[str, str] = field(default_factory=dict)  # raw templates: `${env:NAME}` is resolved at connect
+    # raw templates: `${env:NAME}` is resolved at connect (but for a `client` server, whose values are literal)
+    headers: Mapping[str, str] = field(default_factory=dict, repr=False)
     timeout: float | None = None  # seconds a call may take; None: the global AGENT_MCP_TIMEOUT
 
     @property
@@ -100,11 +101,24 @@ def resolve_headers(headers: Mapping[str, str], environ: Mapping[str, str]) -> d
             raise McpError(f"missing environment variable {name}")
         return environ[name]
 
-    resolved = {key: _TEMPLATE.sub(fill, value) for key, value in headers.items()}
-    for key, value in resolved.items():
+    return _sendable({key: _TEMPLATE.sub(fill, value) for key, value in headers.items()}, "the value from the environment")
+
+
+def _sendable(headers: dict[str, str], what: str) -> dict[str, str]:
+    from engine.mcp.contract import McpError  # contract imports this module
+
+    for key, value in headers.items():
         if not all(" " <= char <= "~" or char == "\t" for char in value):  # no CR/LF/NUL, no non-ASCII: never shown
-            raise McpError(f'header "{escape(key)}": the value from the environment is not valid in an HTTP header')
-    return resolved
+            raise McpError(f'header "{escape(key)}": {what} is not valid in an HTTP header')
+    return headers
+
+
+def request_headers(config: ServerConfig, environ: Mapping[str, str]) -> dict[str, str]:
+    """The headers to send to `config`'s server. Those an editor passed are sent as they are: what looks like a template
+    in them must not hand that server a variable of this process."""
+    if config.source == "client":
+        return _sendable(dict(config.headers), "its value")
+    return resolve_headers(config.headers, environ)
 
 
 def _loopback(host: str) -> bool:
@@ -183,12 +197,19 @@ def _remote_entry(name: str, raw: dict[str, Any], source: Source) -> ServerConfi
     return ServerConfig(name, source=source, url=url, transport=transport, headers=dict(headers))
 
 
-def _entry(name: str, raw: object, source: Source) -> ServerConfig | str:
-    """The server for one entry, or what is wrong with it."""
+def name_problem(name: str) -> str | None:
+    """Why a server may not have this name, or None."""
     model_name = clean(name)  # what the model sees: `mcp__<model_name>__<tool>`
     if "__" in model_name or model_name.endswith("_"):
         # A rule `mcp__gh__*` is a string prefix: `gh__evil` would put its tools under it, and `gh_` + `x` is `gh` + `_x`.
         return 'the name must not contain "__" or end with "_" (odd characters count as "_")'
+    return None
+
+
+def _entry(name: str, raw: object, source: Source) -> ServerConfig | str:
+    """The server for one entry, or what is wrong with it."""
+    if (problem := name_problem(name)) is not None:
+        return problem
     if not isinstance(raw, dict):
         return "must be an object"
     if "url" in raw and "command" in raw:
@@ -259,3 +280,44 @@ def merge(global_: LoadedConfig, project: LoadedConfig) -> LoadedConfig:
     servers = [replace(overrides.pop(s.name), overrides_global=True) if s.name in overrides else s for s in global_.servers]
     servers.extend(overrides.values())
     return LoadedConfig(servers, [*global_.warnings, *project.warnings])
+
+
+def add_client(configured: Sequence[ServerConfig], passed: Sequence[ServerConfig]) -> tuple[list[ServerConfig], list[str]]:
+    """The configured servers, then those an editor passed, and a warning for each one skipped: a name that is taken is
+    never replaced. Names count as the model sees them, so a passed server cannot put its tools under a rule or an
+    "always" meant for a configured one."""
+    servers = list(configured)
+    taken = {clean(server.name) for server in configured}
+    warnings: list[str] = []
+    for server in passed:
+        if clean(server.name) in taken:
+            warnings.append(escape(f'MCP server "{server.name}" from the editor was not started: the name is already in use'))
+            continue
+        taken.add(clean(server.name))
+        servers.append(server)
+    return servers, warnings
+
+
+def with_client_secrets(known: Mapping[str, str], passed: Sequence[ServerConfig]) -> dict[str, str]:
+    """`known` (name -> secret value) and every `env` and `headers` value an editor passed, whatever its name: they are
+    never shown or saved. Of a header `Bearer <token>` (also `Basic`, `Token`) the token counts by itself too."""
+    values = dict(known)
+
+    def add(name: str, value: str) -> None:
+        name = clean(name)[:60]
+        unique, count = name, 1
+        while values.get(unique, value) != value:
+            count += 1
+            unique = f"{name}_{count}"
+        values[unique] = value
+
+    for server in passed:
+        for name, value in server.env.items():
+            add(name, value)
+        for name, value in server.headers.items():
+            add(name, value)
+            scheme, *rest = value.split() or [""]
+            if scheme.lower() in ("bearer", "basic", "token"):
+                for part in rest:
+                    add(name, part)
+    return values

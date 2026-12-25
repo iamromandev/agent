@@ -15,26 +15,47 @@ from typing import Any
 
 from acp import RequestError
 from acp.agent.connection import AgentSideConnection
-from acp.schema import AllowedOutcome, PermissionOption, PromptResponse
+from acp.schema import (
+    AcceptElicitationResponse,
+    AllowedOutcome,
+    ElicitationFormSessionMode,
+    PermissionOption,
+    PromptResponse,
+    SessionConfigOptionSelect,
+)
+from sdk.models import CatalogError, installed_name
 
 from engine.acp import updates as up
-from engine.acp.prompt import Block, prompt_text
+from engine.acp.prompt import Block, prompt_images, prompt_text
+from engine.acp.replay import replay
 from engine.approval import ApplyDecision, ApplyRequest, ApprovalRequest, Choice, Decision
-from engine.events import AgentEvent, AssistantText, Notice, TaskProgress, TodosChanged, ToolFinished, ToolStarted
-from engine.headless import launch_notices
+from engine.commands.builtins import BUILTINS
+from engine.events import (
+    AgentEvent,
+    AssistantText,
+    Notice,
+    TaskProgress,
+    TodosChanged,
+    ToolFinished,
+    ToolStarted,
+    UsageUpdate,
+)
+from engine.headless import HeadlessInputError, command_prompt, launch_notices
 from engine.host.asks import AskEvent, AskResolved
 from engine.host.events import JobEventsDone, ModeChanged, ProviderState, TurnOutcome
 from engine.host.port import LocalPort
-from engine.host.session import SessionHost
+from engine.host.session import SessionHost, SessionSource
 from engine.loop import close_recorder
 from engine.mentions_index import FileIndex
 from engine.mode import Mode
+from engine.questions import Question
 from engine.runtime import Runtime
-from engine.session import FileRecorder, new_ulid, sessions_root, workspace_dir
+from engine.session import FileRecorder, LoadedSession, SessionInfo, new_ulid, sessions_root, workspace_dir
 
-RuntimeFactory = Callable[[Path], Runtime]
+RuntimeFactory = Callable[..., Runtime]  # (folder, ask_user=, client_servers=)
 
 SEND_GRACE = 1.0  # seconds a closing session's last updates get to reach an editor that may have stopped reading
+IMAGE_ONLY = "See the attached image."  # the text of a prompt that has none: a turn needs one
 NO_ANSWER = "the editor gave no answer"
 HOOK_BLOCK = re.compile(r"hook UserPromptSubmit \(\w+\) blocked\b")  # how `Hooks.notices` says a prompt was blocked
 
@@ -82,9 +103,9 @@ class _Turn:
     blocked: str | None = None  # the notice of the hook that blocked the prompt
 
 
-async def _build(factory: RuntimeFactory, root: Path) -> Runtime:
+async def _build(build: Callable[[], Runtime]) -> Runtime:
     """The runtime, built in a thread (it runs a loop of its own). Cancelled meanwhile: it is thrown away once built."""
-    building = asyncio.get_running_loop().run_in_executor(None, factory, root)
+    building = asyncio.get_running_loop().run_in_executor(None, build)
 
     def discard(built: asyncio.Future[Runtime]) -> None:
         if not built.cancelled() and built.exception() is None:
@@ -98,10 +119,11 @@ async def _build(factory: RuntimeFactory, root: Path) -> Runtime:
 
 
 class AcpSession:
-    def __init__(self, rt: Runtime, conn: AgentSideConnection, *, notices: bool) -> None:
+    def __init__(self, rt: Runtime, conn: AgentSideConnection, *, notices: bool, saved: SessionInfo | None = None) -> None:
         self.rt = rt
         self.root = rt.root
-        self.id = new_ulid()
+        self.id = new_ulid() if saved is None else saved.id
+        self.loaded: LoadedSession | None = None  # the conversation of a reopened session, until `replay` sent it
         self.clean = up.Clean(rt.guard)
         self._conn = conn
         self._notices = notices  # the editor shows notices; else warnings are messages
@@ -115,6 +137,8 @@ class AcpSession:
         self._closed = False
         self._closing: asyncio.Task[None] | None = None
         self._loop = asyncio.get_running_loop()
+        self._usage: tuple[int, int] | None = None  # the last numbers that were sent
+        self._switching = asyncio.Lock()  # held while the model is switched: a prompt sent meanwhile waits for it
         folder = workspace_dir(sessions_root(rt.settings.sessions_dir), rt.root)
         self.host = SessionHost(
             rt.agent_factory,
@@ -128,28 +152,45 @@ class AcpSession:
             guard=rt.guard,
             permissions=rt.permissions.rules,
             hooks=rt.hooks,
+            # The project's settings file belongs to every chat of the folder: a write there would revoke its trust in
+            # the others and record trust for it, which an editor must not do.
+            remember_model=False,
         )
-        old = self.host.agent.reset(recorder=FileRecorder(folder, rt.root, session_id=self.id))
+        fresh = self.id if saved is None else new_ulid()  # a reopened session brings its own recorder
+        old = self.host.agent.reset(recorder=FileRecorder(folder, rt.root, session_id=fresh))
         if old is not None:
             close_recorder(old)  # never written: the runtime's lazy recorder
         self.host.agent.set_mode(Mode.BUILD)
         self.host.not_ready = True  # the first prompt asks the provider first, so its problem is the prompt's error
         self.port = LocalPort(self.host, FileIndex(rt.root, rt.guard))
         self._hooks: asyncio.Task[None] | None = None
+        self._models: dict[str, str] = {}  # the models on offer: the name the editor sees -> the real one
+        self._offer([])
+        if rt.questions is not None:
+            rt.questions.handler = self._question
 
     @classmethod
     async def open(
-        cls, root: Path, conn: AgentSideConnection, factory: RuntimeFactory, *, notices: bool, warnings: Sequence[str] = ()
+        cls,
+        build: Callable[[], Runtime],
+        conn: AgentSideConnection,
+        *,
+        notices: bool,
+        warnings: Sequence[str] = (),
+        saved: SessionInfo | None = None,
     ) -> AcpSession:
-        """A new saved session in `root` (a folder that exists). `warnings` are said with the launch's own."""
+        """A new saved session in the folder of the runtime `build` makes, or the `saved` one, which is refused with a
+        `RequestError` when it cannot be opened. `warnings` are said with the launch's own."""
         try:
-            rt = await _build(factory, root)
+            rt = await _build(build)
         except Exception as exc:
             raise OpenError(f"Could not open the session: {exc}") from None
         session: AcpSession | None = None
         try:
-            session = cls(rt, conn, notices=notices)
-            session._start(warnings)
+            session = cls(rt, conn, notices=notices, saved=saved)
+            if saved is not None:
+                await session._reopen(saved)
+            session._start(warnings, "startup" if saved is None else "resume")
             return session
         except BaseException as exc:
             if session is not None:
@@ -158,11 +199,25 @@ class AcpSession:
                 with contextlib.suppress(Exception):
                     await rt.close()
                 rt.kill_all()
-            if isinstance(exc, Exception):
+            if isinstance(exc, Exception) and not isinstance(exc, RequestError):
                 raise OpenError(f"Could not open the session: {exc}") from None
             raise
 
-    def _start(self, warnings: Sequence[str]) -> None:
+    async def _reopen(self, saved: SessionInfo) -> None:
+        opened = await self.host.open_session(saved)
+        if opened.loaded is None:
+            why = "; ".join(text for _, text in opened.notices) or "it could not be opened"
+            raise refused(self.clean(f"The session was not opened: {why}"))
+        self.loaded = opened.loaded
+
+    async def replay(self) -> None:
+        """Send the conversation of a reopened session. Everything else waits until `known`."""
+        loaded, self.loaded = self.loaded, None
+        if loaded is not None:
+            for update in await asyncio.to_thread(lambda: list(replay(loaded.history, loaded.metas, self.clean))):
+                await self._send(update)
+
+    def _start(self, warnings: Sequence[str], source: SessionSource) -> None:
         rt, bus = self.rt, self.host.bus
         self.port.subscribe(self._on_event, self._on_ask)
         said: list[str] = []
@@ -182,7 +237,8 @@ class AcpSession:
         rt.mcp.listen(self._mcp_event)
         rt.mcp.start()  # the trusted ones only
         self.host.expect_hooks()  # a cancel from now on reaches them
-        self._hooks = self._spawn(self._session_start())
+        self._hooks = self._spawn(self._session_start(source))
+        self._spawn(self._announce())
 
     def _spawn(self, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = self._loop.create_task(work)
@@ -190,9 +246,28 @@ class AcpSession:
         task.add_done_callback(self._tasks.discard)
         return task
 
-    async def _session_start(self) -> None:
-        for event in await self.host.session_started("startup"):
+    async def _session_start(self, source: SessionSource) -> None:
+        for event in await self.host.session_started(source):
             self.host.bus.publish(event)
+
+    async def _announce(self) -> None:
+        """The todo list, then what the editor offers in its own menus: the slash commands, then the models, which take
+        a request."""
+        await self._known.wait()
+        if todos := self.host.agent.todos:  # of a reopened session, after its replayed history
+            await self._send(up.plan(todos, self.clean))
+        if found := self.rt.commands.sorted():
+            await self._send(up.commands(found, self.clean))
+        try:
+            models, failures = await self.host.list_models_detailed()
+        except CatalogError:  # the first prompt says that the provider cannot be reached
+            return
+        before = self.options()
+        self._offer([model.name for model in models])
+        if self.options() != before:
+            await self._send(up.options_changed(self.options()))
+        for text in failures:
+            self.host.bus.publish(Notice("info", text))
 
     def known(self) -> None:
         """The editor has the session's id: what was held for it goes out now."""
@@ -224,12 +299,27 @@ class AcpSession:
         turn = self._turn = _Turn(self._loop.create_future())
         try:
             text = await asyncio.to_thread(prompt_text, blocks, self.root)
-            if not text.strip():
+            images = await asyncio.to_thread(prompt_images, blocks)
+            if not text.strip() and not images:
                 raise refused("the prompt is empty")
+            try:
+                text = self._expanded(text)
+            except HeadlessInputError as exc:  # said in the chat: it is the answer to what the user typed
+                await self._send(up.message(self.clean(str(exc)), new_ulid()))
+                self._turn = None
+                return PromptResponse(stop_reason="end_turn")
+            async with self._switching:
+                pass
+            if not text.strip():
+                if not await self.rt.vision.has(self.host.model):  # nothing would be left to send
+                    if problem := await self.host.provider.check():  # why nobody could tell what the model sees
+                        raise RequestError(-32603, self.clean(problem))
+                    raise refused(f"the model {self._current()} cannot see images")
+                text = IMAGE_ONLY
             if self._hooks is not None and not self._hooks.done():
                 await asyncio.wait({self._hooks})
             if not turn.cancelled:
-                sent = self.port.send(text)
+                sent = self.port.send(text, pasted=images)
                 if sent.status != "started":
                     raise refused(self.clean(sent.reason) or "the prompt was not accepted")
         except BaseException:
@@ -250,6 +340,17 @@ class AcpSession:
             raise end
         return end
 
+    def _expanded(self, text: str) -> str:
+        """The prompt with a custom `/name` command expanded. A built-in or unknown one is a `HeadlessInputError`."""
+        typed = text.lstrip()
+        if not typed.startswith("/"):
+            return text
+        reserved = [name for name in BUILTINS if self.rt.commands.get(name) is None]
+        expanded = command_prompt(typed, self.rt.commands, reserved, "an editor")
+        if not expanded.strip():
+            raise HeadlessInputError("the command gives an empty prompt")
+        return expanded
+
     def cancel(self) -> None:
         """Stop the running turn; with none running it does nothing."""
         if self._turn is not None:
@@ -262,6 +363,46 @@ class AcpSession:
         except ValueError:
             raise invalid(f"unknown mode; use {', '.join(Mode)}") from None
         self.port.set_mode(mode)
+
+    # the model
+
+    def _offer(self, names: Sequence[str]) -> None:
+        """The models the editor can pick: those listed, and always the one in use."""
+        current = installed_name(self.host.model, list(names)) or self.host.model
+        self._models = {}
+        for name in names if current in names else (current, *names):
+            shown = self.clean(name)
+            if shown != up.WITHHELD or name == current:
+                self._models.setdefault(shown, name)
+
+    def _current(self) -> str:
+        """The model in use, as the editor sees it."""
+        name = self.host.model
+        return self.clean(installed_name(name, list(self._models.values())) or name)
+
+    def options(self) -> list[SessionConfigOptionSelect]:
+        return up.config_options(self.port.mode, self._current(), self._models)
+
+    async def set_model(self, shown: str) -> None:
+        """Switch this chat's model from the next request on, never during its turn. It is not saved for the project."""
+        async with self._switching:
+            if self._turn is not None or self.host.turn_active:
+                raise refused("busy: the model cannot be changed while a turn runs in this session")
+            switch = await self.host.switch_model(self._models.get(shown, shown))
+            if switch.model is None and any(level != "info" for level, _ in switch.notices):
+                raise refused(self.clean("; ".join(text for _, text in switch.notices)))
+            if switch.model is not None and switch.model not in self._models.values():  # the list has not arrived yet
+                self._models[self.clean(switch.model)] = switch.model
+        for level, text in switch.notices:
+            self.host.bus.publish(Notice(level, text))
+        if self._usage is not None and switch.window is not None:
+            await self._used(self._usage[0], switch.window)
+
+    async def _used(self, used: int, window: int) -> None:
+        numbers = (max(used, 0), max(window, 0))
+        if numbers != self._usage:
+            self._usage = numbers
+            await self._send(up.usage(*numbers))
 
     async def _finished(self, turn: _Turn, outcome: TurnOutcome) -> PromptResponse | RequestError:
         """What the prompt is answered with, once everything held back was sent."""
@@ -348,8 +489,10 @@ class AcpSession:
                 else:
                     await self._show("warn", problem)
             case ModeChanged(mode):
-                for update in up.mode_changed(mode):
-                    await self._send(update)
+                await self._send(up.mode_changed(mode))
+                await self._send(up.options_changed(self.options()))
+            case UsageUpdate(used, window):
+                await self._used(used, window)
             case AskResolved(ask_id, by):
                 if (asking := self._asks.pop(ask_id, None)) is not None and not by:  # withdrawn
                     asking.cancel()
@@ -444,6 +587,28 @@ class AcpSession:
             return Decision(Choice.ALWAYS)
         return Decision(Choice.DENY)
 
+    # questions
+
+    async def _question(self, question: Question) -> str | None:
+        """`ask_user` as a form. Only what the user picked or typed is an answer. A cancel of the turn ends the wait."""
+        await self.host.bus.drained()  # the editor has heard of the call that asks
+        call = self._open_call()
+        message, form, choices = up.question_form(question, self.clean)
+        try:
+            response = await self._conn.create_elicitation(
+                message=message,
+                mode=ElicitationFormSessionMode(
+                    session_id=self.id, tool_call_id=call.id if call is not None else None, requested_schema=form
+                ),
+            )
+            if not isinstance(response, AcceptElicitationResponse):
+                return None
+            content = response.model_dump(mode="json").get("content")
+        except Exception as exc:  # an error, a broken answer, a lost connection
+            log(f"a question failed ({type(exc).__name__}): skipped")
+            return None
+        return up.answer_of(content, choices)
+
     # the end
 
     async def close(self) -> None:
@@ -474,6 +639,8 @@ class AcpSession:
             log(f"closing a session failed ({type(exc).__name__})")
         self.release()
         try:
+            if self.rt.questions is not None:
+                self.rt.questions.handler = None
             await self.rt.close()
         except Exception as exc:
             log(f"closing a session failed ({type(exc).__name__})")

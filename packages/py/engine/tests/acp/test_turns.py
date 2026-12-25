@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 from pathlib import Path
@@ -165,7 +166,7 @@ async def test_a_second_or_empty_prompt_is_refused_and_the_running_turn_goes_on(
 
 
 async def test_each_todo_list_is_sent_as_a_whole_plan(acp_client, tmp_path: Path) -> None:
-    # Bug caught: only the changed items are sent, which an editor shows as the whole plan.
+    # Bug caught: only the changed items are sent, which an editor shows as the whole plan, or a reopened chat shows none.
     h = acp_client()
     first = [{"content": "a", "status": "in_progress"}, {"content": "b", "status": "pending"}]
     second = [{"content": "a", "status": "done"}, {"content": "b", "status": "in_progress"}]
@@ -173,6 +174,15 @@ async def test_each_todo_list_is_sent_as_a_whole_plan(acp_client, tmp_path: Path
     await h.prompt(session_id)
     shown = [[(e["content"], e["status"]) for e in plan["entries"]] for plan in h.updates("plan")]
     assert shown == [[("a", "in_progress"), ("b", "pending")], [("a", "completed"), ("b", "in_progress")]]
+    for how in ("load", "resume"):
+        await h.request("session/close", sessionId=session_id)
+        before, sent = len(h.messages), len(h.updates("plan"))
+        await h.reopen(tmp_path / "ws", session_id, how=how)
+        await wait_until(lambda seen=sent: len(h.updates("plan")) > seen)
+        [plan] = h.updates("plan")[sent:]
+        assert [(e["content"], e["status"]) for e in plan["entries"]] == shown[-1]
+        kinds = [m.get("params", {}).get("update", {}).get("sessionUpdate") for m in h.messages[before:]]
+        assert "tool_call" not in kinds[kinds.index("plan") :]  # after the replayed history
 
 
 async def test_a_retry_warning_is_a_notice_or_a_message_of_its_own(acp_client, tmp_path: Path) -> None:
@@ -228,3 +238,33 @@ async def test_closing_a_session_kills_its_command_and_frees_its_lock_and_the_ot
         await h.prompt(session_id)
     assert await h.prompt(other) == "end_turn"
     assert h.text(other) == "still here"
+
+
+async def test_an_image_reaches_a_vision_model_and_is_refused_for_another(acp_client, tmp_path: Path) -> None:
+    # Bug caught: a pasted image is lost on the way, or a model that cannot see it gets the prompt and nobody is told.
+    h = acp_client()
+    await h.start()
+    image = {"type": "image", "mimeType": "image/png", "data": base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\0" * 8).decode()}
+    text = {"type": "text", "text": "what is this?"}
+    for vision in (True, False):
+        h.catalog.caps = {"fake": ("vision",) if vision else ("completion",)}
+        ws = tmp_path / f"ws{vision}"
+        session_id = await h.open(ws, [reply("a cat"), reply("a dog")])
+        assert await h.prompt(session_id, [text, image]) == "end_turn"
+        [(messages, _)] = h.providers[ws.resolve()].requests
+        assert len(messages[-1].images) == vision
+        said = [u for u in h.updates("notice", session_id=session_id) if "no vision" in u["title"]]
+        assert len(said) == (not vision)
+        if vision:
+            assert await h.prompt(session_id, [image]) == "end_turn"
+        else:
+            with pytest.raises(RequestError) as refused:  # nothing would be left to send
+                await h.prompt(session_id, [image])
+            assert "cannot see images" in f"{refused.value.data}"
+            assert await h.prompt(session_id) == "end_turn"
+    session_id = await h.open(tmp_path / "down")
+    h.catalog.fail = True  # nor can anyone say what the model sees: the provider's own problem is the error
+    h.providers[(tmp_path / "down").resolve()].check_result = "Cannot reach Ollama"
+    with pytest.raises(RequestError) as refused:
+        await h.prompt(session_id, [image])
+    assert "Cannot reach Ollama" in f"{refused.value}{refused.value.data}"

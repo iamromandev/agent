@@ -21,14 +21,19 @@ GITHUB = "ghp_1234567890abcdefghijklmnopqrstuvwxyzABCD"
 
 
 async def test_initialize_answers_version_1_and_only_what_works(acp_client) -> None:
-    # Bug caught: the client's version is echoed, or a phase 2 capability is offered before it works.
+    # Bug caught: the client's version is echoed, or something is offered that does not work (SSE servers, audio).
     h = acp_client()
     for version in (1, 2, 99):
         got = await h.request("initialize", protocolVersion=version, clientCapabilities={})
         assert got["protocolVersion"] == 1
         assert got["agentInfo"] == {"name": "agent", "title": "Agent", "version": "1.2.3"}
         assert got["authMethods"] == []
-        assert got["agentCapabilities"] == {"sessionCapabilities": {"close": {}}}
+        assert got["agentCapabilities"] == {
+            "loadSession": True,
+            "promptCapabilities": {"image": True},
+            "mcpCapabilities": {"http": True},
+            "sessionCapabilities": {"list": {}, "resume": {}, "close": {}},
+        }
 
 
 async def test_a_folder_that_cannot_be_used_is_refused_and_nothing_starts(acp_client, tmp_path: Path) -> None:
@@ -78,20 +83,6 @@ async def test_a_session_is_saved_under_its_id_as_the_terminal_app_reads_it(acp_
     assert [(m.role, m.content) for m in loaded.history] == [("user", "hi there"), ("assistant", "hello")]
 
 
-async def test_servers_from_the_editor_are_not_started_and_said_once(acp_client, tmp_path: Path) -> None:
-    # Bug caught: a passed MCP server is started (or dropped silently) before phase 2 supports it.
-    h = acp_client()
-    await h.start()
-    server = {"name": "files", "command": "/bin/echo", "args": [], "env": []}
-    session_id = await h.open(tmp_path / "ws", [reply("ok")], mcpServers=[server])
-    await h.prompt(session_id)
-    assert h.connector.connects == []
-    assert len([u for u in h.updates("notice") if "files" in f"{u}"]) == 1
-    response = next(i for i, m in enumerate(h.messages) if (m.get("result") or {}).get("sessionId") == session_id)
-    notice = next(i for i, m in enumerate(h.messages) if m.get("method") == "session/update")
-    assert response < notice  # the client knows the id before it hears anything about it
-
-
 async def test_errors_are_protocol_errors_that_quote_neither_a_secret_nor_the_request(
     acp_client, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -99,7 +90,7 @@ async def test_errors_are_protocol_errors_that_quote_neither_a_secret_nor_the_re
     h = acp_client()
     for method, params, code in (
         ("session/prompt", {"sessionId": "nope", "prompt": []}, -32602),
-        ("session/list", {}, -32601),
+        ("session/nope", {}, -32601),
         ("session/prompt", {"sessionId": {"token": GITHUB}, "prompt": 3}, -32602),
     ):
         with pytest.raises(RequestError) as refused:
@@ -127,10 +118,10 @@ async def test_a_session_that_opens_while_the_agent_closes_is_closed_too(
     building, go = threading.Event(), threading.Event()
     build = h.agent._factory
 
-    def slow(cwd: Path) -> object:
+    def slow(cwd: Path, **options: object) -> object:
         building.set()
         go.wait(10)
-        return build(cwd)
+        return build(cwd, **options)
 
     monkeypatch.setattr(h.agent, "_factory", slow)
     opening = asyncio.create_task(h.open(tmp_path / "ws"))

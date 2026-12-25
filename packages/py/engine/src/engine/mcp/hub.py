@@ -340,7 +340,7 @@ class McpHub:
                 taken.add(full)
                 tool = self._tools.get((name, info.name))
                 if tool is None or tool.name != full:
-                    tool = self._tools[(name, info.name)] = McpTool(self, name, info, full)
+                    tool = self._tools[(name, info.name)] = McpTool(self, name, info, full, saved_rules=state.config.source != "client")
                 offered.append(tool)
         return offered
 
@@ -386,15 +386,16 @@ class McpHub:
                 runner.cancel()
 
     def oauth_servers(self) -> list[str]:
-        """The remote servers that log in with OAuth (those that send no credential headers of their own)."""
+        """The remote servers that log in with OAuth (those that send no credential headers of their own; an editor's
+        server never uses a stored login)."""
         return [
             n
             for n, s in self._states.items()
-            if s.config.remote and not any(auth_like(h) for h in s.config.headers)
+            if s.config.remote and s.config.source != "client" and not any(auth_like(h) for h in s.config.headers)
         ]
 
     def sources(self) -> dict[str, str]:
-        """`{server: "global" | "project"}` for every configured server."""
+        """`{server: "global" | "project" | "client"}` for every configured server."""
         return {name: state.config.source for name, state in self._states.items()}
 
     def withdraw(self, names: Sequence[str], reason: str) -> list[str]:

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 
 import pytest
 from acp import RequestError
-from acp.schema import ImageContentBlock, ResourceContentBlock, TextContentBlock
+from acp.schema import AudioContentBlock, ImageContentBlock, ResourceContentBlock, TextContentBlock
 from sdk.guardrails.setup import Guardrails
+from sdk.images import MAX_IMAGE_BYTES
 
-from engine.acp.prompt import prompt_text
+from engine.acp.prompt import prompt_images, prompt_text
 from engine.mentions import expand_mentions
 
 
@@ -62,8 +64,24 @@ def test_any_other_link_is_only_its_address(workspace: Path) -> None:
         assert text.split()[0][:7] in (uri[:7], "%40a.py"), uri
 
 
-def test_content_we_do_not_advertise_is_refused(workspace: Path) -> None:
-    # Bug caught: an image is dropped silently and the model answers as if it had seen it.
+def test_an_image_is_decoded_and_anything_else_is_refused(workspace: Path) -> None:
+    # Bug caught: a broken, disguised or huge image reaches the model (or is dropped silently and the model answers as if
+    # it had seen it), or the declared type is believed instead of the bytes.
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 8
+
+    def image(data: str) -> ImageContentBlock:
+        return ImageContentBlock(type="image", data=data, mime_type="image/jpeg")
+
+    good = image(base64.b64encode(png).decode())
+    blocks = [TextContentBlock(type="text", text="what is"), good, TextContentBlock(type="text", text=" this?")]
+    assert prompt_text(blocks, workspace) == "what is this?"
+    assert [(i.format, i.data) for i in prompt_images(blocks)] == [("png", png)]
+    text = base64.b64encode(b"just some text").decode()
+    huge = base64.b64encode(png + b"\0" * MAX_IMAGE_BYTES).decode()
+    for data, why in ((good.data + "!", "base64"), (text, "PNG"), (huge, "too large")):
+        with pytest.raises(RequestError) as refused:
+            prompt_images([image(data)])
+        assert refused.value.code == -32602 and why in f"{refused.value.data}"
     with pytest.raises(RequestError) as refused:
-        prompt_text([ImageContentBlock(type="image", data="aGk=", mime_type="image/png")], workspace)
+        prompt_text([AudioContentBlock(type="audio", data="aGk=", mime_type="audio/wav")], workspace)
     assert refused.value.code == -32602
