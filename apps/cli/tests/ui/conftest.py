@@ -51,6 +51,7 @@ from src.config.prefs import Prefs
 from src.config.themes import CustomTheme
 from src.ui import NEW, StartChoice
 from src.ui.app import AgentApp
+from src.ui.history import PromptHistory
 
 WAIT = 5.0  # no test waits longer than this for the app; a regression fails instead of hanging
 TEST_LIMIT = 30
@@ -150,6 +151,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
         lsp: LspHub | None = None,
         instruction_sources: InstructionSources | None = None,
         questions: Questions | None = None,  # given: the agent is offered `ask_user`, as in `src.ui.run`
+        history: PromptHistory | None = None,  # None: the app keeps the prompts in memory
     ) -> AgentApp:
         """Wired like `src.ui.run`: sessions are saved under the test's own sessions folder."""
         root = (workspace or tmp_path).resolve()
@@ -228,6 +230,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             lsp=lsp,
             instruction_sources=instruction_sources,
             questions=questions,
+            history=history,
         )
 
     return build

@@ -256,6 +256,7 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/usage` | Token totals, model calls and speed for the session; input tokens also show how many came from a provider's prompt cache |
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
 | `/init` | Have the model write `AGENTS.md` for this folder |
+| `/editor [text]` | Edit the prompt in your editor: `text`, or an empty file (also `ctrl+g`, which edits what is in the box) |
 | `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`AGENT_MEMORY_SHARE=0` turns memory off) |
 | `/permissions`, `/guardrails`, `/hooks`, `/lsp`, `/mcp`, `/skills` | Show the loaded rules, sandbox, hooks, language servers, MCP servers and skills |
 | `/quit` | Exit |
@@ -267,6 +268,8 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `Esc` | Interrupt the running turn |
 | `ctrl+c` | Interrupt, or quit when idle |
 | `!command` | Run a shell command yourself, with no model turn and no approval dialog (you typed it). Only the first character counts: a message that starts with `!` is always a command, and a bare `!` does nothing. A `bash` deny rule still blocks it and so does plan mode (a notice says so, nothing runs and the text stays in the box); allow rules and grants are not used. It runs like the `bash` tool (workspace, no stdin, the same environment filter, `bash_timeout`, the same output limits) and `Esc` cancels it. The output is redacted, then shown and saved as one ordinary user message (`I ran a shell command:`, `$ <command>`, `(exit <n>)`, `(timed out)` or `(cancelled)`, then the output) that the model sees on its next turn and a resumed session shows. It is one `/undo` step: `/undo` reverts its file changes and removes the message, and the box gets `!command` back. The `bash` `PreToolUse` and `PostToolUse` hooks run for it as for a model `bash` call (same trust rules): a hook that blocks it is treated like a deny rule (a notice, nothing runs, the text stays in the box), and a `PostToolUse` hook's context is added, redacted, to the saved message. Refused while a turn runs, and in `--shared` sessions (nothing is sent to the daemon) |
+| `Up` / `Down` | On the first row of the box, recall the previous prompt of this folder; on the last row while recalling, go to the next one, and past the newest back to what you had typed. On other rows they move the cursor. While the `/` or `@` list is open they move in the list |
+| `ctrl+g` | Edit the box's text in `$VISUAL`, else `$EDITOR` |
 | `@path` / `@"path with spaces"` | Attach a workspace file to the message (`@` suggests paths) |
 | `/` | Suggest commands (Up/Down, Tab or Enter to complete) |
 | `ctrl+t` | Open the terminal pane / move focus between it and the chat / hide it |
@@ -275,6 +278,22 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `ctrl+w` | Close an exited terminal tab |
 
 The model can use the terminal pane too: `term_start` and `term_stop` (both need approval) start and stop long-running processes, and `term_read` reads their output. Every terminal is stopped when the agent quits.
+
+#### Prompt history
+
+Everything you send with `Enter` (messages, slash commands, `!commands`) is kept per folder, so `Up` finds it after a restart, in local and `--shared` sessions. Pasted images are not kept. The newest 200 prompts are stored, each up to 16 KB (a longer one can be recalled until you quit), in `prompts.history` in the folder's sessions directory (`~/.local/share/agent/sessions/<folder id>/`, or under `AGENT_SESSIONS_DIR`). The file is readable by you only, and each prompt goes through the secret redactor before it is written, so a later run may show a redaction marker where a secret was. To clear the history, delete the file.
+
+#### Editor
+
+`/editor [text]` and `ctrl+g` open a temporary file in `$VISUAL`, else `$EDITOR`. The value may have arguments. A graphical editor needs its wait flag, such as `EDITOR="code --wait"`, or it returns at once. When the editor exits with 0, its text replaces the box's, unsent; otherwise the box keeps its text and a notice says why. To change the key, set `input.editor` in `tui.keys`, for example `{ "tui": { "keys": { "input.editor": ["f6"] } } }`. It is refused while a turn or another job runs, or a dialog is open. The editor runs with your full environment and no sandbox. Programs in the terminal pane can stall while the editor is open.
+
+#### Notifications
+
+While the terminal is not focused, you are told when an approval, a question, a `tasks` choice or a trust prompt opens, and when a turn that ran 10 seconds or more finishes or fails (not when you interrupt it). iTerm2, Ghostty, kitty and WezTerm get a desktop notification; every other terminal, and any terminal inside tmux or screen, gets the bell. The text is one of a few fixed phrases, never anything from the model or your files. It needs a terminal that reports focus. Set `tui.notify` in the global `settings.json` to `true` (default), `false` or `"bell"`; the project's file can't change it.
+
+```json
+{ "tui": { "notify": "bell" } }
+```
 
 #### Questions from the model
 

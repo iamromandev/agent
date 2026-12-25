@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from engine.permissions.config import RuleFile, global_settings_path, project_settings_path, read_rules
 from sdk.text import escape_display
@@ -22,6 +23,7 @@ class Prefs:
     global_keys: Mapping[str, object] | None  # the raw `tui.keys` object (validated where it is used)
     project_keys: Mapping[str, object] | None
     warnings: tuple[str, ...]  # escaped launch warnings
+    notify: bool | Literal["bell"] = True  # `tui.notify`, from the global file only
 
 
 def _read(file: RuleFile, label: str, warnings: list[str]) -> tuple[str | None, Mapping[str, object] | None]:
@@ -48,6 +50,18 @@ def _read(file: RuleFile, label: str, warnings: list[str]) -> tuple[str | None, 
     return theme, keys
 
 
+def _notify(file: RuleFile, warnings: list[str]) -> bool | Literal["bell"]:
+    """`tui.notify` of the global file; a bad value is one warning and the default."""
+    tui = (file.data or {}).get("tui")
+    if not isinstance(tui, dict) or "notify" not in tui:
+        return True
+    value = tui["notify"]
+    if value is True or value is False or value == "bell":  # by identity: 1 and 0 are not booleans
+        return value
+    warnings.append(f'{GLOBAL_FILE}: tui.notify must be true, false or "bell"; ignored')
+    return True
+
+
 def load_prefs(workspace: Path, *, report_unreadable: bool = False) -> Prefs:
     """Read `tui` from the global file (a symlink is followed) and the project file (a symlink is refused). A file
     that cannot be read gives no values; the engine already warns about it in a local run, so `report_unreadable`
@@ -61,7 +75,11 @@ def load_prefs(workspace: Path, *, report_unreadable: bool = False) -> Prefs:
                 warnings.append(f"settings.json could not be read ({escape_display(file.error)[:100]})")
     global_theme, global_keys = _read(global_file, GLOBAL_FILE, warnings)
     project_theme, project_keys = _read(project_file, PROJECT_FILE, warnings)
-    return Prefs(global_theme, project_theme, global_keys, project_keys, tuple(warnings))
+    notify = _notify(global_file, warnings)
+    project_tui = (project_file.data or {}).get("tui")
+    if isinstance(project_tui, dict) and "notify" in project_tui:
+        warnings.append(f"{PROJECT_FILE}: tui.notify is read from the global settings only; ignored")
+    return Prefs(global_theme, project_theme, global_keys, project_keys, tuple(warnings), notify)
 
 
 def pick_theme(prefs: Prefs, available: Collection[str], default: str) -> tuple[str | None, list[str]]:

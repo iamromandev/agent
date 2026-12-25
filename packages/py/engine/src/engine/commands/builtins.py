@@ -23,6 +23,7 @@ BUILTINS: dict[str, str] = {
     "model": "switch model (/model <name>)",
     "theme": "pick a theme (/theme <name>)",
     "keys": "show the key bindings",
+    "editor": "edit the prompt in $EDITOR (/editor [text])",
     "init": "write AGENTS.md",
     "undo": "undo the last turn",
     "redo": "bring back the turn /undo took (this run only)",

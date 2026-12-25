@@ -112,6 +112,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("terminal.close_tab", ("ctrl+w",), "close tab"),
     Action("input.newline", ("ctrl+j", "shift+enter"), "newline"),
     Action("input.paste_image", ("ctrl+v",), "paste image"),
+    Action("input.editor", ("ctrl+g",), "editor"),
     Action("dialog.close", ("escape", "q"), "close"),
     Action("viewer.page_up", ("pageup",), "scroll up"),
     Action("viewer.page_down", ("pagedown",), "scroll down"),
