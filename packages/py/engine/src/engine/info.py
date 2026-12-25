@@ -134,7 +134,9 @@ def mcp_summary(mcp: McpHub | None) -> str:
         if config.url is not None:
             line += f" {config.transport} {shown_url(config.url)}"
             if config.headers:
-                line += f" (headers: {header_note(config.headers)})"
+                # an editor's values are literal, also one that looks like a template: names only
+                headers = dict.fromkeys(config.headers, "") if config.source == "client" else config.headers
+                line += f" (headers: {header_note(headers)})"
         line = f"{line}: {state.reason}" if state.reason else line
         if config.overrides_global:
             line += f" · overrides the global '{config.name}'"

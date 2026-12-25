@@ -12,7 +12,7 @@ from typing import Any
 from engine.acp.serve import runtime, serve
 
 
-def factory(cwd: Path) -> Any:
+def factory(cwd: Path, **options: Any) -> Any:
     print("a stray print while a session opens", flush=True)
     from engine.testing.acp import call, reply, scripted
     from engine.testing.fakes import FakeCatalog, FakeConnector
@@ -20,7 +20,8 @@ def factory(cwd: Path) -> Any:
     if cwd.name == "stuck":
         time.sleep(60)
     calls = [call(str(i), "bash", command=command) for i, command in enumerate(json.loads(sys.argv[1]))]
-    return runtime(cwd, provider=scripted([*calls, reply("done")]), catalog=FakeCatalog(["fake"]), connector=FakeConnector())
+    provider = scripted([*calls, reply("done")])
+    return runtime(cwd, provider=provider, catalog=FakeCatalog(["fake"]), connector=FakeConnector(), **options)
 
 
 if __name__ == "__main__":

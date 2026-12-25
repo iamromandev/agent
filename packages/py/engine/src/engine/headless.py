@@ -135,15 +135,15 @@ def read_piped_stdin(
     return redact_stdin(text, guard)
 
 
-def command_prompt(prompt: str, commands: Commands, reserved: Collection[str]) -> str:
+def command_prompt(prompt: str, commands: Commands, reserved: Collection[str], where: str = "agent run") -> str:
     """The prompt with a custom command expanded (`/name args`); anything else is returned as it is. A built-in
-    command, or an unknown `/name`, is refused: `agent run` has no UI for them."""
+    command, or an unknown `/name`, is refused: `where` has no UI for them."""
     match = _COMMAND.match(prompt)
     if match is None:
         return prompt
     name = match.group(1)
     if name in reserved:
-        raise HeadlessInputError(f"/{name} is not available in agent run")
+        raise HeadlessInputError(f"/{name} is not available in {where}")
     command = commands.get(name)
     if command is None:
         raise HeadlessInputError(f"unknown command: /{name}")

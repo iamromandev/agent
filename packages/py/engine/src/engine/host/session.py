@@ -173,12 +173,14 @@ class SessionHost:
         guard: Guardrails | None = None,
         permissions: Rules | None = None,
         hooks: Hooks | None = None,
+        remember_model: bool = True,
     ) -> None:
         self.bus = EventBus()
         self.asks = AskBroker(self.bus)
         self.provider = provider
         self.workspace = workspace
         self.window_cap = window_cap  # AGENT_NUM_CTX: caps every window
+        self.remember_model = remember_model  # a model switch is saved in the project's settings file
         self.store = store
         self.recorder_factory: Callable[[], Recorder] = recorder_factory or NullRecorder
         self.catalog = catalog
@@ -1072,7 +1074,7 @@ class SessionHost:
         self, name: str, looked: tuple[int | None, str | None] | None = None, client: str = LOCAL_CLIENT
     ) -> ModelSwitch:
         """Make `name` (an installed model) the one every later request uses, with a window that fits it, and
-        remember it for the project. Ollama failing leaves the old model and window in place. `client`'s switch
+        remember it for the project (unless `remember_model` is off). Ollama failing leaves the old model and window in place. `client`'s switch
         claim is used when it holds it, else one is taken for the call (refused while another's is held)."""
         with self._switch_held(client, "/model") as refused:
             if refused is not None:
@@ -1131,6 +1133,8 @@ class SessionHost:
         recorded: list[AgentEvent] = []
         self.agent.model_switched(target, window, recorded.append)
         notices.extend((event.level, event.text) for event in recorded if isinstance(event, Notice))
+        if not self.remember_model:
+            return ModelSwitch(notices, target, window)
         try:
             self.permissions.save_project_key("model", target)
         except RuleSavedNotTrusted as error:

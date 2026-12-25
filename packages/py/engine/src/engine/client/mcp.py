@@ -34,7 +34,7 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAu
 from mcp.shared.exceptions import MCPError
 from sdk.guardrails.setup import Guardrails
 
-from engine.mcp.config import ServerConfig, auth_like, env_names, resolve_headers, shown_url
+from engine.mcp.config import ServerConfig, auth_like, env_names, request_headers, shown_url
 from engine.mcp.contract import (
     CallResult,
     InteractiveAuth,
@@ -507,7 +507,7 @@ class SdkConnector:
     ) -> McpConnection:
         if config.remote:
             self._check_secret_names(config)
-            headers = resolve_headers(config.headers, os.environ)  # the agent's own environment: keepEnv is not involved
+            headers = request_headers(config, os.environ)  # the agent's own environment: keepEnv is not involved
             remote = SdkConnection(None, self._pids, config, headers)
             remote._auth = await self._auth_for(config, headers, remote, interactive)
             await remote.start()
@@ -540,9 +540,10 @@ class SdkConnector:
         self, config: ServerConfig, headers: dict[str, str], connection: SdkConnection, interactive: InteractiveAuth | None
     ) -> httpx2.Auth | None:
         """No auth object when the entry sends its own credential headers; the SDK's OAuth provider when there is a
-        stored login or the user is logging in; otherwise a probe that only recognises an OAuth challenge."""
+        stored login or the user is logging in; otherwise a probe that only recognises an OAuth challenge. None for a
+        server an editor passed: the user's stored logins are not for it."""
         assert config.url is not None
-        if any(auth_like(name) for name in headers) or self._oauth is None:
+        if config.source == "client" or any(auth_like(name) for name in headers) or self._oauth is None:
             return None
         storage = self._oauth.for_url(config.url)
         if interactive is None and not (self._oauth.has_tokens(config.url) and await storage.get_client_info()):

@@ -227,10 +227,14 @@ In other editors, add an external (ACP) agent with the command `agent` and the a
 - Approvals appear in the chat: Allow once, Always in this chat, or Deny. Protected files are never offered "Always". Pick the mode (`build`, `edits` or `plan`) in the editor. A change applies from the next model request: calls of the reply already received keep the old mode.
 - Secrets are redacted in tool calls, their output, diffs, notices and errors. As in the app, two texts are not redacted: the command, new file or MCP arguments an approval asks about, so you see exactly what you allow, and the model's own replies.
 - Deny rules, protected paths and hooks work as in the app. A project's allow rules, hooks, instruction URLs and MCP servers stay off until you trust them: open the folder once with `agent` in a terminal. `agent acp` never asks for trust.
-- Chats are saved like any other session: `agent --resume <id>` opens one in the terminal once the chat is closed.
+- Chats are saved like any other session: `agent --resume <id>` opens one in the terminal once the chat is closed. An editor that lists sessions shows the folder's saved ones, also those made in the terminal, and can reopen one with or without its history. One that is open somewhere else is refused. The history it shows is redacted.
+- Pick the model in the editor. The change is for that chat only, from the next request on; it is refused while the chat's turn runs, and it isn't saved for the project (in the app it is).
+- Your custom commands (`/name args`) work and are offered by the editor. The app's own commands, such as `/undo`, are not available: the chat says so and nothing is sent to the model.
+- Images in a prompt are sent to a model that can see them (PNG, JPEG, GIF or WebP, at most 5 MB each and 10 per message). With another model you get a warning and only the text is sent.
+- The model can ask you a question (`ask_user`) when the editor supports forms (ACP form elicitation). Declining or closing the form skips the question.
+- MCP servers set in the editor (stdio or HTTP) start for that chat only, without a trust prompt, and are never saved. Every call to them needs approval: saved allow rules don't apply to them. A server whose name is already in your `mcp.json` is skipped with a warning. Values in their `env` and headers are used as written (`${env:NAME}` is not replaced) and are redacted everywhere like secrets, except values shorter than 8 characters (so a path passed in `env` is redacted wherever it appears). They don't use logins saved with `/mcp login`: put the credential in a header.
 - Settings come from the environment the editor starts the command with and from the `.env` of the folder it starts in, not from each project's `.env`. Set variables under `env`, and a model with `"args": ["acp", "--model", "<name>"]`.
-- Not supported yet: reopening a chat from the editor, switching the model there, slash commands (`/name` goes to the model as typed), pasted images, `ask_user` and MCP servers set in the editor (use the agent's own `mcp.json`).
-- Not available: unsaved text, the editor's terminal, `/undo`, `/redo`, `!cmd`, the `tasks` tool, interactive terminals and language servers.
+- Not available: unsaved text, the editor's terminal, `/undo`, `/redo`, `!cmd`, the `tasks` tool, interactive terminals, language servers, and MCP servers over SSE set in the editor.
 
 ### 8. Inside the app
 
@@ -274,7 +278,7 @@ The model can use the terminal pane too: `term_start` and `term_stop` (both need
 
 #### Questions from the model
 
-With the `ask_user` tool the model can ask you one question in the middle of a turn, when a decision is yours: a dialog shows the question, up to 4 options and a way to type another answer, and the turn waits for you as long as it takes. Nothing is preselected (pick with the arrow keys and `Enter`). `Esc` skips the question: the model is told you declined and the turn goes on; press `Esc` again to interrupt it. The question and the answer stay in the transcript, and the answer is redacted like any tool output. No approval is asked; a `deny` rule or a `PreToolUse` hook for `ask_user` stops it. It is offered in every mode of the app, but not in `agent run`, to subagents or in `--shared` sessions.
+With the `ask_user` tool the model can ask you one question in the middle of a turn, when a decision is yours: a dialog shows the question, up to 4 options and a way to type another answer, and the turn waits for you as long as it takes. Nothing is preselected (pick with the arrow keys and `Enter`). `Esc` skips the question: the model is told you declined and the turn goes on; press `Esc` again to interrupt it. The question and the answer stay in the transcript, and the answer is redacted like any tool output. No approval is asked; a `deny` rule or a `PreToolUse` hook for `ask_user` stops it. It is offered in every mode of the app and in editors that support forms, but not in `agent run`, to subagents or in `--shared` sessions.
 
 #### Failed model requests
 

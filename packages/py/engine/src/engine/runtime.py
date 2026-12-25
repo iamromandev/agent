@@ -10,7 +10,7 @@ import contextlib
 import os
 import sys
 import tempfile
-from collections.abc import Awaitable, Callable, Collection, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from engine.hooks.setup import Hooks
     from engine.instruction_settings import InstructionSources
     from engine.lsp.hub import LspHub
+    from engine.mcp.config import ServerConfig
     from engine.mcp.contract import McpConnector
     from engine.mcp.hub import McpHub
     from engine.mcp.setup import McpSetup
@@ -202,6 +203,7 @@ def build_runtime(
     lsp: bool = False,
     instruction_transport: httpx.AsyncBaseTransport | None = None,
     ask_user: bool = False,
+    client_servers: Sequence[ServerConfig] = (),
 ) -> Runtime:
     """Read the settings files once and wire the run for `workspace` (a folder).
 
@@ -211,7 +213,10 @@ def build_runtime(
     (for tests), and so does `connector` for the MCP servers. `images=True` (the app: the main agent) offers it the `tasks` tool by default. `tasks` (default: `images`) decides whether the main agent is offered the `tasks` tool (`agent run` passes False). `checkpoints=True` (the app) snapshots the workspace around each turn for `/undo`. `lsp=True` (the app: its main
     agent) builds the language-server hub unless settings turn it off. `instruction_transport` is the HTTP transport the
     `instructions` URLs are fetched over (for tests). `ask_user=True` (the local app, which can show the question)
-    offers the main agent the `ask_user` tool."""
+    offers the main agent the `ask_user` tool. `client_servers` are the MCP servers an editor passed for this session:
+    they start without the trust prompt, are in no file and stay when a config file changes; their `env` and header
+    values are redacted like the run's own secrets."""
+    from sdk.guardrails.redact import Redactor
     from sdk.guardrails.setup import prepare as prepare_guardrails
     from sdk.models import SHOW_TIMEOUT, SLOW_AFTER, CatalogError, launch_model, shown_name
     from sdk.tools.base import ToolContext
@@ -235,7 +240,7 @@ def build_runtime(
     from engine.lsp.hub import LspHub
     from engine.lsp.settings import load_settings as load_lsp_settings
     from engine.lsp.table import read_lsp
-    from engine.mcp.config import global_config_path, normalise_url
+    from engine.mcp.config import add_client, global_config_path, normalise_url, with_client_secrets
     from engine.mcp.hub import McpHub
     from engine.mcp.oauth import OAuthStore, oauth_store_path
     from engine.mcp.setup import prepare
@@ -398,6 +403,8 @@ def build_runtime(
             hold_keep_env=global_held,
             secret_names=providers.secret_names,  # a provider's key variable, whatever its name
         )
+        if client_servers:  # before anything shares the guard
+            guard.redactor = Redactor(with_client_secrets(guard.redactor.env_values, client_servers))
         if global_held:
             permissions.rules.disable_global(until_trusted=True)
         project_raw = permissions.project_raw
@@ -479,12 +486,13 @@ def build_runtime(
             if server.url is not None:
                 oauth_store.has_tokens(server.url)
         setup.warnings.extend(oauth_store.warnings)
+        servers, client_warnings = add_client(setup.servers, client_servers)
         mcp = McpHub(  # nothing starts yet
             connector if connector is not None else SdkConnector(guard=guard, oauth=oauth_store),
             root,
-            setup.servers,
+            servers,
             settings.mcp_timeout,
-            setup.warnings,
+            [*setup.warnings, *client_warnings],
             start_timeout=settings.mcp_start_timeout,
             oauth=oauth_store,
             untrusted=setup.untrusted

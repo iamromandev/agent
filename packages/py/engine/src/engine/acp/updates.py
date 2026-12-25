@@ -7,16 +7,22 @@ from __future__ import annotations
 import os
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Literal
 
 from acp.schema import (
     AgentMessageChunk,
     AgentPlanUpdate,
+    AvailableCommand,
+    AvailableCommandInput,
+    AvailableCommandsUpdate,
     ConfigOptionUpdate,
     ContentToolCallContent,
     CurrentModeUpdate,
+    ElicitationSchema,
+    ElicitationStringPropertySchema,
+    EnumOption,
     FileEditToolCallContent,
     PlanEntry,
     SessionConfigOptionSelect,
@@ -29,14 +35,20 @@ from acp.schema import (
     ToolCallProgress,
     ToolCallStart,
     ToolCallUpdate,
+    UnstructuredCommandInput,
+    UsageUpdate,
+    UserMessageChunk,
 )
+from sdk.guardrails.redact import drop_partial_tail
 from sdk.guardrails.setup import Guardrails
 from sdk.text import escape_display, one_line
 from sdk.tools.base import Preview, ToolResult
 
 from engine.approval import ApprovalRequest
+from engine.commands.loader import Command
 from engine.events import ToolFinished, ToolStarted
 from engine.mode import Mode
+from engine.questions import Question
 from engine.todo import TodoItem
 
 Kind = Literal["read", "edit", "search", "execute", "think", "fetch", "other"]
@@ -46,6 +58,8 @@ WITHHELD = "(withheld: redaction failed)"
 TITLE_LIMIT = 300  # characters of a tool call's title; an approval shows the whole command below it
 FULL_TEXT_BELOW = " (full text below)"  # ends an approval's title that is not the whole label
 MODE_OPTION = "mode"  # the config option's id and category
+MODEL_OPTION = "model"  # the same
+FAILURES = ("error", "denied", "denied by rule", "redaction failed", "timeout", "interrupted")  # summaries of saved calls
 EDIT_TOOLS = ("write", "edit", "multi_edit")
 KINDS: dict[str, Kind] = {
     "read": "read",
@@ -90,6 +104,14 @@ class Clean:
         except Exception:  # not its text: it can quote what was being redacted
             return WITHHELD
 
+    def cut(self, text: str) -> str:
+        """`text` that the engine may have cut before it got here (it ends with an ellipsis). A secret at the cut is
+        only a part, which no pattern knows, so the last word goes too."""
+        shown = self(text)
+        if shown == WITHHELD or not text.endswith("…"):
+            return shown
+        return drop_partial_tail(shown.removesuffix("…"))[0] + "…"
+
 
 def written(text: str) -> str:
     """`text` with control and reordering characters written out, so nothing in it hides from the user."""
@@ -108,13 +130,26 @@ def _text(text: str) -> ContentToolCallContent:
 
 
 def title(label: str, clean: Clean) -> str:
-    return one_line(clean(label), TITLE_LIMIT) or "tool call"
+    return one_line(clean.cut(label), TITLE_LIMIT) or "tool call"
 
 
 def failed(name: str, result: ToolResult) -> bool:
     """An error, or a command that ended with another code than 0 (the engine does not call that an error)."""
     code = _EXIT.fullmatch(result.summary) if name == "bash" else None
     return result.is_error or (code is not None and code.group(1) != "0")
+
+
+def replayed_call(call_id: str, name: str, label: str, summary: str, output: str, clean: Clean) -> ToolCallStart:
+    """A call of a saved session, in one update: it ended long ago, and only its texts were kept."""
+    bad = summary in FAILURES or failed(name, ToolResult("", False, summary))
+    return ToolCallStart(
+        session_update="tool_call",
+        tool_call_id=call_id,
+        title=title(label or name, clean),
+        kind=KINDS.get(name, "other"),
+        status="failed" if bad else "completed",
+        content=[_text(fenced(clean(output)))] if output else [],
+    )
 
 
 # diffs
@@ -300,12 +335,20 @@ def approval(call_id: str, request: ApprovalRequest, root: Path, clean: Clean) -
     )
 
 
-# text, notices, the plan, the mode
+# text, notices, the plan, the options
 
 
 def message(text: str, message_id: str) -> AgentMessageChunk:
     return AgentMessageChunk(
         session_update="agent_message_chunk",
+        content=TextContentBlock(type="text", text=text),
+        message_id=message_id,
+    )
+
+
+def user_message(text: str, message_id: str) -> UserMessageChunk:
+    return UserMessageChunk(
+        session_update="user_message_chunk",
         content=TextContentBlock(type="text", text=text),
         message_id=message_id,
     )
@@ -339,7 +382,8 @@ def mode_state(mode: Mode) -> SessionModeState:
     return SessionModeState(current_mode_id=mode.value, available_modes=modes)
 
 
-def config_options(mode: Mode) -> list[SessionConfigOptionSelect]:
+def config_options(mode: Mode, model: str, models: Iterable[str]) -> list[SessionConfigOptionSelect]:
+    """Both selectors. `model` and `models` are names as the editor may see them."""
     return [
         SessionConfigOptionSelect(
             type="select",
@@ -348,12 +392,69 @@ def config_options(mode: Mode) -> list[SessionConfigOptionSelect]:
             category="mode",
             current_value=mode.value,
             options=[SessionConfigSelectOption(value=m.value, name=n, description=t) for m, (n, t) in MODES.items()],
-        )
+        ),
+        SessionConfigOptionSelect(
+            type="select",
+            id=MODEL_OPTION,
+            name="Model",
+            category="model",
+            current_value=model,
+            options=[SessionConfigSelectOption(value=name, name=name) for name in models],
+        ),
     ]
 
 
-def mode_changed(mode: Mode) -> list[CurrentModeUpdate | ConfigOptionUpdate]:
-    return [
-        CurrentModeUpdate(session_update="current_mode_update", current_mode_id=mode.value),
-        ConfigOptionUpdate(session_update="config_option_update", config_options=config_options(mode)),
-    ]
+def options_changed(options: list[SessionConfigOptionSelect]) -> ConfigOptionUpdate:
+    return ConfigOptionUpdate(session_update="config_option_update", config_options=[*options])
+
+
+def mode_changed(mode: Mode) -> CurrentModeUpdate:
+    return CurrentModeUpdate(session_update="current_mode_update", current_mode_id=mode.value)
+
+
+def usage(used: int, window: int) -> UsageUpdate:
+    return UsageUpdate(session_update="usage_update", used=used, size=window)
+
+
+def commands(found: Sequence[Command], clean: Clean) -> AvailableCommandsUpdate:
+    """The custom commands. One whose name the redactor changes could not be called by it, so it is left out."""
+    return AvailableCommandsUpdate(
+        session_update="available_commands_update",
+        available_commands=[
+            AvailableCommand(
+                name=command.name,
+                description=one_line(clean(command.description or ""), TITLE_LIMIT) or "Custom command",
+                input=AvailableCommandInput(root=UnstructuredCommandInput(hint="arguments")),
+            )
+            for command in found
+            if clean(command.name) == command.name
+        ],
+    )
+
+
+# questions
+
+
+def question_form(question: Question, clean: Clean) -> tuple[str, ElicitationSchema, dict[str, str]]:
+    """The message and the form for a question, and what each choice it offers stands for. Nothing is required and
+    nothing preselected: an empty form is no answer."""
+    choices: dict[str, str] = {}
+    for option in question.options:
+        choices.setdefault(written(clean(option)), option)
+    properties: dict[str, ElicitationStringPropertySchema] = {}
+    if choices:
+        offered = [EnumOption(const=shown, title=shown) for shown in choices]
+        properties["choice"] = ElicitationStringPropertySchema(type="string", title="Answer", one_of=offered)
+    typed = "Another answer (used instead of the choice)" if choices else "Answer"
+    properties["answer"] = ElicitationStringPropertySchema(type="string", title=typed)
+    return written(clean(question.question)), ElicitationSchema(type="object", properties={**properties}), choices
+
+
+def answer_of(content: object, choices: dict[str, str]) -> str | None:
+    """The answer in a form's content: the typed text, else an option that was offered, else none."""
+    if not isinstance(content, dict):
+        return None
+    typed, choice = content.get("answer"), content.get("choice")
+    if isinstance(typed, str) and typed.strip():
+        return typed
+    return choices.get(choice) if isinstance(choice, str) else None

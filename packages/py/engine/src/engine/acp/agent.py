@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from collections.abc import Sequence
+from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,21 +21,38 @@ from acp.schema import (
     CloseSessionResponse,
     Implementation,
     InitializeResponse,
+    ListSessionsResponse,
+    LoadSessionResponse,
+    McpCapabilities,
     NewSessionResponse,
+    PromptCapabilities,
     PromptResponse,
+    ResumeSessionResponse,
     SessionCapabilities,
     SessionCloseCapabilities,
+    SessionInfo,
+    SessionListCapabilities,
+    SessionResumeCapabilities,
     SetSessionConfigOptionResponse,
     SetSessionModeResponse,
 )
 from pydantic import ValidationError
+from sdk.guardrails.redact import Redactor
+from sdk.guardrails.setup import Guardrails
 from sdk.guardrails.setup import prepare as prepare_guardrails
+from sdk.text import one_line
 
 from engine.acp import updates as up
 from engine.acp.prompt import Block
-from engine.acp.session import AcpSession, RuntimeFactory, check_folder, invalid, log, refused
+from engine.acp.servers import Passed, convert
+from engine.acp.session import AcpSession, OpenError, RuntimeFactory, check_folder, invalid, log, refused
+from engine.config import get_settings
+from engine.mcp.config import with_client_secrets
+from engine.session import SessionError, SessionStore, sessions_root
+from engine.session.store import UNTITLED
 
 PROTOCOL_VERSION = 1
+PAGE = 50  # sessions in one answer of `session/list`
 CLOSE_WAIT = 4.0  # seconds all sessions together may take to close; then what is left is killed
 
 # The library logs tracebacks and error texts, which can quote anything: nothing of it reaches stderr.
@@ -46,12 +66,14 @@ class AcpAgent:
         self._factory = factory
         self._version = version
         self._notices = False
+        self._forms = False  # the editor can show the form of `ask_user`
         self._conn: AgentSideConnection | None = None
         self._sessions: dict[str, AcpSession] = {}  # those the editor can use
         self.live: set[AcpSession] = set()  # and those still closing
         self._building = asyncio.Lock()  # runtimes are built one at a time
+        self._reopening: dict[str, str] = {}  # the requests that reopen a session: their id -> the session's
         self._closing = False
-        self._fallback: up.Clean | None = None
+        self._fallback: Guardrails | None = None
 
     def on_connect(self, conn: Any) -> None:
         self._conn = conn
@@ -81,15 +103,29 @@ class AcpAgent:
         session_id = params.get("sessionId") if isinstance(params, dict) else None
         if isinstance(session_id, str) and (session := self._sessions.get(session_id)) is not None:
             return session.clean
+        return up.Clean(self._guard())
+
+    def _guard(self) -> Guardrails:
         if self._fallback is None:
-            self._fallback = up.Clean(prepare_guardrails(Path.home(), None, None, os.environ))
+            self._fallback = prepare_guardrails(Path.home(), None, None, os.environ)
         return self._fallback
 
     def sent(self, event: StreamEvent) -> None:
-        """Watches the connection: once the answer that carries a session's id is out, the session may speak."""
-        result = event.message.get("result") if event.direction is StreamDirection.OUTGOING else None
-        if isinstance(result, dict) and (session := self._sessions.get(result.get("sessionId", ""))) is not None:
-            session.known()
+        """Watches the connection: once the answer that opens a session is out, the session may speak. A new session's
+        answer carries its id; that of a reopened one does not, so its request is remembered."""
+        message = event.message
+        if event.direction is StreamDirection.INCOMING:
+            params = message.get("params")
+            if message.get("method") in ("session/load", "session/resume") and isinstance(params, dict):
+                self._reopening[json.dumps(message.get("id"))] = str(params.get("sessionId"))
+            return
+        if "method" in message:
+            return
+        result, reopened = message.get("result"), self._reopening.pop(json.dumps(message.get("id")), None)
+        if isinstance(result, dict):
+            session = self._sessions.get(reopened if reopened is not None else result.get("sessionId", ""))
+            if session is not None:
+                session.known()
 
     # methods
 
@@ -98,9 +134,18 @@ class AcpAgent:
     ) -> InitializeResponse:
         session = client_capabilities.session if client_capabilities is not None else None
         self._notices = session is not None and session.notices is not None
+        questions = client_capabilities.elicitation if client_capabilities is not None else None
+        self._forms = questions is not None and questions.form is not None
         return InitializeResponse(
             protocol_version=PROTOCOL_VERSION,
-            agent_capabilities=AgentCapabilities(session_capabilities=SessionCapabilities(close=SessionCloseCapabilities())),
+            agent_capabilities=AgentCapabilities(
+                load_session=True,
+                prompt_capabilities=PromptCapabilities(image=True),
+                mcp_capabilities=McpCapabilities(http=True),
+                session_capabilities=SessionCapabilities(
+                    list=SessionListCapabilities(), resume=SessionResumeCapabilities(), close=SessionCloseCapabilities()
+                ),
+            ),
             auth_methods=[],
             agent_info=Implementation(name="agent", title="Agent", version=self._version),
         )
@@ -109,30 +154,112 @@ class AcpAgent:
         self,
         cwd: str,
         additional_directories: list[str] | None = None,
-        mcp_servers: Sequence[Any] | None = None,
+        mcp_servers: Sequence[Passed] | None = None,
         **kwargs: Any,
     ) -> NewSessionResponse:
+        session = await self._open(cwd, additional_directories, mcp_servers)
+        return NewSessionResponse(
+            session_id=session.id, modes=up.mode_state(session.port.mode), config_options=[*session.options()]
+        )
+
+    async def list_sessions(
+        self, cwd: str | None = None, cursor: str | None = None, archived: str | None = None, **kwargs: Any
+    ) -> ListSessionsResponse:
+        root = check_folder(cwd) if cwd is not None else Path.cwd()
+        found = await asyncio.to_thread(self._store(root).list) if archived != "only" else []
+        start = 0
+        if cursor is not None:  # the last id of the page before
+            start = next((at for at, info in enumerate(found, 1) if info.id == cursor), 0)
+            if not start:
+                raise invalid("unknown cursor")
+        page = found[start : start + PAGE]
+        clean = self._clean_for(None)
+        sessions = [
+            SessionInfo(
+                session_id=info.id,
+                cwd=cwd or str(root),  # as the editor wrote it: it compares
+                title=None if info.title == UNTITLED else one_line(clean.cut(info.title), up.TITLE_LIMIT),
+                updated_at=info.updated_at.isoformat(),
+            )
+            for info in page
+        ]
+        more = start + PAGE < len(found)
+        return ListSessionsResponse(sessions=sessions, next_cursor=page[-1].id if more else None)
+
+    async def load_session(
+        self,
+        cwd: str,
+        session_id: str,
+        mcp_servers: Sequence[Passed] | None = None,
+        additional_directories: list[str] | None = None,
+        **kwargs: Any,
+    ) -> LoadSessionResponse:
+        session = await self._open(cwd, additional_directories, mcp_servers, session_id, replay=True)
+        return LoadSessionResponse(modes=up.mode_state(session.port.mode), config_options=[*session.options()])
+
+    async def resume_session(
+        self,
+        session_id: str,
+        cwd: str,
+        additional_directories: list[str] | None = None,
+        mcp_servers: Sequence[Passed] | None = None,
+        **kwargs: Any,
+    ) -> ResumeSessionResponse:
+        session = await self._open(cwd, additional_directories, mcp_servers, session_id)
+        return ResumeSessionResponse(modes=up.mode_state(session.port.mode), config_options=[*session.options()])
+
+    @staticmethod
+    def _store(root: Path) -> SessionStore:
+        return SessionStore(sessions_root(get_settings().sessions_dir), root)
+
+    async def _open(
+        self,
+        cwd: str,
+        additional_directories: list[str] | None,
+        mcp_servers: Sequence[Passed] | None,
+        session_id: str | None = None,
+        *,
+        replay: bool = False,
+    ) -> AcpSession:
+        """A new session in `cwd`, or the saved one `session_id` of that folder (with its conversation sent first when
+        `replay`). Whatever stops it, nothing stays open."""
         root = check_folder(cwd)
         if additional_directories:
             raise invalid("additionalDirectories is not supported")
-        warnings = []
-        if mcp_servers:
-            names = ", ".join(server.name for server in mcp_servers)
-            warnings.append(f"MCP servers set in the editor are not supported yet, so they were not started: {names}")
+        servers, warnings = convert(mcp_servers or ())
         assert self._conn is not None
         async with self._building:
             if self._closing:
                 raise refused("the agent is closing")
-            session = await AcpSession.open(root, self._conn, self._factory, notices=self._notices, warnings=warnings)
-            self._sessions[session.id] = session
+            saved = None
+            if session_id is not None:
+                # The session lock is shared within a process, so it would not refuse a second chat on one file here.
+                if any(session.id == session_id for session in self.live):
+                    raise refused("the session is already open in this editor")
+                try:  # before anything is started
+                    saved = (await asyncio.to_thread(self._store(root).load, session_id)).info
+                except SessionError as exc:
+                    raise invalid(self._clean_for(None)(str(exc))) from None
+            build = partial(self._factory, root, ask_user=self._forms, client_servers=servers)
+            try:
+                session = await AcpSession.open(
+                    build, self._conn, notices=self._notices, warnings=warnings, saved=saved
+                )
+            except OpenError as exc:  # it can quote a value of the editor's servers, which only this request knows
+                known = with_client_secrets(self._guard().redactor.env_values, servers)
+                raise OpenError(up.Clean(replace(self._guard(), redactor=Redactor(known)))(str(exc))) from None
             self.live.add(session)
-        if self._closing:  # `close` did not see it
+        try:
+            if replay:
+                await session.replay()
+            session.loaded = None
+            if self._closing:  # `close` may not have seen it
+                raise refused("the agent is closing")
+        except BaseException:
             await self._close(session)
-            raise refused("the agent is closing")
-        mode = session.port.mode
-        return NewSessionResponse(
-            session_id=session.id, modes=up.mode_state(mode), config_options=[*up.config_options(mode)]
-        )
+            raise
+        self._sessions[session.id] = session
+        return session
 
     async def prompt(self, session_id: str, prompt: list[Block], **kwargs: Any) -> PromptResponse:
         return await self._session(session_id).prompt(prompt)
@@ -149,10 +276,13 @@ class AcpAgent:
         self, config_id: str, session_id: str, value: str | bool, **kwargs: Any
     ) -> SetSessionConfigOptionResponse:
         session = self._session(session_id)
-        if config_id != up.MODE_OPTION or not isinstance(value, str):
+        if config_id not in (up.MODE_OPTION, up.MODEL_OPTION) or not isinstance(value, str):
             raise invalid("unknown config option or value")
-        session.set_mode(value)
-        return SetSessionConfigOptionResponse(config_options=[*up.config_options(session.port.mode)])
+        if config_id == up.MODE_OPTION:
+            session.set_mode(value)
+        else:
+            await session.set_model(value)
+        return SetSessionConfigOptionResponse(config_options=[*session.options()])
 
     async def close_session(self, session_id: str, **kwargs: Any) -> CloseSessionResponse:
         await self._close(self._session(session_id))

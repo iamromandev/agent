@@ -1,7 +1,8 @@
-"""ACP prompt content as the text of a user message."""
+"""ACP prompt content as the text and the images of a user message."""
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 from collections.abc import Sequence
@@ -16,6 +17,8 @@ from acp.schema import (
     ResourceContentBlock,
     TextContentBlock,
 )
+from sdk.images import MAX_IMAGE_BYTES, SNIFF, size_text, sniff
+from sdk.provider import Image
 
 Block = TextContentBlock | ImageContentBlock | AudioContentBlock | ResourceContentBlock | EmbeddedResourceContentBlock
 
@@ -39,8 +42,8 @@ def prompt_text(blocks: Sequence[Block], root: Path) -> str:
                 text += " "  # a mention starts a word
             text += _mention(block.uri, root) or _address(block.uri)
             after_link = True
-        else:
-            raise RequestError.invalid_params({"details": f"{block.type} content is not supported"})
+        elif not isinstance(block, ImageContentBlock):  # those are `prompt_images`
+            raise _refused(f"{block.type} content is not supported")
     return text
 
 
@@ -77,3 +80,29 @@ def _mention(uri: str, root: Path) -> str | None:
     mention = f"@{relative}" if _BARE.fullmatch(relative) else f'@"{relative}"'
     where = "".join(parts.fragment.split())
     return f"{mention} (#{where})" if where else mention
+
+
+def prompt_images(blocks: Sequence[Block]) -> list[Image]:
+    """The images of `blocks`, in order: decoded, at most `MAX_IMAGE_BYTES` each, and of a format their bytes show
+    (never the declared one). `RequestError` for any other."""
+    images: list[Image] = []
+    for block in blocks:
+        if not isinstance(block, ImageContentBlock):
+            continue
+        name = f"image {len(images) + 1}"
+        if len(block.data) > (MAX_IMAGE_BYTES + 2) // 3 * 4:  # before decoding: a huge value is not worth it
+            raise _refused(f"{name} is too large (limit {size_text(MAX_IMAGE_BYTES)})")
+        try:
+            data = base64.b64decode(block.data, validate=True)
+        except ValueError:
+            raise _refused(f"{name} is not valid base64") from None
+        if len(data) > MAX_IMAGE_BYTES:
+            raise _refused(f"{name} is too large (limit {size_text(MAX_IMAGE_BYTES)})")
+        if (kind := sniff(data[:SNIFF])) is None:
+            raise _refused(f"{name} is not a PNG, JPEG, GIF or WebP image")
+        images.append(Image(kind, data, name))
+    return images
+
+
+def _refused(details: str) -> RequestError:
+    return RequestError.invalid_params({"details": details})

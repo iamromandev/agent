@@ -75,6 +75,8 @@ class LoadedSession:
     todos: tuple[TodoItem, ...] = ()  # the todo list as the last successful `todo` call left it
     usage: UsageTotals = field(default_factory=UsageTotals)  # the sum of the file's usage records (never cut by an undo or a compaction)
     unrecorded: bool = False  # the file has messages but was not started by a version that records usage
+    # Each message's own meta, parallel to `history`: a provider may repeat a call id, so `tool_meta` can't tell them apart.
+    metas: list[ToolMeta | None] = field(default_factory=list)
 
 
 class SessionError(Exception):
@@ -270,6 +272,8 @@ class SessionStore:
         history: list[Message] = []
         tool_meta: dict[str, ToolMeta] = {}
         items: list[TranscriptItem] = []
+        metas: list[ToolMeta | None] = []  # parallel to `history`
+        undone: list[tuple[list[Message], list[ToolMeta | None]]] = []  # what each undo cut, for its redo
         marks: dict[int, int] = {0: 0}  # history length -> items length at that point (where an undo can cut)
         base: tuple[TodoItem, ...] = ()  # the list a compaction record carried over
         usage = UsageAccumulator()
@@ -284,13 +288,15 @@ class SessionStore:
                 if kind == "message":
                     message, meta = message_from_obj(obj)
                     any_message = True
+                    undone.clear()
                     history.append(message)
+                    metas.append(meta)
                     _remember(tool_meta, message, meta)
                     items.extend(_items(message, meta))
                     marks[len(history)] = len(items)
                 elif kind == "compaction":
                     base = current_todos(history, base)
-                    history, notice = _compaction(obj, tool_meta)
+                    history, metas, notice = _compaction(obj, tool_meta, history, metas)
                     items.append(notice)
                     marks = {len(history): len(items)}
                 elif kind == "model":
@@ -306,7 +312,9 @@ class SessionStore:
                     if keep is None or keep not in marks:
                         raise RecordError("bad undo record")
                     cut = {m.tool_call_id for m in history[keep:] if m.tool_call_id}
+                    undone.append((history[keep:], metas[keep:]))
                     del history[keep:]
+                    del metas[keep:]
                     kept = {m.tool_call_id for m in history if m.tool_call_id}
                     for call_id in cut - kept:
                         tool_meta.pop(call_id, None)
@@ -317,6 +325,10 @@ class SessionStore:
                     if not isinstance(raw, list):
                         raise RecordError("bad redo record")
                     parsed = [message_from_obj(entry, embedded=True) for entry in raw]  # all or none
+                    cut_messages, cut_metas = undone.pop() if undone else ([], [])
+                    # The record's own meta was looked up by call id: what the undo cut is exact.
+                    same = [(m.role, m.tool_call_id) for m, _ in parsed] == [(m.role, m.tool_call_id) for m in cut_messages]
+                    metas.extend(cut_metas if same else [meta for _, meta in parsed])
                     for message, meta in parsed:
                         history.append(message)
                         _remember(tool_meta, message, meta)
@@ -326,7 +338,7 @@ class SessionStore:
                     raise RecordError("record without a type")
             except (ValueError, TypeError, AttributeError, RecursionError):  # bad JSON or UTF-8, RecordError
                 skipped += 1
-        return LoadedSession(info, history, tool_meta, items, skipped, current_todos(history, base), usage.totals(), any_message and not tracks_usage)
+        return LoadedSession(info, history, tool_meta, items, skipped, current_todos(history, base), usage.totals(), any_message and not tracks_usage, metas)
 
 
 def _write_new_file(path: Path, content: bytes) -> None:
@@ -423,7 +435,9 @@ def _size(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _compaction(obj: dict[str, Any], tool_meta: dict[str, ToolMeta]) -> tuple[list[Message], TranscriptItem]:
+def _compaction(
+    obj: dict[str, Any], tool_meta: dict[str, ToolMeta], old: list[Message], old_metas: list[ToolMeta | None]
+) -> tuple[list[Message], list[ToolMeta | None], TranscriptItem]:
     raw, pruned, summarized = obj.get("history"), _size(obj.get("pruned")), _size(obj.get("summarized"))
     if not isinstance(raw, list) or pruned is None or summarized is None:
         raise RecordError("bad compaction record")
@@ -431,4 +445,16 @@ def _compaction(obj: dict[str, Any], tool_meta: dict[str, ToolMeta]) -> tuple[li
     for message, meta in parsed:
         _remember(tool_meta, message, meta)
     notice = compaction_notice(pruned, summarized, _size(obj.get("before")), _size(obj.get("after")))
-    return [message for message, _ in parsed], TranscriptItem("notice", notice)
+    history = [message for message, _ in parsed]
+    metas = [meta for _, meta in parsed]
+    # The record's metas were looked up by call id. It keeps the newest results, so pair them from the end with the old ones.
+    at = len(old)
+    for index in range(len(history) - 1, -1, -1):
+        message = history[index]
+        if message.role != "tool":
+            continue
+        for before in range(at - 1, -1, -1):
+            if (old[before].role, old[before].tool_call_id, old[before].name) == ("tool", message.tool_call_id, message.name):
+                metas[index], at = old_metas[before] or metas[index], before
+                break
+    return history, metas, TranscriptItem("notice", notice)
