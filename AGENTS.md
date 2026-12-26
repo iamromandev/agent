@@ -77,7 +77,7 @@ In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli` or `hooks`.
   `pytest_plugins = ["engine.testing.plugin"]`, block it, and also give each test its own data and config folders. A
   loopback test server must register its port in `LOCAL_TEST_PORTS`.
 - Never call real models or downloads from tests. Use the fakes in `engine.testing` and `sdk.testing` instead.
-- Keep the engine suite under 450 tests, the CLI suite under 250 and every other suite under 200. Add cases to a
+- Keep the engine suite under 450 tests, the CLI suite under 300 and every other suite under 200. Add cases to a
   parametrized test instead of writing new near-identical tests.
 - CI only lints and type-checks, so run the covering tests while you work and `make test` before committing.
 

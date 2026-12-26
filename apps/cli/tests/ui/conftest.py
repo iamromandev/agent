@@ -88,6 +88,24 @@ def _ansi_palette():
     styles.set_palette(styles.ANSI)
 
 
+@pytest.fixture(autouse=True)
+def clipboard(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """No test touches the real clipboard: what would reach the copy command lands in this list, and the command's
+    path points at nothing."""
+    from src.ui import copy
+
+    copied: list[str] = []
+
+    async def record(text: str) -> None:
+        copied.append(text)
+
+    monkeypatch.setattr(copy, "pbcopy", record)
+    monkeypatch.setattr(copy, "PBCOPY", "/nonexistent/pbcopy")
+    monkeypatch.delenv("SSH_CONNECTION", raising=False)
+    monkeypatch.delenv("SSH_TTY", raising=False)
+    return copied
+
+
 @pytest.fixture
 async def terminal_pool(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Terminals]:
     """Managers for the test; each is closed afterwards and every process it started must be gone."""

@@ -10,7 +10,7 @@ from src.ui.widgets.key_hints import KeyHints
 from src.ui.widgets.status import StatusBar
 from tests.ui.conftest import AppFactory, until
 
-IDLE = "enter send · ctrl+j newline · tab mode · / commands · @ files · ctrl+t terminal"
+IDLE = "enter send · ctrl+j newline · tab mode · ctrl+f find · / commands · @ files · ctrl+t terminal"
 
 
 def _strip(widget: Widget, y: int):
@@ -35,6 +35,11 @@ async def test_the_line_sits_between_the_input_and_the_status_bar_two_columns_in
         line = _strip(hints, hints.region.y)
         assert line.text[: 2 + len("enter send")] == "  enter send"
         assert _row_text(app, hints).strip() == IDLE
+        await pilot.resize_terminal(80, 24)
+        await pilot.pause()
+        assert "ctrl+f find" in _row_text(app, hints)
+        await pilot.resize_terminal(100, 24)
+        await pilot.pause()
 
         pos, fg = 0, None
         for seg in line:

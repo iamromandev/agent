@@ -15,6 +15,7 @@ from typing import Literal
 from rich.cells import cell_len, set_cell_size
 from rich.color import Color
 from rich.style import Style
+from rich.syntax import Syntax
 from rich.text import Text
 from textual.color import Color as TextualColor
 from textual.theme import Theme
@@ -153,6 +154,15 @@ def ansi_output(display: str) -> Text:
 
 def diff_theme(dark: bool) -> str:
     return "ansi_dark" if dark else "ansi_light"
+
+
+def diff_text(body: str, dark: bool) -> Text:
+    """A highlighted diff as `Text`: Textual cannot take a selection from a `Syntax`, so `ctrl+c` would quit."""
+    code = body.expandtabs(4)
+    text = Syntax("", "diff", theme=diff_theme(dark), word_wrap=True).highlight(code)
+    if not code.endswith("\n"):
+        text.remove_suffix("\n")  # the lexer's own: it would draw as a blank row
+    return text
 
 
 _PYTE_NAMES = {"brown": "yellow"}  # pyte's name for ANSI yellow; its other names are those of Rich's palette

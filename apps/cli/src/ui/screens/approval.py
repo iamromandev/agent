@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import ClassVar
 
 from engine.approval import ApprovalRequest, Choice, Decision
-from rich.syntax import Syntax
 from rich.text import Text
 from sdk.text import escape
 from textual import on
@@ -16,7 +15,7 @@ from textual.widgets import Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
 from src.ui.screens.dialog import Dialog
-from src.ui.styles import TOOL_NAME, diff_theme
+from src.ui.styles import TOOL_NAME, diff_text
 
 
 def _title(what: str) -> Text:
@@ -69,12 +68,8 @@ class ApprovalScreen(Dialog[Decision | None]):
             if request.subagent:
                 yield Static(Text(f"Subagent: {escape(request.subagent)}", "bold"), id="subagent")
             if preview is not None:
-                theme = diff_theme(self.app.current_theme.dark)
-                body = (
-                    Syntax(preview.body, "diff", theme=theme, word_wrap=True)
-                    if preview.kind == "diff"
-                    else Text(preview.body)
-                )
+                dark = self.app.current_theme.dark
+                body = diff_text(preview.body, dark) if preview.kind == "diff" else Text(preview.body)
                 yield Static(body, id="preview")
             options = [Option("Allow once", id="once")]
             if request.allow_always:

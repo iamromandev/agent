@@ -142,12 +142,13 @@ async def test_keys_works_in_shared_mode(serve, tmp_path, monkeypatch) -> None:
 
 HINT_FIXTURES: dict[str, tuple[object, object]] = {
     "default": (None, None),
+    "find": ({"chat.find": ["f8"]}, None),
     "tabs": ({"terminal.prev_tab": ["ctrl+left"], "terminal.next_tab": ["ctrl+right"]}, None),
     "project terminal": (None, {"app.terminal": ["f2"]}),
     "interrupt": ({"app.interrupt": ["ctrl+g"]}, None),
     "mode and newline": ({"app.mode": ["f3"], "input.newline": ["f5"]}, {"app.mode": ["f4"], "app.interrupt": ["ctrl+o"]}),
 }
-HINT_LABELS = {"newline": "input.newline", "mode": "app.mode", "terminal": "app.terminal", "interrupt": "app.interrupt"}
+HINT_LABELS = {"find": "chat.find", "newline": "input.newline", "mode": "app.mode", "terminal": "app.terminal", "interrupt": "app.interrupt"}
 
 
 def _hint_keys(line: str) -> list[tuple[str, str]]:

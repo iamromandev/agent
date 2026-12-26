@@ -17,7 +17,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, cast
 
 from engine import (
     Agent,
@@ -108,14 +108,15 @@ from textual.css.query import NoMatches
 from textual.dom import DOMNode
 from textual.message import Message
 from textual.theme import BUILTIN_THEMES
-from textual.widgets import OptionList, Tabs, TextArea
+from textual.widgets import Input, OptionList, Tabs, TextArea
 
 from src.config.keymap import ACTIONS, TEXTUAL_QUIT, Keymap
 from src.config.keymap import DEFAULT as DEFAULT_KEYMAP
 from src.config.keymap import describe as describe_keys
 from src.config.prefs import Prefs, pick_theme
 from src.config.themes import CustomTheme
-from src.ui import NEW, StartChoice, editor, notify
+from src.ui import NEW, StartChoice, copy, editor, notify
+from src.ui.find import Cursor, matches
 from src.ui.hints import MIN_ROWS, hint_text
 from src.ui.history import PromptHistory
 from src.ui.remote import NOT_SHARED, DaemonGone, Reconnected, RemotePort
@@ -136,13 +137,15 @@ from src.ui.styles import ANSI, palette_of, set_palette
 from src.ui.widgets.attachment_panel import AttachmentPanel
 from src.ui.widgets.chat_input import PLACEHOLDER, ChatInput, InputRow
 from src.ui.widgets.command_suggestions import CommandSuggestions
+from src.ui.widgets.find_bar import FindBar, FindInput
 from src.ui.widgets.key_hints import KeyHints
 from src.ui.widgets.path_suggestions import PathSuggestions
 from src.ui.widgets.queue_panel import QueuePanel
 from src.ui.widgets.status import StatusBar, display_path
 from src.ui.widgets.terminal import TerminalPane, TerminalView
 from src.ui.widgets.todo_panel import TodoPanel
-from src.ui.widgets.transcript import Transcript
+from src.ui.widgets.transcript import Entry, ToolEntry, Transcript
+from src.ui.widgets.transcript import UserEntry as UserMessage
 
 DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, ThemePicker, QuestionScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
 KEY_GUARD = 0.5  # seconds an approval dialog that opens over a terminal ignores keys: they were meant for it
@@ -193,9 +196,15 @@ def help_text(keymap: Keymap) -> str:
     def keys(action: str) -> str:
         return " / ".join(_help_key(k) for k in keymap.keys_for(action)) or "(no key)"
 
+    scrolling = (
+        f"{keys('chat.page_up')} / {keys('chat.page_down')} scroll the conversation · {keys('chat.bottom')} go to the newest text · "
+        f"{keys('chat.find')} find in the conversation (Up / Down older / newer match, with nothing typed your own messages; Enter stay, Esc back, "
+        f"{keys('chat.copy_found')} copy the entry) · /copy copy the last reply · "
+    )
     return (
         f"Enter send · {keys('input.newline')} new line · {keys('input.paste_image')} paste an image (macOS) · Up / Down recall earlier prompts (on the first / last row) · {keys('input.editor')} or /editor [text] edit the prompt in $EDITOR · {keys('app.interrupt')} on an empty input clears pasted images · {keys('app.mode')} switch BUILD/PLAN · Enter during a turn adds the message to it after the running tool calls ({keys('app.interrupt')} before that puts it back) · {keys('app.interrupt')} interrupt · "
-        f"{keys('app.quit')} interrupt (quit when idle) · {keys('app.terminal')} terminal pane (show, hide, back to chat) · "
+        f"{keys('app.quit')} copy the selected text, and with none interrupt (quit when idle) · " + scrolling +
+        f"{keys('app.terminal')} terminal pane (show, hide, back to chat) · "
         f"{keys('app.focus_chat')} back to chat · {keys('terminal.prev_tab')} / {keys('terminal.next_tab')} switch terminal tab (these four work inside a terminal too) · "
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
         "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
@@ -260,6 +269,11 @@ class AgentApp(App[None]):
         Binding("ctrl+pageup", "terminal_tab(-1)", "Previous terminal", priority=True, show=False, id="terminal.prev_tab"),
         Binding("ctrl+pagedown", "terminal_tab(1)", "Next terminal", priority=True, show=False, id="terminal.next_tab"),
         Binding("ctrl+w", "close_terminal_tab", "Close terminal tab", priority=True, show=False, id="terminal.close_tab"),
+        Binding("pageup", "chat_page(-1)", "Scroll up", priority=True, show=False, id="chat.page_up"),
+        Binding("pagedown", "chat_page(1)", "Scroll down", priority=True, show=False, id="chat.page_down"),
+        Binding("ctrl+end", "chat_bottom", "Bottom", priority=True, show=False, id="chat.bottom"),
+        Binding("ctrl+f", "chat_find", "Find", priority=True, show=False, id="chat.find"),
+        Binding("ctrl+y", "copy_found", "Copy", priority=True, show=False, id="chat.copy_found"),
     ]
     # Tab, Esc and Ctrl+C are the app's, except while a terminal has focus: they belong to its process then.
     TERMINAL_KEYS: ClassVar[frozenset[str]] = frozenset({"toggle_mode", "interrupt_turn", "interrupt_or_quit"})
@@ -362,6 +376,12 @@ class AgentApp(App[None]):
         self._turn_started: float | None = None  # when the running turn's first message was delivered
         self._notified = float("-inf")
         self._closing_tabs: set[str] = set()  # terminals whose tab is being closed (they are being stopped)
+        self._platform = sys.platform  # how the clipboard is reached; tests replace it
+        self._find_bar = FindBar()
+        self._find_cursor: Cursor[Entry] = Cursor()
+        self._find_view: object = None  # the view from before the bar opened
+        self._find_marked: Entry | None = None
+        self._find_opened: ToolEntry | None = None  # the folded tool call find opened
 
     @property
     def shared(self) -> bool:
@@ -425,6 +445,7 @@ class AgentApp(App[None]):
         yield AttachmentPanel(id="attachments")
         yield CommandSuggestions(id="suggestions")  # above the input
         yield PathSuggestions(id="path-suggestions")
+        yield self._find_bar
         yield InputRow(ChatInput(id="input", placeholder=PLACEHOLDER))
         yield KeyHints(id="hints")
         yield StatusBar()
@@ -452,6 +473,7 @@ class AgentApp(App[None]):
         self.prompts.on_problem = self._history_problem
         self.run_worker(self.prompts.load, thread=True, group="history", exit_on_error=False)
         self.watch(status, "busy", lambda _: self._refresh_hints(), init=False)
+        self._find_timer = self.set_interval(0.2, self._find_again, pause=True)  # entries change while the bar is open
         # A failed check shows `not ready` (a `ProviderState`); the host itself asks again before the next turn.
         self._refresh_hints()
         self._apply_height(self.size.height)
@@ -486,12 +508,17 @@ class AgentApp(App[None]):
                 terminal_focused=isinstance(self.focused, TerminalView),
                 has_terminals=self.terminals is not None,
                 keymap=self.keymap,
+                below=self.query_one(Transcript).below,
+                finding=isinstance(self.focused, FindInput),
             )
         )
+        self._apply_height(self.size.height)
 
     def _apply_height(self, rows: int) -> None:
         try:
-            self.query_one(KeyHints).display = rows >= MIN_ROWS
+            hints = self.query_one(KeyHints)
+            # A low window drops the line, but not while it has news.
+            hints.display = rows >= MIN_ROWS or self.query_one(Transcript).below or hints.message is not None
         except NoMatches:
             return
 
@@ -615,6 +642,7 @@ class AgentApp(App[None]):
         """Redraw the transcript, the panels and the status bar from a snapshot of the daemon's session."""
         port = self._remote()
         transcript = self.query_one(Transcript)
+        self._close_find()
         await transcript.clear_all()
         await transcript.replay(port.snapshot_session(snapshot).items)
         if port.turn_active and not port.undoing:  # an undo draws no turn and has no outcome that would close one
@@ -1294,6 +1322,7 @@ class AgentApp(App[None]):
         status.pending_mode = False
         status.used = self.port.estimate()
         status.estimated = True
+        self._close_find()
         await transcript.clear_all()
         await transcript.replay(loaded.items)
 
@@ -1403,6 +1432,9 @@ class AgentApp(App[None]):
             status.pending_mode = False
 
     def action_interrupt_turn(self) -> None:
+        if self._find_bar.display and not isinstance(self.focused, FindInput):  # focus went to the conversation: Esc still only closes the bar
+            self.on_find_input_cancelled(FindInput.Cancelled())
+            return
         self.interrupt_turn()
 
     async def action_toggle_terminal(self) -> None:
@@ -1430,6 +1462,170 @@ class AgentApp(App[None]):
             pane.display = False
         else:
             await pane.focus_active()
+
+    def action_chat_page(self, direction: int) -> None:
+        transcript = self.query_one(Transcript)
+        if transcript.max_scroll_y <= 0:  # it all fits: a page key has nowhere to go
+            return
+        if direction < 0:
+            transcript.scroll_page_up(animate=False)
+        else:
+            transcript.scroll_page_down(animate=False)
+
+    def action_chat_bottom(self) -> None:
+        self.query_one(Transcript).to_bottom()
+        self._refresh_hints()
+
+    def on_transcript_below_changed(self, event: Transcript.BelowChanged) -> None:
+        self._refresh_hints()
+
+    # copy
+
+    def _copy(self, text: str) -> None:
+        """Put `text` on the clipboard. Only a user's key or command may get here."""
+        self.run_worker(self._copy_job(text), group="copy", exit_on_error=False)
+
+    async def _copy_job(self, text: str) -> None:
+        problem = None
+        if len(text.encode("utf-8", "replace")) > copy.MAX_BYTES:
+            problem = "not copied: the text is over 1 MB"
+        else:
+            try:
+                if copy.uses_pbcopy(os.environ, self._platform):
+                    await copy.pbcopy(text)
+                    done = f"copied {len(text):,} characters"
+                else:
+                    self._terminal_write(copy.osc52(text))
+                    done = f"sent {len(text):,} characters to the terminal's clipboard"  # success cannot be known
+            except copy.CopyError as error:
+                problem = f"could not copy: {error}"
+            except Exception:  # a fixed reason: never the text
+                problem = "could not copy: the clipboard could not be reached"
+        with contextlib.suppress(NoMatches):  # gone when the app is shutting down
+            if problem is not None:
+                await self.query_one(Transcript).add_notice("warn", problem)
+                return
+            hints = self.query_one(KeyHints)
+            hints.flash(done, lambda: self._apply_height(self.size.height))
+            self._apply_height(self.size.height)
+
+    async def _copy_command(self, rest: str) -> None:
+        transcript = self.query_one(Transcript)
+        if rest.strip():
+            await transcript.add_notice("warn", "usage: /copy (it takes no arguments)")
+        elif (reply := transcript.last_reply()) is None:
+            await transcript.add_notice("warn", "nothing to copy: there is no finished reply yet")
+        else:
+            self._copy(reply)
+
+    def action_copy_found(self) -> None:
+        if (entry := self._find_cursor.current) is not None:
+            self._copy(entry.copy_text())
+
+    # find
+
+    def action_chat_find(self) -> None:
+        bar = self._find_bar
+        if not bar.display:
+            transcript, chat = self.query_one(Transcript), self.query_one(ChatInput)
+            self._find_view = transcript.view()
+            transcript.set_finding(True)
+            transcript.hold()  # new entries do not move the view while the bar is open
+            for popup in (chat.suggestions, chat.paths):
+                if popup is not None:
+                    popup.hide()
+            bar.display = True
+            bar.input.value = ""
+            self._find_typed("")
+            self._find_timer.resume()
+        bar.input.focus()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if isinstance(event.input, FindInput) and self._find_bar.display:
+            self._find_typed(event.value)
+
+    def _find_items(self, needle: str) -> tuple[list[Entry], list[Entry]]:
+        """(what the bar steps through, all entries): the matches, or with nothing typed the user's messages."""
+        entries = self.query_one(Transcript).entries()
+        if needle:
+            return [entries[i] for i in matches([e.folded() for e in entries], needle)], entries
+        return [e for e in entries if isinstance(e, UserMessage)], entries
+
+    def _find_typed(self, needle: str) -> None:
+        self._find_cursor.reset(self._find_items(needle)[0])
+        if not needle:
+            self._find_cursor.unset()
+        self._find_show(needle)
+
+    def _find_again(self) -> None:
+        if not self._find_bar.display:
+            return
+        needle = self._find_bar.input.value
+        current = self._find_cursor.current
+        self._find_cursor.update(*self._find_items(needle))
+        if self._find_cursor.current is current:
+            self._find_count(needle)
+        else:  # it was removed, or it is the first match: that one is marked, and the view stays
+            self._find_show(needle, reveal=current is not None)
+
+    def _find_count(self, needle: str) -> None:
+        index, total = self._find_cursor.position
+        if needle:
+            self._find_bar.show_count(f"{index}/{total}" if total else "no matches")
+        else:
+            self._find_bar.show_count(f"{index}/{total}" if index else "")
+
+    def _find_show(self, needle: str, reveal: bool = True) -> None:
+        """Mark the current entry and (`reveal`) bring it into view; what find opened before folds again."""
+        current = self._find_cursor.current
+        if self._find_marked is not None:
+            self._find_marked.remove_class("found")
+        self._find_marked = current
+        if self._find_opened is not None and self._find_opened is not current:
+            self._find_opened.collapsed = True
+            self._find_opened = None
+        if current is not None:
+            current.add_class("found")
+            if reveal and self.query_one(Transcript).reveal(current, needle):
+                self._find_opened = cast("ToolEntry", current)
+        self._find_count(needle)
+
+    def on_find_input_step(self, event: FindInput.Step) -> None:
+        needle = self._find_bar.input.value
+        item = self._find_cursor.older() if event.by < 0 else self._find_cursor.newer()
+        if item is not None:
+            self._find_show(needle)
+        elif event.by > 0 and not needle:  # past the newest message: the bottom
+            self._find_cursor.unset()
+            self._find_show(needle)
+            self.query_one(Transcript).to_bottom()
+        elif self._find_cursor.current is not None:  # at an end: show it again
+            self._find_show(needle)
+
+    def on_find_input_accepted(self, event: FindInput.Accepted) -> None:
+        self._close_find()
+        self.query_one(ChatInput).focus()
+
+    def on_find_input_cancelled(self, event: FindInput.Cancelled) -> None:
+        self._close_find(back=True)
+        self.query_one(ChatInput).focus()
+
+    def _close_find(self, back: bool = False) -> None:
+        """Close the bar: `back` to the view from before it, else stay here."""
+        if not self._find_bar.display:
+            return
+        transcript = self.query_one(Transcript)
+        self._find_timer.pause()
+        self._find_bar.display = False
+        if self._find_marked is not None:
+            self._find_marked.remove_class("found")
+        if back and self._find_opened is not None:
+            self._find_opened.collapsed = True
+        self._find_marked = self._find_opened = None
+        self._find_cursor.reset([])
+        if back:
+            transcript.restore_view(self._find_view)
+        transcript.set_finding(False)  # after the restore: a view at the end follows again
 
     def action_focus_input(self) -> None:
         self.query_one(ChatInput).focus()
@@ -1468,6 +1664,19 @@ class AgentApp(App[None]):
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         stack = self.screen_stack  # empty while shutting down; `self.screen` would raise then
+        if action in ("chat_page", "chat_bottom"):
+            return not any(isinstance(s, DIALOGS) for s in stack) and not isinstance(stack[-1].focused if stack else None, TerminalView)
+        if action == "chat_find":  # from the box or the conversation only: never over a dialog or into a terminal
+            focused = stack[-1].focused if stack else None
+            return not any(isinstance(s, DIALOGS) for s in stack) and (
+                focused is None
+                or isinstance(focused, ChatInput | FindInput)
+                or any(isinstance(node, Transcript) for node in focused.ancestors_with_self)
+            )
+        if action in ("toggle_mode", "interrupt_turn") and stack and isinstance(stack[-1].focused, FindInput):
+            return False  # Esc and Tab are the find bar's
+        if action == "copy_found":  # the input's own ctrl+y (redo) everywhere else
+            return bool(stack) and isinstance(stack[-1].focused, FindInput)
         if action == "quit":  # Textual's own ctrl+q: it yields once the keymap uses that key for an action
             return not any(TEXTUAL_QUIT in self.keymap.keys_for(a.id) for a in ACTIONS)
         if action == "toggle_terminal" and self.shared:  # said, not silently ignored
@@ -1504,7 +1713,33 @@ class AgentApp(App[None]):
             return focused.terminal.status[0] == "exited"
         return isinstance(focused, Tabs)  # a running tab closes only from the tab bar, never from the input or transcript
 
+    def _take_selection(self) -> bool:
+        """Copy the selected text, of the box that has focus, of the screen (conversation or dialog) or, with no dialog
+        open, of the input box, and clear that selection. False when nothing with text is selected."""
+        if self._take_box_selection(self.focused):
+            return True
+        text = self.screen.get_selected_text()
+        if text and text.strip():
+            self._copy(text)
+            self.screen.clear_selection()
+            return True
+        if any(isinstance(s, DIALOGS) for s in self.screen_stack):
+            return False
+        return self._take_box_selection(self.query_one(ChatInput))
+
+    def _take_box_selection(self, box: object) -> bool:
+        if not isinstance(box, TextArea | Input) or not box.selected_text.strip():
+            return False
+        self._copy(box.selected_text)
+        if isinstance(box, TextArea):
+            box.move_cursor(box.cursor_location)
+        else:
+            box.cursor_position = box.cursor_position
+        return True
+
     def action_interrupt_or_quit(self) -> None:
+        if self._take_selection():
+            return
         if self.port.turn_active or self.port.session_starting:
             self.interrupt_turn()
         else:
@@ -1766,6 +2001,7 @@ class AgentApp(App[None]):
         self.host.begin_workflow(SHELL_RUNNING)  # the claim of a client-run job: no message starts a turn meanwhile
         self._cancel_diff()
         self.query_one(StatusBar).busy = True
+        self.query_one(Transcript).to_bottom()
         self._refresh_hints()
         self.run_worker(functools.partial(self._shell_job, text, command), group="turn", exit_on_error=False)
 
@@ -1825,6 +2061,8 @@ class AgentApp(App[None]):
         return self._sent(self._local().send(text, label=label, init=init, draft=draft))
 
     def _sent(self, result: SendResult) -> SendResult:
+        if result.status in ("started", "queued"):  # the user's own message: back to the newest text
+            self.query_one(Transcript).to_bottom()
         if result.status == "started":
             self._refresh_hints()
             self._cancel_diff()
@@ -1874,6 +2112,8 @@ class AgentApp(App[None]):
                 await transcript.add_notice("info", info.skills_summary(self.skills))
             case "/agents":
                 await transcript.add_notice("info", info.agents_summary(self.agents))
+            case "/copy":
+                await self._copy_command(rest)
             case "/quit":
                 self.exit()
             case "/sessions":
@@ -1902,6 +2142,7 @@ class AgentApp(App[None]):
                     self._pending.clear()  # pasted images belong to the old session
                     self._show_pending()
                     self._cancel_diff()
+                    self._close_find()
                     await transcript.clear_all()
                     status = self.query_one(StatusBar)
                     status.used = 0
@@ -2088,6 +2329,7 @@ class AgentApp(App[None]):
 
     def on_descendant_focus(self, event: events.DescendantFocus) -> None:
         if isinstance(event.widget, ChatInput):
+            self._close_find()  # a click into the box: stay where the bar got to
             self._update_suggestions(event.widget)
         self._refresh_hints()
 
