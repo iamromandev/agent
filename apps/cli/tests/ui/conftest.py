@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import subprocess
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
@@ -41,6 +42,7 @@ from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider
 from engine.tools import default_tools, read_only_tools
 from engine.tools.ask_user import AskUserTool
 from sdk.guardrails.setup import Guardrails
+from sdk.programs import isolated_git_env
 from sdk.provider import Message, ProviderEvent
 from sdk.testing.helpers import assert_all_gone
 from sdk.tools.base import Tool, ToolContext
@@ -276,6 +278,20 @@ def save_session(tmp_path: Path) -> Callable[..., Path]:
         return recorder.path
 
     return save
+
+
+@pytest.fixture
+def repo(tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The test workspace as a git repository with one commit (`a.py`, `b.py`). The user's git config is an empty one:
+    never the developer's."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    (tmp_path / "a.py").write_text("one\ntwo\n")
+    (tmp_path / "b.py").write_text("x\n")
+    env = isolated_git_env()
+    identity = ["-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgSign=false"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "c"]):
+        subprocess.run(["git", *identity, *args], cwd=tmp_path, env=env, check=True, capture_output=True)
+    return tmp_path.resolve()
 
 
 def chat(user: str, assistant: str) -> list[tuple[Message, ToolMeta | None]]:

@@ -74,10 +74,16 @@ class DiffItem:
 
 
 @dataclass(frozen=True)
-class TurnDiff:
+class ChangeSet:
+    """A list of changed files, whatever it was built from: what the viewer needs."""
+
     items: tuple[DiffItem, ...]  # sorted by path, at most FILE_LIST_LIMIT
     more: int  # files beyond the limit
     fallback: bool  # built from the file log: bash and terminal changes are missing
+
+
+@dataclass(frozen=True)
+class TurnDiff(ChangeSet):
     store: CheckpointStore | None
     workspace: Path
     turn: UndoTurn  # the turn this is about: the caller checks it is still the newest before showing it
@@ -118,26 +124,34 @@ class Budget:
         inner._deadline = min(inner._deadline, self._deadline)
         return inner
 
+    def cancel(self) -> None:
+        self._cancel.set()
+
     def expired(self) -> bool:
         return time.monotonic() > self._deadline
 
-    def check(self) -> None:
+    def check_cancel(self) -> None:
         if self._cancel.is_set():
             raise Cancelled
+
+    def check(self) -> None:
+        self.check_cancel()
         if self.expired():
             raise TooLarge("deadline")
 
 
-async def _in_thread[T](work: Callable[[Budget], T], seconds: float) -> T:
+async def in_thread[T](work: Callable[[Budget], T], budget: Budget) -> T:
     """`work(budget)` in a thread; cancelling the awaiting task sets the budget's cancel event, so the thread ends at its
     next check instead of running on (the app's exit waits for the default executor's threads)."""
-    cancel = threading.Event()
-    budget = Budget(cancel, seconds)
     try:
         return await asyncio.to_thread(work, budget)
     except asyncio.CancelledError:
-        cancel.set()
+        budget.cancel()
         raise
+
+
+async def _in_thread[T](work: Callable[[Budget], T], seconds: float) -> T:
+    return await in_thread(work, Budget(threading.Event(), seconds))
 
 
 def _kind(mode: int) -> int:
@@ -158,6 +172,27 @@ class _Facts:
 
 
 def _item_from_entry(entry: DiffEntry, facts: _Facts) -> DiffItem:
+    shas = [sha for sha in (entry.old_sha, entry.new_sha) if sha]
+    return make_item(
+        entry,
+        facts.sizes.get(entry.old_sha) if entry.old_sha else None,
+        facts.sizes.get(entry.new_sha) if entry.new_sha else None,
+        binary=any(sha in facts.binary for sha in shas),
+        counts=facts.counts.get(entry.path),
+    )
+
+
+def make_item(
+    entry: DiffEntry,
+    old_size: int | None,
+    new_size: int | None,
+    *,
+    binary: bool,
+    counts: tuple[int, int] | None,
+    note: str | None = None,
+) -> DiffItem:
+    """The status, note and counts rules of every source. `note`: why the contents were not looked at; it takes the
+    place of the counts and of the other notes."""
     if entry.old_sha is None:
         status: Status = "A"
     elif entry.new_sha is None:
@@ -166,25 +201,21 @@ def _item_from_entry(entry: DiffEntry, facts: _Facts) -> DiffItem:
         status = "T"
     else:
         status = "M"
-    old_size = facts.sizes.get(entry.old_sha) if entry.old_sha else None
-    new_size = facts.sizes.get(entry.new_sha) if entry.new_sha else None
-    sha_sides = [sha for sha in (entry.old_sha, entry.new_sha) if sha]
-    note: str | None = None
     added: int | None = None
     removed: int | None = None
-    if entry.old_sha is not None and entry.old_sha == entry.new_sha:  # same content, other mode or type
+    if note is not None:
+        pass
+    elif entry.old_sha is not None and entry.old_sha == entry.new_sha:  # same content, other mode or type
         note = _mode_note(entry.old_mode, entry.new_mode)
         added, removed = 0, 0
     else:
         links = SYMLINK in (_kind(entry.old_mode), _kind(entry.new_mode))
-        if any(facts.sizes.get(sha, 0) > DIFF_BYTES for sha in sha_sides):
+        if max(old_size or 0, new_size or 0) > DIFF_BYTES:
             note = TOO_BIG
-        elif not links and any(sha in facts.binary for sha in sha_sides):
+        elif not links and binary:
             note = "binary"
-        else:
-            found = facts.counts.get(entry.path)
-            if found is not None:
-                added, removed = found
+        elif counts is not None:
+            added, removed = counts
         if status == "T":
             note = note or _mode_note(entry.old_mode, entry.new_mode)
     return DiffItem(
@@ -336,7 +367,7 @@ def _item_from_change(change: FileChange, root: Path, budget: Budget) -> DiffIte
             pass
         else:
             try:
-                counts = _count(change.before or b"", new, budget.within(DIFF_SECONDS))
+                counts = count_lines(change.before or b"", new, budget.within(DIFF_SECONDS))
             except TooLarge:
                 note = TOO_BIG
             else:
@@ -429,7 +460,7 @@ def _matcher(a: list[str], b: list[str], budget: Budget) -> difflib.SequenceMatc
     return _Whole(a, b, blocks)
 
 
-def _count(old: bytes, new: bytes, budget: Budget) -> tuple[int, int] | None:
+def count_lines(old: bytes, new: bytes, budget: Budget) -> tuple[int, int] | None:
     """Lines added and removed, None for binary content. Raises TooLarge (a side over a limit, or no time)."""
     if max(len(old), len(new)) > DIFF_BYTES:
         raise TooLarge("bytes")
@@ -485,7 +516,7 @@ def _unified(
     return lines, cut
 
 
-def _compare(item: DiffItem, old: bytes, new: bytes, old_mode: int, new_mode: int, budget: Budget) -> FileDiff:
+def compare(item: DiffItem, old: bytes, new: bytes, old_mode: int, new_mode: int, budget: Budget) -> FileDiff:
     meta: list[str] = []
     if old_mode and new_mode and old_mode != new_mode:
         meta.append(_mode_note(old_mode, new_mode))
@@ -531,7 +562,7 @@ async def load_file(diff: TurnDiff, item: DiffItem) -> FileDiff:
     old = blobs[item.old_sha] if item.old_sha else b""
     new = blobs[item.new_sha] if item.new_sha else b""
     return await _in_thread(
-        lambda budget: _compare(item, old, new, item.old_mode, item.new_mode, budget), DIFF_SECONDS
+        lambda budget: compare(item, old, new, item.old_mode, item.new_mode, budget), DIFF_SECONDS
     )
 
 
@@ -543,7 +574,7 @@ def _load_from_log(item: DiffItem, workspace: Path, budget: Budget) -> FileDiff:
         new = _current(item.new_path, item.new_digest, workspace)
     if new is None:
         return FileDiff(item, ("unavailable: the file changed since the turn",), (), 0)
-    return _compare(item, item.old_bytes or b"", new, 0, 0, budget)
+    return compare(item, item.old_bytes or b"", new, 0, 0, budget)
 
 
 def render_lines(file_diff: FileDiff) -> list[DiffLine]:

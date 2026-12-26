@@ -35,7 +35,8 @@ from engine.mentions_index import FileIndex
 from engine.mode import Mode
 from engine.session import SessionInfo
 from engine.todo import TodoItem
-from engine.turn_diff import DiffItem, FileDiff, TurnDiff
+from engine.turn_diff import ChangeSet, DiffItem, FileDiff, TurnDiff
+from engine.uncommitted import Uncommitted
 
 __all__ = ["LOCAL_CLIENT", "LocalPort", "SessionPort"]
 
@@ -85,7 +86,8 @@ class SessionPort(Protocol):
     async def list_models_detailed(self) -> tuple[list[ModelInfo], list[str]]: ...
     async def list_sessions(self) -> list[SessionInfo]: ...
     async def diff_list(self) -> TurnDiff | None: ...
-    async def diff_file(self, diff: TurnDiff, item: DiffItem) -> FileDiff: ...
+    async def uncommitted(self) -> Uncommitted: ...
+    async def diff_file(self, diff: ChangeSet, item: DiffItem) -> FileDiff: ...
     def suggest_paths(self, token: str) -> list[Any]: ...
     def answer(self, ask_id: str, answer: Answer) -> AnswerResult: ...
     def outcome_applied(self, ack: int) -> bool: ...
@@ -227,7 +229,10 @@ class LocalPort:
     async def diff_list(self) -> TurnDiff | None:
         return await self.host.diff_list()
 
-    async def diff_file(self, diff: TurnDiff, item: DiffItem) -> FileDiff:
+    async def uncommitted(self) -> Uncommitted:
+        return await self.host.uncommitted()
+
+    async def diff_file(self, diff: ChangeSet, item: DiffItem) -> FileDiff:
         return await self.host.diff_file(diff, item)
 
     def suggest_paths(self, token: str) -> list[Any]:

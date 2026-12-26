@@ -1,4 +1,5 @@
-"""A minimal async git invoker for the shadow repository: its own env, its own options, its own process group."""
+"""A minimal async git invoker for the shadow repository: its own env, its own options, its own process group.
+`run_process` is the part that `engine.uncommitted` shares."""
 
 from __future__ import annotations
 
@@ -31,7 +32,12 @@ IDENTITY = {
 
 
 class GitError(Exception):
-    """git exited non-zero; the message is its trimmed stderr (callers escape it before showing it)."""
+    """git exited non-zero; the message is its trimmed stderr (callers escape it before showing it). `code` is the exit
+    code, None when git was not what failed."""
+
+    def __init__(self, message: str = "", code: int | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 class GitTimeout(GitError):
@@ -69,6 +75,52 @@ def git_version(git: str, env: Mapping[str, str]) -> tuple[int, int] | None:
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
+async def _start(argv: Sequence[str], *, env: Mapping[str, str], cwd: Path, piped: bool) -> asyncio.subprocess.Process:
+    """The program in its own process group, so that it can be killed together with its children."""
+    return await asyncio.create_subprocess_exec(
+        *argv,
+        stdin=asyncio.subprocess.PIPE if piped else asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+        env=dict(env),
+        cwd=cwd,
+        start_new_session=True,
+    )
+
+
+async def run_process(
+    argv: Sequence[str],
+    *,
+    env: Mapping[str, str],
+    cwd: Path,
+    stdin: bytes | None,
+    timeout: float,
+    procs: set[asyncio.subprocess.Process] | None = None,
+    what: str = "git",
+) -> bytes:
+    """stdout of `argv`. Raises GitError on a non-zero exit and GitTimeout past `timeout`; the whole process group is
+    killed then, and when the caller is cancelled. `procs` holds the process while it runs; `what` names it in the
+    timeout's message."""
+    running = procs if procs is not None else set()
+    proc = await _start(argv, env=env, cwd=cwd, piped=stdin is not None)
+    running.add(proc)
+    try:
+        try:
+            out, err = await asyncio.wait_for(proc.communicate(stdin), timeout)
+        except TimeoutError:
+            await kill_group(proc)
+            raise GitTimeout(f"{what} took longer than {timeout:g} s") from None
+        except BaseException:
+            await asyncio.shield(kill_group(proc))
+            raise
+    finally:
+        running.discard(proc)
+    if proc.returncode != 0:
+        text = err.decode("utf-8", "replace").strip()[:STDERR_LIMIT]
+        raise GitError(text or f"git exited with {proc.returncode}", proc.returncode)
+    return out
+
+
 class GitRunner:
     def __init__(
         self,
@@ -101,32 +153,15 @@ class GitRunner:
         ]  # fmt: skip
         self._procs: set[asyncio.subprocess.Process] = set()
 
-    async def _spawn(
-        self,
-        args: Sequence[str],
-        *,
-        piped: bool,
-        tree: bool,
-        work: Path | None,
-        options: Sequence[str],
-        index: Path | None = None,
-    ) -> asyncio.subprocess.Process:
+    def _command(
+        self, args: Sequence[str], *, tree: bool, work: Path | None, options: Sequence[str], index: Path | None = None
+    ) -> tuple[list[str], dict[str, str], Path]:
+        """The argv, environment and current folder of `git <args>`."""
         folder = work or self._workspace
         env = {**self._env, "GIT_WORK_TREE": str(folder)} if tree else dict(self._env)
         if index is not None:
             env["GIT_INDEX_FILE"] = str(index)
-        return await asyncio.create_subprocess_exec(
-            self._git,
-            *self._options,
-            *options,
-            *args,
-            stdin=asyncio.subprocess.PIPE if piped else asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=env,
-            cwd=folder,
-            start_new_session=True,
-        )
+        return [self._git, *self._options, *options, *args], env, folder
 
     async def run(
         self,
@@ -141,23 +176,9 @@ class GitRunner:
         """stdout of `git <args>`, with `work` (default: the workspace) as work tree and current folder. Raises
         GitError on a non-zero exit and GitTimeout (group killed) past `timeout`. `index`: an index file other than the
         shadow repository's own."""
-        proc = await self._spawn(args, piped=stdin is not None, tree=tree, work=work, options=options, index=index)
-        self._procs.add(proc)
-        try:
-            try:
-                out, err = await asyncio.wait_for(proc.communicate(stdin), timeout)
-            except TimeoutError:
-                await kill_group(proc)
-                raise GitTimeout(f"git {args[0] if args else ''} took longer than {timeout:g} s") from None
-            except BaseException:
-                await asyncio.shield(kill_group(proc))
-                raise
-        finally:
-            self._procs.discard(proc)
-        if proc.returncode != 0:
-            text = err.decode("utf-8", "replace").strip()[:STDERR_LIMIT]
-            raise GitError(text or f"git exited with {proc.returncode}")
-        return out
+        argv, env, folder = self._command(args, tree=tree, work=work, options=options, index=index)
+        what = f"git {args[0] if args else ''}"
+        return await run_process(argv, env=env, cwd=folder, stdin=stdin, timeout=timeout, procs=self._procs, what=what)
 
     async def stream(
         self,
@@ -169,7 +190,8 @@ class GitRunner:
     ) -> T:
         """Like `run`, but stdout goes through `consume` as it arrives instead of being collected, so the caller keeps
         only what it needs of a large output. Same errors; the group is killed when `consume` raises."""
-        proc = await self._spawn(args, piped=True, tree=tree, work=None, options=())
+        argv, env, folder = self._command(args, tree=tree, work=None, options=())
+        proc = await _start(argv, env=env, cwd=folder, piped=True)
         self._procs.add(proc)
         assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
         stdin_pipe, stdout_pipe, stderr_pipe = proc.stdin, proc.stdout, proc.stderr
@@ -206,7 +228,7 @@ class GitRunner:
             self._procs.discard(proc)
         if proc.returncode != 0:
             text = err.decode("utf-8", "replace").strip()[:STDERR_LIMIT]
-            raise GitError(text or f"git exited with {proc.returncode}")
+            raise GitError(text or f"git exited with {proc.returncode}", proc.returncode)
         return result
 
     def kill_all(self) -> None:

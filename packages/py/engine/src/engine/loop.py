@@ -105,7 +105,8 @@ from engine.todo import INTERRUPTED, NOT_COMPLETED, SKIPPED, TodoItem, active, c
 from engine.tools.lsp import LspTool
 from engine.tools.shell import run_command
 from engine.tools.skill import SkillTool
-from engine.turn_diff import DiffItem, FileDiff, TurnDiff, build_diff, load_file
+from engine.turn_diff import ChangeSet, DiffItem, FileDiff, TurnDiff, build_diff, load_file
+from engine.uncommitted import Uncommitted, load_uncommitted, read_uncommitted
 from engine.undo import (
     NOTHING_TO_UNDO,
     SNAPSHOT_FILE_LIMIT,
@@ -1121,8 +1122,19 @@ class Agent:
         """Is the turn `diff` was built from still the newest one? False after a newer turn, an undo or a reset."""
         return self._undo.peek() is diff.turn
 
-    async def load_diff_file(self, diff: TurnDiff, item: DiffItem) -> FileDiff:
+    async def uncommitted(self) -> Uncommitted:
+        """The workspace's files that differ from the last commit. Raises AgentBusy while a turn or an undo runs, and
+        NotAvailable when there is no repository git can read."""
+        if self._busy:
+            raise AgentBusy("a turn is already running")
+        return await read_uncommitted(self.ctx.workspace, guard_of(self.ctx).paths)
+
+    async def load_diff_file(self, diff: ChangeSet, item: DiffItem) -> FileDiff:
         """The diff of one file of `diff`, read now."""
+        if isinstance(diff, Uncommitted):
+            return await load_uncommitted(diff, item, guard_of(self.ctx).paths)
+        if not isinstance(diff, TurnDiff):
+            raise TypeError(f"no loader for {type(diff).__name__}")
         return await load_file(diff, item)
 
     async def undo(self, emit: EventSink) -> str | None:

@@ -251,7 +251,7 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/fork` | Copy this session's records into a new session (title suffix ` (fork)`, cut to 200 characters), switch to the copy and leave the original unchanged (not in `--shared`) |
 | `/undo` | Undo the last turn (files and `bash`/terminal changes in the workspace); repeat to go further back |
 | `/redo` | Bring back the turn the last `/undo` took: its files, its messages and its place in the transcript (so `/undo` removes it again); repeat to go forward. Local sessions only, this run only. It refuses, naming up to 5 files and changing nothing, when a file it would write was edited since the undo, and a step over 64 MiB (8 MiB per file) of file content cannot be redone. A new prompt, a `!command`, `/compact`, `/new`, switching or forking a session, and a restart clear what could be redone. A redo is saved as a `redo` record in the session file, so a resumed session shows the redone turn (a version without redo ignores the record, so such a file replays wrongly there after a later `/undo`). A file edited between the check and the write is skipped and left as the undo left it, and says so. A redone turn is not registered again for cross-session overlap protection (the per-file check still applies) |
-| `/diff` | Show what the last turn changed |
+| `/diff` | Show what the last turn changed, or everything that isn't committed (see [Reviewing changes](#reviewing-changes)) |
 | `/copy` | Copy the last finished reply, as its Markdown source, also during a turn |
 | `/queue [text]` | Send `text` as its own turn once the running one has ended (also `ctrl+n`); bare takes the waiting messages back into the box |
 | `/compact` | Shrink the context (also automatic) |
@@ -293,6 +293,25 @@ The view follows the newest text until you scroll up; then it stays where you ar
 `ctrl+f` opens the find bar. It looks in your messages, the replies (their Markdown source, so `**bold** text` does not match "bold text"), notices and tool calls, ignoring case, and shows the position and number of matching entries, counted from the oldest. `Up` goes to an older match and `Down` to a newer one; a folded tool call that matches inside opens. With nothing typed, `Up` and `Down` step through your own messages. `Enter` closes the bar and stays; `Esc` closes it and goes back to where you were. Neither interrupts the turn.
 
 `/copy`, `ctrl+y` in the find bar and `ctrl+c` on a selection copy text (at most 1 MB). On macOS in a local terminal it goes through `pbcopy`. Everywhere else, also over SSH, it is sent to the terminal as an OSC 52 sequence: the terminal (and tmux, with `set -g set-clipboard on`) must allow it, and the app cannot know whether it did. The keys are `chat.page_up`, `chat.page_down`, `chat.bottom`, `chat.find` and `chat.copy_found` in `tui.keys`.
+
+#### Reviewing changes
+
+`/diff` opens a read-only viewer with a file list and the diff of the selected file. It has two sources, and `d` switches between them:
+
+- **Last turn**: what the turn that `/undo` would undo changed.
+- **Uncommitted**: every file in the workspace that differs from the last commit, whatever is staged, including new files that git doesn't ignore. It is read again on each switch.
+
+It opens on Last turn, or on Uncommitted when that turn changed no files or there is none, for example after a restart. `/diff` is refused while a turn runs.
+
+The repository is only read: nothing in it changes, no program it names (filters, hooks, external diffs) runs, and nothing is fetched. So some files are listed without a diff:
+
+- Protected files, such as `.env`, are never opened. One counts as changed when its size or time differs from what git recorded.
+- Files with a git filter (such as Git LFS), `ident` or `working-tree-encoding` are judged the same way and marked `uses a git filter: not compared`.
+- Files over 1 MiB, and committed content that a partial clone doesn't have.
+
+A file whose size and times are the ones git recorded isn't read again. The contents of the others are compared for at most 10 seconds. Files not reached by then aren't listed as changed: the list ends with `N files not checked`. Your own git config is read for `core.excludesFile` and `core.autocrlf`, but an attributes file named there (`core.attributesFile`) is not.
+
+Submodules and nested repositories aren't listed. Uncommitted needs git and a repository, isn't available in `--shared` sessions, and doesn't work in a repository with a split index, because git changes that index when it reads it. The key is `viewer.source` in `tui.keys`.
 
 #### Queuing a message
 

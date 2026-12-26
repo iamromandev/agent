@@ -35,7 +35,8 @@ from engine.mode import Mode
 from engine.session import LoadedSession, SessionInfo
 from engine.session.ulid import new_ulid
 from engine.todo import TodoItem
-from engine.turn_diff import DiffItem, FileDiff, TurnDiff
+from engine.turn_diff import ChangeSet, DiffItem, FileDiff, TurnDiff
+from engine.uncommitted import NotAvailable, Uncommitted
 from engine.undo import UndoTurn
 from engine.usage import UsageSummary
 from engine.wire import models as wm
@@ -655,7 +656,10 @@ class RemotePort:
 
         return _shaped(build)
 
-    async def diff_file(self, diff: TurnDiff, item: DiffItem) -> FileDiff:
+    async def uncommitted(self) -> Uncommitted:
+        raise NotAvailable("Uncommitted changes are not shown in --shared")  # the app never asks: see `local`
+
+    async def diff_file(self, diff: ChangeSet, item: DiffItem) -> FileDiff:
         index = next((n for n, i in enumerate(diff.items) if i is item), -1)  # the daemon finds the file by its place
         data = await self._http().diff_file(self._session_id, index)
         return _shaped(
