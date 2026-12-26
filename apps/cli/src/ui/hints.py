@@ -25,6 +25,7 @@ IDLE = (
     Entry(None, "enter", "send"),
     Entry("input.newline", "", "newline"),
     Entry("app.mode", "", "mode"),
+    Entry("chat.find", "", "find"),
     Entry(None, "/", "commands"),
     Entry(None, "@", "files"),
     Entry("app.terminal", "", "terminal"),
@@ -39,6 +40,12 @@ SUGGESTIONS = (  # the keys an open list takes are the mode and interrupt keys
     Entry(None, "↑↓", "select"),
     Entry("app.mode", "", "complete"),
     Entry("app.interrupt", "", "close"),
+)
+FIND = (  # the bar's own keys are fixed
+    Entry(None, "↑↓", "older/newer"),
+    Entry(None, "enter", "stay"),
+    Entry(None, "esc", "back"),
+    Entry("chat.copy_found", "", "copy"),
 )
 TERMINAL = (Entry("app.terminal", "", "chat"), Entry(TABS, "", TABS))
 
@@ -67,16 +74,30 @@ def _render(entry: Entry, keymap: Keymap) -> str | None:
 
 
 def hint_text(
-    *, busy: bool, popup_open: bool, terminal_focused: bool, has_terminals: bool, keymap: Keymap = DEFAULT
+    *,
+    busy: bool,
+    popup_open: bool,
+    terminal_focused: bool,
+    has_terminals: bool,
+    keymap: Keymap = DEFAULT,
+    below: bool = False,
+    finding: bool = False,
 ) -> str:
-    """Precedence: terminal focused, suggestion list open, busy, idle. Without terminals the terminal entries are
+    """Precedence: terminal focused, find bar focused, suggestion list open, busy, idle. Without terminals the terminal entries are
     left out and a focused terminal (impossible then) falls through to the next state."""
     if terminal_focused and has_terminals:
         entries = TERMINAL
+    elif finding:
+        entries = FIND
     elif popup_open:
         entries = SUGGESTIONS
     else:
         entries = BUSY if busy else IDLE
+    terminal = entries is TERMINAL
     if not has_terminals:
         entries = tuple(e for e in entries if e.action != "app.terminal")
-    return SEP.join(text for e in entries if (text := _render(e, keymap)) is not None)
+    shown = [text for e in entries if (text := _render(e, keymap)) is not None]
+    if below and not terminal:
+        keys = "/".join(_shown(k) for k in keymap.keys_for("chat.bottom"))
+        shown.insert(0, f"↓ new below · {keys}" if keys else "↓ new below")
+    return SEP.join(shown)

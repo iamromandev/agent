@@ -18,8 +18,9 @@ from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
 
 from src.ui import StartChoice
 from src.ui.app import AgentApp
-from src.ui.remote import NOT_SHARED, RemotePort
+from src.ui.remote import NOT_SHARED, Reconnected, RemotePort
 from src.ui.widgets.chat_input import ChatInput
+from src.ui.widgets.find_bar import FindBar
 from src.ui.widgets.queue_panel import QueuePanel
 from src.ui.widgets.transcript import NoticeEntry, UserEntry
 from tests.ui.conftest import type_and_send, until
@@ -52,6 +53,11 @@ async def test_esc_interrupts_the_daemons_turn(serve) -> None:
         host = served.daemon.host(session_id)
         await until(pilot, lambda: not host.turn_active)
         await until(pilot, lambda: any("interrupted" in t for t in notices(app)))
+        await pilot.press("ctrl+f")
+        assert app.query_one(FindBar).display
+        assert isinstance(app.port, RemotePort)
+        await app._on_port_event(Reconnected(await app.port.switch_to(session_id)))  # the daemon's redraw
+        assert not app.query_one(FindBar).display
 
 
 async def _exited(app: AgentApp) -> None:

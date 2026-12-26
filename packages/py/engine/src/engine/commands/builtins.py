@@ -7,6 +7,7 @@ BUILTINS: dict[str, str] = {
     "help": "this help",
     "new": "new session",
     "clear": "new session",
+    "copy": "copy the last reply",
     "sessions": "switch session",
     "rename": "name this session (/rename <title>)",
     "fork": "fork this session into a new one",

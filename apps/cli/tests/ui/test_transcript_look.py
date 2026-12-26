@@ -6,12 +6,14 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from rich.syntax import Syntax
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.pilot import Pilot
 from textual.widget import Widget
 from textual.widgets import Static
 
+from src.ui.styles import diff_text
 from src.ui.widgets.transcript import AssistantEntry, GutterMark, Transcript, UserEntry
 
 
@@ -93,3 +95,19 @@ async def test_only_the_last_block_of_a_streaming_reply_is_newest(tail: str) -> 
             (entry,) = pilot.app.query(AssistantEntry)
             flags = [c.has_class("newest") for c in entry.children]
             assert flags == [False] * (len(flags) - 1) + [True]
+
+
+async def test_a_diff_takes_as_many_rows_as_rich_drew_for_it() -> None:
+    # Bug caught: `diff_text` adds a blank row to a body without a final newline, or drops one of several.
+    bodies = ["", "+a\n-b", "+a\n-b\n", "+a\n-b\n\n\n"]
+
+    class Both(App[None]):
+        def compose(self) -> ComposeResult:
+            for body in bodies:
+                yield Static(Syntax(body, "diff", theme="ansi_dark", word_wrap=True))
+                yield Static(diff_text(body, True))
+
+    app = Both()
+    async with app.run_test(size=(80, 40)):
+        heights = [widget.size.height for widget in app.query(Static)]
+        assert heights[1::2] == heights[0::2]

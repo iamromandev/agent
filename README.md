@@ -252,6 +252,7 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/undo` | Undo the last turn (files and `bash`/terminal changes in the workspace); repeat to go further back |
 | `/redo` | Bring back the turn the last `/undo` took: its files, its messages and its place in the transcript (so `/undo` removes it again); repeat to go forward. Local sessions only, this run only. It refuses, naming up to 5 files and changing nothing, when a file it would write was edited since the undo, and a step over 64 MiB (8 MiB per file) of file content cannot be redone. A new prompt, a `!command`, `/compact`, `/new`, switching or forking a session, and a restart clear what could be redone. A redo is saved as a `redo` record in the session file, so a resumed session shows the redone turn (a version without redo ignores the record, so such a file replays wrongly there after a later `/undo`). A file edited between the check and the write is skipped and left as the undo left it, and says so. A redone turn is not registered again for cross-session overlap protection (the per-file check still applies) |
 | `/diff` | Show what the last turn changed |
+| `/copy` | Copy the last finished reply, as its Markdown source, also during a turn |
 | `/compact` | Shrink the context (also automatic) |
 | `/usage` | Token totals, model calls and speed for the session; input tokens also show how many came from a provider's prompt cache |
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
@@ -266,7 +267,11 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `Tab` | Cycle `BUILD → EDITS → PLAN` (accept-edits mode, shown as `EDITS`, runs `write`, `edit` and `multi_edit` inside the workspace without asking, except `.agent/settings.json`, `.agent/mcp.json`, `.agent/commands`, `.agent/skills`, `.agent/agents`, anything under `.git/` and the agent's own config, data and sessions folders, which still ask (names compared case-insensitively); plan mode hides `write`, `edit`, `multi_edit`, terminals and MCP tools, and skips allow rules) |
 | `Enter` during a turn | Add the message to the running turn, to correct or extend it without stopping it. It waits above the input until the tool calls of the current reply have finished, then goes to the model with their results (several messages go together, as one). `@path`, pasted images, custom commands and `UserPromptSubmit` hooks work as in any message; if a hook blocks it, the turn goes on and the text is back in the box when the turn ends. `Esc` before it is delivered interrupts the turn and gives the text back. A message the turn has no further use for starts the next turn, or comes back to the box when the turn failed or reached the step limit. `/undo` takes the turn and the messages added to it as one step. During `/init` and `/compact` a message waits until they end. Also works in `--shared` sessions, from any attached client |
 | `Esc` | Interrupt the running turn |
-| `ctrl+c` | Interrupt, or quit when idle |
+| `ctrl+c` | Copy the selected text (conversation, box or dialog) and clear the selection; with nothing selected, interrupt, or quit when idle |
+| `PageUp`, `PageDown` | Scroll the conversation by a page (the box keeps its text and cursor) |
+| `ctrl+end` | Go to the newest text and follow it again |
+| `ctrl+f` | Find in the conversation |
+| `ctrl+y` | In the find bar, copy the current entry |
 | `!command` | Run a shell command yourself, with no model turn and no approval dialog (you typed it). Only the first character counts: a message that starts with `!` is always a command, and a bare `!` does nothing. A `bash` deny rule still blocks it and so does plan mode (a notice says so, nothing runs and the text stays in the box); allow rules and grants are not used. It runs like the `bash` tool (workspace, no stdin, the same environment filter, `bash_timeout`, the same output limits) and `Esc` cancels it. The output is redacted, then shown and saved as one ordinary user message (`I ran a shell command:`, `$ <command>`, `(exit <n>)`, `(timed out)` or `(cancelled)`, then the output) that the model sees on its next turn and a resumed session shows. It is one `/undo` step: `/undo` reverts its file changes and removes the message, and the box gets `!command` back. The `bash` `PreToolUse` and `PostToolUse` hooks run for it as for a model `bash` call (same trust rules): a hook that blocks it is treated like a deny rule (a notice, nothing runs, the text stays in the box), and a `PostToolUse` hook's context is added, redacted, to the saved message. Refused while a turn runs, and in `--shared` sessions (nothing is sent to the daemon) |
 | `Up` / `Down` | On the first row of the box, recall the previous prompt of this folder; on the last row while recalling, go to the next one, and past the newest back to what you had typed. On other rows they move the cursor. While the `/` or `@` list is open they move in the list |
 | `ctrl+g` | Edit the box's text in `$VISUAL`, else `$EDITOR` |
@@ -278,6 +283,14 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `ctrl+w` | Close an exited terminal tab |
 
 The model can use the terminal pane too: `term_start` and `term_stop` (both need approval) start and stop long-running processes, and `term_read` reads their output. Every terminal is stopped when the agent quits.
+
+#### Reading a long session
+
+The view follows the newest text until you scroll up; then it stays where you are, also while a turn runs, and the line under the box says when there is something new below. Scrolling to the bottom, `ctrl+end` or sending a message follows again.
+
+`ctrl+f` opens the find bar. It looks in your messages, the replies (their Markdown source, so `**bold** text` does not match "bold text"), notices and tool calls, ignoring case, and shows the position and number of matching entries, counted from the oldest. `Up` goes to an older match and `Down` to a newer one; a folded tool call that matches inside opens. With nothing typed, `Up` and `Down` step through your own messages. `Enter` closes the bar and stays; `Esc` closes it and goes back to where you were. Neither interrupts the turn.
+
+`/copy`, `ctrl+y` in the find bar and `ctrl+c` on a selection copy text (at most 1 MB). On macOS in a local terminal it goes through `pbcopy`. Everywhere else, also over SSH, it is sent to the terminal as an OSC 52 sequence: the terminal (and tmux, with `set -g set-clipboard on`) must allow it, and the app cannot know whether it did. The keys are `chat.page_up`, `chat.page_down`, `chat.bottom`, `chat.find` and `chat.copy_found` in `tui.keys`.
 
 #### Prompt history
 
