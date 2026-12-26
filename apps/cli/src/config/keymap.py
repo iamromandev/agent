@@ -122,6 +122,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("dialog.close", ("escape", "q"), "close"),
     Action("viewer.page_up", ("pageup",), "scroll up"),
     Action("viewer.page_down", ("pagedown",), "scroll down"),
+    Action("viewer.source", ("d",), "source"),  # after the older ones: a key the user gave to one of them stays there
 )
 
 

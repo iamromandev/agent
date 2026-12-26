@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 
 from rich.text import Text
 from textual.timer import Timer
@@ -21,6 +22,12 @@ class KeyHints(Static, can_focus=False):
         self.message: str | None = None  # a short message that stands in for the keys
         self._keys = ""
         self._timer: Timer | None = None
+        self._waits: list[str] = []  # what is waited for, the newest last
+
+    @property
+    def news(self) -> bool:
+        """Is something else than the keys shown?"""
+        return self.message is not None or bool(self._waits)
 
     def show(self, text: str) -> None:
         self._keys = text
@@ -40,6 +47,18 @@ class KeyHints(Static, can_focus=False):
         self._timer = self.set_timer(seconds, back)
         self._draw()
 
+    @contextmanager
+    def waiting(self, text: str) -> Generator[None]:
+        """Show `text` instead of the keys while the block runs, however it ends."""
+        self._waits.append(text)
+        self._draw()
+        try:
+            yield
+        finally:
+            self._waits.remove(text)
+            self._draw()
+
     def _draw(self) -> None:
-        self.plain = self._keys if self.message is None else self.message
+        keys = self._waits[-1] if self._waits else self._keys
+        self.plain = keys if self.message is None else self.message
         self.update(Text(self.plain, no_wrap=True, overflow="ellipsis"))

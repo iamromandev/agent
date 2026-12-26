@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -12,9 +13,10 @@ from sdk.tools.base import ToolContext
 
 from engine.approval import Choice, Decision
 from engine.events import AgentEvent, Notice
-from engine.loop import Agent
+from engine.loop import Agent, AgentBusy
 from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from engine.tools import default_tools
+from engine.uncommitted import NotAvailable
 
 ONCE = Decision(Choice.ONCE)
 
@@ -96,6 +98,22 @@ async def test_diff_lists_both_files_of_a_multi_edit_turn_without_checkpoints(ct
     diff = await agent.last_turn_diff()
 
     assert diff is not None and [item.path for item in diff.items] == ["a.py", "b.py"]
+
+
+async def test_uncommitted_changes_are_refused_while_a_turn_runs(ctx: ToolContext) -> None:
+    # Bug caught: files read for the viewer while the turn is changing them (no repository here: read, it says so).
+    gate = Gate()
+    agent, _ = make_agent(ctx, [reply(gate, TextDelta("done"))])
+    turn = asyncio.create_task(agent.run_turn("go", Events()))
+    await gate.reached.wait()
+
+    with pytest.raises(AgentBusy):
+        await agent.uncommitted()
+
+    gate.release.set()
+    await turn
+    with pytest.raises(NotAvailable):
+        await agent.uncommitted()
 
 
 async def test_undo_after_a_failed_write_restores_the_file_written_before_it(

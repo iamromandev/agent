@@ -115,6 +115,23 @@ async def test_a_remapped_close_key_closes_diff_usage_and_the_approval_dialog_an
         await until(pilot, lambda: not isinstance(app.screen, UsageScreen))
 
 
+async def test_a_remapped_source_key_switches_the_diff_viewer_and_keys_lists_it(make_app: AppFactory, repo: Path) -> None:
+    # Bug caught: the viewer keeping its own `d`, or its action missing from the table `/keys` prints.
+    (repo / "a.py").write_text("changed\n")
+    app = make_app([], keymap=build_keymap({"viewer.source": ["f6"]}, None))
+    async with app.run_test() as pilot:
+        await type_and_send(pilot, "/keys")
+        await until(pilot, lambda: any("viewer.source  f6 (global)" in n for n in _notices(app)))
+        await type_and_send(pilot, "/diff")
+        await until(pilot, lambda: "Uncommitted · 1 file" in _screen_text(app))
+        assert "f6 source" in _screen_text(app)
+        await pilot.press("d")
+        await pilot.pause(0.1)
+        assert "Uncommitted · 1 file" in _screen_text(app)
+        await pilot.press("f6")
+        await until(pilot, lambda: "Last turn · 0 files" in _screen_text(app))
+
+
 # AC19: /keys
 
 

@@ -67,7 +67,8 @@ from engine.session import (
 )
 from engine.session.records import CHOSEN_TITLE_LIMIT, clean_title, model_notice
 from engine.session.store import UNTITLED
-from engine.turn_diff import DiffItem, FileDiff, TurnDiff
+from engine.turn_diff import ChangeSet, DiffItem, FileDiff, TurnDiff
+from engine.uncommitted import Uncommitted
 
 TASKS_APPLY_RUNNING = "a /tasks apply is running"
 # Turns of different sessions run at once; only a model switch (the provider is shared) waits for the others.
@@ -1143,12 +1144,15 @@ class SessionHost:
             notices.append(("warn", f"Model saved for the run only: {escape(str(error))}"))
         return ModelSwitch(notices, target, window)
 
-    # the last turn's diff
+    # the last turn's diff, and the uncommitted changes
 
     async def diff_list(self) -> TurnDiff | None:
         return await self.agent.last_turn_diff()
 
-    async def diff_file(self, diff: TurnDiff, item: DiffItem) -> FileDiff:
+    async def uncommitted(self) -> Uncommitted:
+        return await self.agent.uncommitted()
+
+    async def diff_file(self, diff: ChangeSet, item: DiffItem) -> FileDiff:
         return await self.agent.load_diff_file(diff, item)
 
     # life cycle

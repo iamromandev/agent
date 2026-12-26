@@ -85,7 +85,8 @@ from engine.tasks.runner import format_item
 from engine.tasks.worktree import KeptCopy, WorktreeError, WorktreeStore
 from engine.terminal.manager import TerminalError, TerminalManager
 from engine.trust import TrustAsk, TrustOutcome, apply_trust
-from engine.turn_diff import BANNER, NO_FILES, NOTHING
+from engine.turn_diff import BANNER, NO_FILES, NOTHING, TurnDiff
+from engine.uncommitted import NotAvailable, Uncommitted
 from engine.usage import summary
 from engine.wire import models as wm
 from sdk.events import ToolProgress
@@ -526,7 +527,7 @@ class AgentApp(App[None]):
         try:
             hints = self.query_one(KeyHints)
             # A low window drops the line, but not while it has news.
-            hints.display = rows >= MIN_ROWS or self.query_one(Transcript).below or hints.message is not None
+            hints.display = rows >= MIN_ROWS or self.query_one(Transcript).below or hints.news
         except NoMatches:
             return
 
@@ -2737,6 +2738,7 @@ class AgentApp(App[None]):
     async def _diff(self) -> None:
         """Build the change set off the UI path, then open the viewer (or say why not)."""
         transcript = self.query_one(Transcript)
+        hints = self.query_one(KeyHints)
         try:
             diff = await self.port.diff_list()
         except AgentBusy:
@@ -2745,21 +2747,47 @@ class AgentApp(App[None]):
         except Exception as error:
             await transcript.add_notice("error", f"Could not build the diff: {escape(str(error)[:200])}")
             return
-        if diff is None:
-            await transcript.add_notice("info", NOTHING)
-            return
-        if not diff.items:
-            await transcript.add_notice("info", NO_FILES)
-            if diff.fallback:
-                await transcript.add_notice("warn", BANNER)
-            return
+        uncommitted: Uncommitted | None = None
+        if diff is None or not diff.items:  # nothing of the last turn to show: the uncommitted changes, if any
+            try:
+                if self.port.local:
+                    with hints.waiting("reading uncommitted changes…"):
+                        self._apply_height(self.size.height)
+                        uncommitted = await self.port.uncommitted()
+            except NotAvailable:
+                pass
+            except AgentBusy:
+                await transcript.add_notice("warn", self._busy_text("/diff"))
+                return
+            except Exception as error:
+                await transcript.add_notice("error", f"Could not build the diff: {escape(str(error)[:200])}")
+                return
+            finally:
+                self._apply_height(self.size.height)
+            if uncommitted is None:
+                await self._no_diff(diff)
+                return
+            if not uncommitted.items and not uncommitted.unchecked:
+                await transcript.add_notice("info", f"{NOTHING}: no uncommitted changes")
+                return
         # Keys and messages were handled while the list was built: look again, with no await before the push.
         if (reason := self.port.refusal("/diff")) is not None:
             await transcript.add_notice("warn", reason)
             return
-        if not self.port.is_current_diff(diff):  # a newer turn, an undo or a reset: this is not the turn to show
+        if diff is not None and not self.port.is_current_diff(diff):  # a newer turn, an undo or a reset: this is not the turn to show
             return
-        await self.push_screen(DiffScreen(diff, self.port.diff_file))
+        read = self.port.uncommitted if self.port.local else None
+        await self.push_screen(DiffScreen(diff, self.port.diff_file, uncommitted=uncommitted, read_uncommitted=read))
+
+    async def _no_diff(self, diff: TurnDiff | None) -> None:
+        """Say why `/diff` has nothing to show where there is no repository to compare with."""
+        transcript = self.query_one(Transcript)
+        if diff is None:
+            await transcript.add_notice("info", NOTHING)
+            return
+        await transcript.add_notice("info", NO_FILES)
+        if diff.fallback:
+            await transcript.add_notice("warn", BANNER)
 
     async def _undo_command(self) -> None:
         transcript = self.query_one(Transcript)

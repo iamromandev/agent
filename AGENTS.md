@@ -77,7 +77,7 @@ In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli` or `hooks`.
   `pytest_plugins = ["engine.testing.plugin"]`, block it, and also give each test its own data and config folders. A
   loopback test server must register its port in `LOCAL_TEST_PORTS`.
 - Never call real models or downloads from tests. Use the fakes in `engine.testing` and `sdk.testing` instead.
-- Keep the engine suite under 450 tests, the CLI suite under 300 and every other suite under 200. Add cases to a
+- Keep the engine suite under 500 tests, the CLI suite under 350 and every other suite under 200. Add cases to a
   parametrized test instead of writing new near-identical tests.
 - CI only lints and type-checks, so run the covering tests while you work and `make test` before committing.
 
@@ -102,6 +102,7 @@ In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli` or `hooks`.
 - Language servers run like hooks: project servers start only after the user trusts `.agent/settings.json` (and global ones after the global config is trusted), and navigation must never start an untrusted or withdrawn one. Never start one in `--shared`, `agent run` or a subagent.
 - Project instruction URLs share project trust: fetch them only while `.agent/settings.json` is trusted, list each in the trust prompt, and drop their text when the config watch sees the file change.
 - Checkpoints and tasks use a separate shadow repo. Never let them touch the user's own git repository.
+- `/diff` reads the user's repository only through `packages/py/engine/src/engine/uncommitted.py`. Never use `git diff` or `git status` for it: they run the repository's own filter programs.
 
 ## Destructive commands
 

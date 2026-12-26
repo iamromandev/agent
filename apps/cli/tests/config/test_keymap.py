@@ -58,6 +58,14 @@ def _no_shared_key(km) -> None:
             seen[(_scope(action.id), key)] = action.id
 
 
+def test_a_key_the_user_gave_to_another_viewer_action_stays_with_it() -> None:
+    # Bug caught: the new default `d` of the diff viewer's source taking over a key from the user's settings.
+    km = build_keymap({"viewer.page_down": ["d"]}, None)
+    assert keys(km, "viewer.page_down") == ("d",) and keys(km, "viewer.source") == ()
+    assert build_keymap(None, None).keys_for("viewer.source") == ("d",)
+    _no_shared_key(km)
+
+
 def test_quit_on_escape_falls_back_to_its_free_default() -> None:
     km = build_keymap({"app.quit": ["escape"]}, None)
     assert keys(km, "app.interrupt") == ("escape",) and keys(km, "app.quit") == ("ctrl+c",)
