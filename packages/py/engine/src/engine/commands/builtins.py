@@ -8,6 +8,7 @@ BUILTINS: dict[str, str] = {
     "new": "new session",
     "clear": "new session",
     "copy": "copy the last reply",
+    "queue": "send a message after this turn (/queue <text>), or take the waiting ones back",
     "sessions": "switch session",
     "rename": "name this session (/rename <title>)",
     "fork": "fork this session into a new one",

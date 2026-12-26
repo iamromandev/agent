@@ -33,6 +33,7 @@ IDLE = (
 BUSY = (
     Entry("app.interrupt", "", "interrupt"),
     Entry(None, "enter", "add to turn"),
+    Entry("input.queue", "", "queue"),
     Entry("app.mode", "", "mode"),
     Entry("app.terminal", "", "terminal"),
 )

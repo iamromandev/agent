@@ -65,9 +65,17 @@ class ChatInput(TextArea):
         Binding("ctrl+j,shift+enter", "newline", "New line", show=False, id="input.newline"),
         Binding("ctrl+v", "paste_image", "Paste", show=False, id="input.paste_image"),
         Binding("ctrl+g", "open_editor", "Editor", show=False, id="input.editor"),
+        Binding("ctrl+n", "queue_later", "Queue", show=False, id="input.queue"),
     ]
 
     class Submitted(Message):
+        def __init__(self, text: str) -> None:
+            super().__init__()
+            self.text = text
+
+    class QueueLater(Message):
+        """The queue key: the box's text (which left the box, unless it is blank) waits until the turn has ended."""
+
         def __init__(self, text: str) -> None:
             super().__init__()
             self.text = text
@@ -141,6 +149,12 @@ class ChatInput(TextArea):
 
     def action_open_editor(self) -> None:
         self.post_message(self.OpenEditor())
+
+    def action_queue_later(self) -> None:
+        text = self.text
+        if text.strip():
+            self.clear()  # at once, as Enter does: a repeated key must not hold it twice
+        self.post_message(self.QueueLater(text))
 
     def action_newline(self) -> None:
         self.insert("\n")

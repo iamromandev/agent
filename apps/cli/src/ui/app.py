@@ -119,6 +119,7 @@ from src.ui import NEW, StartChoice, copy, editor, notify
 from src.ui.find import Cursor, matches
 from src.ui.hints import MIN_ROWS, hint_text
 from src.ui.history import PromptHistory
+from src.ui.later import Later
 from src.ui.remote import NOT_SHARED, DaemonGone, Reconnected, RemotePort
 from src.ui.screens.apply_tasks import ApplyTasksScreen
 from src.ui.screens.approval import ApprovalScreen
@@ -201,9 +202,10 @@ def help_text(keymap: Keymap) -> str:
         f"{keys('chat.find')} find in the conversation (Up / Down older / newer match, with nothing typed your own messages; Enter stay, Esc back, "
         f"{keys('chat.copy_found')} copy the entry) · /copy copy the last reply · "
     )
+    later = f"/queue <text> or {keys('input.queue')} send a message after this turn (/queue alone takes the waiting ones back; so does an interrupt) · "
     return (
         f"Enter send · {keys('input.newline')} new line · {keys('input.paste_image')} paste an image (macOS) · Up / Down recall earlier prompts (on the first / last row) · {keys('input.editor')} or /editor [text] edit the prompt in $EDITOR · {keys('app.interrupt')} on an empty input clears pasted images · {keys('app.mode')} switch BUILD/PLAN · Enter during a turn adds the message to it after the running tool calls ({keys('app.interrupt')} before that puts it back) · {keys('app.interrupt')} interrupt · "
-        f"{keys('app.quit')} copy the selected text, and with none interrupt (quit when idle) · " + scrolling +
+        f"{keys('app.quit')} copy the selected text, and with none interrupt (quit when idle) · " + later + scrolling +
         f"{keys('app.terminal')} terminal pane (show, hide, back to chat) · "
         f"{keys('app.focus_chat')} back to chat · {keys('terminal.prev_tab')} / {keys('terminal.next_tab')} switch terminal tab (these four work inside a terminal too) · "
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
@@ -237,6 +239,8 @@ TASKS_USAGE = "usage: /tasks [apply <id> | discard <id|all>]"
 TASKS_APPLY_USAGE = "usage: /tasks apply <id>"
 SHELL_LOCAL_ONLY = "! commands only work in local sessions (not with --shared)"
 SHELL_RUNNING = "a ! command is running"
+QUEUE_PLAIN = "only a plain message can be queued, not a / or ! command"
+QUEUE_IMAGES = "a message with pasted images cannot be queued"
 NOTIFY_AFTER = 10.0  # seconds a turn must have run for its end to notify
 NOTIFY_GAP = 1.0  # asks that open at once share one notification
 TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
@@ -377,6 +381,10 @@ class AgentApp(App[None]):
         self._notified = float("-inf")
         self._closing_tabs: set[str] = set()  # terminals whose tab is being closed (they are being stopped)
         self._platform = sys.platform  # how the clipboard is reached; tests replace it
+        self.later = Later()  # messages held until the running job has ended, sent one by one (`_send_later`)
+        self._later_due = False  # a job ended normally: the first held message goes next
+        self._job_failed = False  # the app's own job (a `!command`, `/tasks apply`) did not end well; read by its outcome
+        self._later_stop = False  # the user interrupted the running job: however it ends, nothing held is sent
         self._find_bar = FindBar()
         self._find_cursor: Cursor[Entry] = Cursor()
         self._find_view: object = None  # the view from before the bar opened
@@ -1292,6 +1300,7 @@ class AgentApp(App[None]):
                 return False
             self._pending.clear()
             self._show_pending()
+            self._give_back_later()
             await self._close_stale_dialogs()
             await self._show_snapshot(snapshot)
             await transcript.add_notice("info", f'Resumed "{info.title}" ({info.message_count} messages)')
@@ -1317,6 +1326,7 @@ class AgentApp(App[None]):
         self.query_one(TodoPanel).show(self.port.todos)
         self._pending.clear()  # pasted images belong to the old session
         self._show_pending()
+        self._give_back_later()  # and so do the held messages
         status = self.query_one(StatusBar)
         status.mode = self.port.mode
         status.pending_mode = False
@@ -1740,7 +1750,7 @@ class AgentApp(App[None]):
     def action_interrupt_or_quit(self) -> None:
         if self._take_selection():
             return
-        if self.port.turn_active or self.port.session_starting:
+        if self.port.turn_active or self.port.session_starting or self._later_due:
             self.interrupt_turn()
         else:
             self.exit()
@@ -1749,6 +1759,10 @@ class AgentApp(App[None]):
         host = self.port
         if host.undoing:  # an undo is not a turn: there is nothing to cancel, and its guard must stay up
             return
+        if host.queueing or host.workflow_active:
+            self._later_stop = True  # also when the job is done and only its outcome is still on the way
+        elif self._later_due:
+            self._give_back_later()
         if self._pending and not host.turn_active and not host.switching and self._input_empty():
             self._pending.clear()  # Esc on an empty input: only the pasted images go
             self._show_pending()
@@ -1880,7 +1894,85 @@ class AgentApp(App[None]):
 
     def _show_queue(self) -> None:
         with contextlib.suppress(NoMatches):  # gone when the app is shutting down
-            self.query_one(QueuePanel).show(self.port.queue_entries)
+            self.query_one(QueuePanel).show(self.port.queue_entries, self.later.entries)
+
+    async def _queue_later(self, text: str) -> str | None:
+        """Hold `text` until the running job has ended; with nothing running, send it like Enter. The reason when it
+        cannot be held (the caller puts what was typed back in the box)."""
+        if text.strip().startswith("/") or text.startswith("!"):
+            return QUEUE_PLAIN
+        if not (self.port.queueing or self.port.workflow_active):
+            if (reason := self.port.message_refusal()) is not None:  # an undo or a session load: no outcome would send it
+                return reason
+            if not self.later.entries:  # else it goes behind those about to be sent
+                await self._submit(text, text)
+                return None
+        if self._pending:
+            return QUEUE_IMAGES
+        self.later.add(text)
+        self._show_queue()
+        return None
+
+    async def on_chat_input_queue_later(self, event: ChatInput.QueueLater) -> None:
+        self.prompts.add(event.text)
+        await self._queue_command(event.text, event.text, key=True)
+
+    async def _queue_command(self, text: str, typed: str, key: bool = False) -> None:
+        """`/queue <text>` and its key; `typed` is what left the box. A bare `/queue` takes the held messages back."""
+        if not text.strip():
+            if not key and self._give_back_later():
+                return
+            key_names = " or ".join(self.keymap.keys_for("input.queue"))
+            reason: str | None = "usage: /queue <text>" + (f" (or {key_names} on the box's text)" if key_names else "")
+            reason += " sends it after this turn; /queue alone takes the waiting ones back"
+        elif (reason := await self._queue_later(text)) is not None:
+            self._restore_draft(typed)
+        if reason is not None:
+            await self.query_one(Transcript).add_notice("warn", reason)
+
+    def _give_back_later(self) -> bool:
+        """Everything held goes back in the box, above what was typed since. False when nothing was held."""
+        self._later_due = self._later_stop = False
+        text = self.later.take()
+        if text is None:
+            return False
+        self._restore_draft(text)
+        self._show_queue()
+        return True
+
+    async def _send_later(self) -> None:
+        """Send the first held message as a turn of its own, once a job ended normally. It counts as held until the
+        session accepted it. In a shared session this runs as a message of the app, like keys and commands, so
+        none of them comes in between; the stream's events do."""
+        port = self.port
+        if not self._later_due or self._shutting_down:
+            return
+        if port.queueing or port.workflow_active or port.queue_entries or (text := self.later.first) is None:
+            self._later_due = False  # another job runs, or is about to with the waiting messages: its end decides
+            return
+        reason = port.message_refusal()  # a session is loading: nothing would try again when it is done
+        accepted: SendResult | None = None
+        if reason is None:
+            self._later_due = False  # before the call: this turn's own end may come before the answer
+            self.later.sending = True
+            try:
+                # No pasted images: those waiting now are for a message typed since.
+                result = await port.send_message(text, draft=text, pasted=())
+            except Exception as exc:
+                reason = f"could not send the queued message: {_reason(exc)}"
+            else:
+                if result.status in ("started", "queued"):
+                    accepted = result
+                else:
+                    reason = result.reason or "the queued message was not accepted"
+        if accepted is None:
+            self.later.sending = False
+            self._give_back_later()
+            await self.query_one(Transcript).add_notice("warn", reason or "")
+            return
+        self.later.sent()
+        self._show_queue()
+        self._sent(accepted, follow=False)
 
     def _apply_outcome(self, outcome: TurnOutcome) -> None:
         """Every turn, compaction and client job (`/tasks apply`) ends here: after a `done` end the host sent the queue as one turn (busy
@@ -1888,11 +1980,20 @@ class AgentApp(App[None]):
         could not take goes back in both cases. The host holds its claim until this has run (`outcome_applied`), so a
         message sent before cannot start a turn the old text then lands on."""
         started = False
+        # A client's job (a `!command`, `/tasks apply`) reports no status: the app, which ran it, knows how it went.
+        failed, self._job_failed = self._job_failed, False
+        normal = outcome.status == "done" or (outcome.kind == "workflow" and outcome.status is None and not failed)
+        if self._later_stop or outcome.interrupted_by or not normal:
+            stop = self._later_stop and outcome.continued  # the Esc is for the turn that goes on
+            self._give_back_later()  # first: what the session gives back goes above it
+            self._later_stop = stop
+        elif not outcome.continued:
+            self._later_due = self.later.first is not None
         with contextlib.suppress(NoMatches):  # gone when the app is shutting down
             self.query_one(Transcript).close_turn()
         if (back := outcome.restore_for(self.port.client_id)) is not None:  # only what this client sent
             self._restore_draft(back)
-        if not outcome.continued:
+        if not outcome.continued:  # when it starts a turn, that turn's end decides about the held messages
             started = self.port.outcome_applied(outcome.ack)  # a message queued meanwhile is sent now
         self._refresh_hints()
         taken = self._untake(outcome.turn)
@@ -2019,8 +2120,9 @@ class AgentApp(App[None]):
 
             await self._run_with_events(work)
         finally:
+            recorded = len(agent.history) > before
             with contextlib.suppress(Exception):
-                if len(agent.history) > before:  # recorded: one undo step, one transcript turn
+                if recorded:  # whatever its exit code: one undo step, one transcript turn
                     transcript.end_turn(token)
                     self.query_one(StatusBar).used = self.port.estimate()
                     self.query_one(StatusBar).estimated = True
@@ -2028,6 +2130,7 @@ class AgentApp(App[None]):
                     if token:
                         await uninterrupted(transcript.remove_turn(token))
                     self._restore_draft(text)
+            self._job_failed = not recorded
             self.host.end_turn()
             with contextlib.suppress(Exception):
                 await uninterrupted(self.host.bus.drained())
@@ -2060,13 +2163,14 @@ class AgentApp(App[None]):
         never sends."""
         return self._sent(self._local().send(text, label=label, init=init, draft=draft))
 
-    def _sent(self, result: SendResult) -> SendResult:
-        if result.status in ("started", "queued"):  # the user's own message: back to the newest text
+    def _sent(self, result: SendResult, follow: bool = True) -> SendResult:
+        """`follow` False: the app sent it by itself, so the user's view stays where it is."""
+        if follow and result.status in ("started", "queued"):  # the user's own message: back to the newest text
             self.query_one(Transcript).to_bottom()
         if result.status == "started":
             self._refresh_hints()
             self._cancel_diff()
-            self.query_one(StatusBar).busy = True
+            self.query_one(StatusBar).busy = self.port.turn_active  # a daemon's turn may have ended before its answer came
         elif result.status == "queued":
             self._show_queue()
         return result
@@ -2114,6 +2218,8 @@ class AgentApp(App[None]):
                 await transcript.add_notice("info", info.agents_summary(self.agents))
             case "/copy":
                 await self._copy_command(rest)
+            case "/queue":
+                await self._queue_command(rest.strip(), original)
             case "/quit":
                 self.exit()
             case "/sessions":
@@ -2141,6 +2247,7 @@ class AgentApp(App[None]):
                     self.query_one(TodoPanel).show(self.port.todos)
                     self._pending.clear()  # pasted images belong to the old session
                     self._show_pending()
+                    self._give_back_later()
                     self._cancel_diff()
                     self._close_find()
                     await transcript.clear_all()
@@ -2472,11 +2579,13 @@ class AgentApp(App[None]):
     async def _tasks_apply_job(self, store: WorktreeStore, kept: KeptCopy, text: str) -> None:
         self.host.job_entered()
         store.begin_call()  # no discard of this copy meanwhile
+        ended_well = False
         try:
 
             async def work(emit: EventSink) -> None:
+                nonlocal ended_well
                 try:
-                    await self._tasks_apply_body(store, kept, text, emit)
+                    ended_well = await self._tasks_apply_body(store, kept, text, emit)
                 except asyncio.CancelledError:
                     emit(Notice("warn", f"apply of {escape_display(kept.wt.id)} cancelled"))
                     raise
@@ -2490,28 +2599,30 @@ class AgentApp(App[None]):
             await self._run_with_events(work)
         finally:
             store.end_call()
+            self._job_failed = not ended_well
             self.host.end_turn()
             with contextlib.suppress(Exception):
                 await uninterrupted(self.host.bus.drained())
 
-    async def _tasks_apply_body(self, store: WorktreeStore, kept: KeptCopy, text: str, emit: EventSink) -> None:
+    async def _tasks_apply_body(self, store: WorktreeStore, kept: KeptCopy, text: str, emit: EventSink) -> bool:
+        """True when files were applied or the user chose to apply nothing; False when it could not be done."""
         wt, end = kept.wt, kept.end
         if end is None:
             emit(Notice("warn", f"cannot apply {escape_display(wt.id)}: it has no end snapshot"))
-            return
+            return False
         try:
             items = await store.diff(wt, end)
         except WorktreeError as exc:
             emit(Notice("warn", f"cannot apply {escape_display(wt.id)}: {exc}"))
-            return
+            return False
         job = ApplyJob(wt.job or 1, wt.id, " ".join(wt.description.split())[:80], kept.status, tuple(format_item(i) for i in items))
         chosen = await self._ask_apply(ApplyRequest((job,)))
         if wt.id not in chosen:
             emit(Notice("info", f"nothing applied from {escape_display(wt.id)}"))
-            return
+            return True
         if self.port.mode is Mode.PLAN:  # Tab while the dialog was open
             emit(Notice("warn", "/tasks apply needs build or edits mode — press Tab to switch"))
-            return
+            return False
         ctx = self.agent.ctx
         async with self.agent.operation(text, emit) as op:  # one undo unit, with the turn checkpoints
             try:
@@ -2521,9 +2632,10 @@ class AgentApp(App[None]):
             except WorktreeError as exc:
                 op.keep = False
                 emit(Notice("warn", f"not applied: {exc}"))
-                return
+                return False
             op.keep = bool(report.applied)
         emit(Notice("info" if report.applied else "warn", render_applied(wt.id, report, job.number)))
+        return bool(report.applied)
 
     async def _ask_apply(self, request: ApplyRequest) -> tuple[str, ...]:
         """The apply dialog for one copy (nothing ticked; Esc and Skip choose nothing)."""
@@ -2730,6 +2842,12 @@ class AgentApp(App[None]):
         except Exception as exc:  # one bad event must not drop the ones behind it
             with contextlib.suppress(Exception):
                 await self.query_one(Transcript).add_notice("error", f"Display error: {exc}")
+        # After every event, not just an outcome: in a shared session another client's message may be waiting then.
+        if self._later_due:
+            if self.shared:
+                self.call_later(self._send_later)
+            else:
+                await self._send_later()  # with no await before it is sent: nothing can start in between
 
     async def _on_host_event(self, event: object) -> None:
         match event:
@@ -2778,6 +2896,7 @@ class AgentApp(App[None]):
                 status.model = escape_display(model)
                 status.window = window
             case DaemonGone() as gone:
+                self._give_back_later()  # how the turn ended is not known
                 self.run_worker(self._daemon_gone(gone), group="daemon-gone", exclusive=True, exit_on_error=False)
             case TurnUndone(client) if client != self.port.client_id:  # its own undo already redrew this client
                 transcript = self.query_one(Transcript)
@@ -2785,6 +2904,9 @@ class AgentApp(App[None]):
                 self.query_one(StatusBar).used = self.port.estimate()
                 await transcript.add_notice("info", "the last turn was undone in another client")
             case Reconnected(snapshot):
+                # A redraw means the end was missed, also when another turn runs by now, and it may have been a bad one.
+                if snapshot is not None or not self.port.queueing:
+                    self._give_back_later()
                 if snapshot is not None:  # the gap was too old to replay (or the daemon started over)
                     await self._close_stale_dialogs()
                     await self._show_snapshot(snapshot)

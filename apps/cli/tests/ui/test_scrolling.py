@@ -20,7 +20,7 @@ from src.ui.screens.diff import DiffScreen
 from src.ui.widgets.chat_input import ChatInput
 from src.ui.widgets.find_bar import FindBar
 from src.ui.widgets.key_hints import KeyHints
-from src.ui.widgets.transcript import ToolEntry, Transcript
+from src.ui.widgets.transcript import NoticeEntry, ToolEntry, Transcript
 from tests.ui.conftest import AppFactory, settled, type_and_send, until
 
 
@@ -396,6 +396,43 @@ async def test_a_held_entry_that_shrinks_stays_in_view_and_a_scroll_up_under_way
             await transcript.add_notice("info", "after the scroll")
             await pilot.pause(0.2)
             assert not transcript.at_end() and shown(app) == before, arriving
+
+
+async def test_news_that_is_not_laid_out_yet_stays_news(make_app: AppFactory) -> None:
+    # Bug caught: a check that runs between an addition and its layout sees the old size, takes the view for the end
+    # and drops the hint for good; or it waits for ever for an entry that takes no room.
+    app = make_app()
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settled(app)
+        transcript = app.query_one(Transcript)
+        await fill(app)
+        await following(pilot, transcript)
+        await pilot.press("ctrl+f")
+
+        async def notice() -> None:
+            await transcript.add_notice("info", "news")
+
+        async def words() -> None:
+            await transcript.write_assistant("more words\n\n")
+
+        for add in (notice, words, words):  # an entry, then one that grows
+            for check in (transcript._settle, transcript._note_top, transcript.to_bottom):
+                transcript.to_bottom()
+                await pilot.pause(0.2)
+                assert transcript.at_end() and not transcript.below
+                await add()
+                assert transcript.at_end()  # not laid out yet
+                check()
+                await pilot.pause(0.2)
+                assert not transcript.at_end() and transcript.below, (add.__name__, check.__name__)
+
+        transcript.to_bottom()
+        await pilot.pause(0.2)
+        hidden = NoticeEntry("info", "hidden")
+        hidden.display = False
+        await transcript._add(hidden)
+        transcript._settle()
+        await until(pilot, lambda: not transcript.below)
 
 
 @pytest.mark.parametrize("bar_open", [False, True])

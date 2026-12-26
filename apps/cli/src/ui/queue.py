@@ -11,13 +11,19 @@ SHOWN_LINES = 5
 SHOWN_CHARS = 80
 
 
-def panel_lines(entries: Sequence[Queued]) -> list[str]:
-    """One `<first line>` per entry, at most 5, then `and N more`. Only the shown entries are read."""
+HELD = "after this turn: "
+
+
+def panel_lines(entries: Sequence[Queued], held: Sequence[str] = ()) -> list[str]:
+    """One `<first line>` per entry, then per message held until the turn ends (marked), at most 5, then `and N more`.
+    Only the shown entries are read."""
     lines = []
-    for entry in entries[:SHOWN_LINES]:
-        first, newline, _ = entry.typed.partition("\n")
+    shown = [("", entry.typed) for entry in entries[:SHOWN_LINES]]
+    shown += [(HELD, text) for text in held[: SHOWN_LINES - len(shown)]]
+    for mark, text in shown:
+        first, newline, _ = text.partition("\n")
         cut = len(first) > SHOWN_CHARS or bool(newline)
-        lines.append(escape_display(first[:SHOWN_CHARS]) + ("…" if cut else ""))
-    if len(entries) > SHOWN_LINES:
-        lines.append(f"and {len(entries) - SHOWN_LINES} more")
+        lines.append(mark + escape_display(first[:SHOWN_CHARS]) + ("…" if cut else ""))
+    if (more := len(entries) + len(held) - len(shown)) > 0:
+        lines.append(f"and {more} more")
     return lines

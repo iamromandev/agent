@@ -28,14 +28,15 @@ class QueuePanel(Static):
         super().__init__(id=id, markup=False)
         self.plain = ""  # what is drawn, as text (for tests and for the empty case)
 
-    def show(self, entries: Sequence[Queued]) -> None:
-        if not entries:
+    def show(self, entries: Sequence[Queued], held: Sequence[str] = ()) -> None:
+        """`entries` wait to join the turn; `held` are sent after it."""
+        if not entries and not held:
             self.plain = ""
             self.border_title = ""
             self.display = False
             return
-        text = Text("\n".join(panel_lines(entries)), style="dim", no_wrap=True, overflow="ellipsis")
+        text = Text("\n".join(panel_lines(entries, held)), style="dim", no_wrap=True, overflow="ellipsis")
         self.plain = text.plain
         self.update(text)
-        self.border_title = f" queued {len(entries)} "
+        self.border_title = f" queued {len(entries) + len(held)} "
         self.display = True

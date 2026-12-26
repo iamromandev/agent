@@ -188,6 +188,57 @@ async def test_a_message_sent_mid_turn_is_drawn_and_undone_the_same_in_both_clie
             await until(pilot_b, lambda: _entries(b) == [])
 
 
+async def test_a_held_message_waits_for_another_clients_turn_and_is_only_its_owners(serve) -> None:
+    # Bug caught: A's held message joins the turn B started first, whether B's message was waiting or came in the
+    # instant A's turn ended; it is stuck after that turn; or B sees it as its own (AC16).
+    gates = [Gate() for _ in range(4)]
+    served = await serve([[g, *REPLY] for g in gates] + [REPLY])
+    a = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
+    async with a.run_test() as pilot_a:
+        session_id = await _open(a, pilot_a)
+        b = AgentApp(RemotePort(served.socket, served.workspace, client_id="B"), start=StartChoice("resume", session_id))
+        async with b.run_test() as pilot_b:
+            await _open(b, pilot_b)
+
+            async def hold(text: str) -> None:
+                a.query_one(ChatInput).load_text(text)
+                await pilot_a.press("ctrl+n")
+                await until(pilot_a, lambda: a.later.entries == (text,))
+
+            await type_and_send(pilot_a, "go")
+            await asyncio.wait_for(gates[0].reached.wait(), 5)
+            await hold("mine")
+            await type_and_send(pilot_b, "theirs")
+            await until(pilot_a, lambda: a.query_one(QueuePanel).plain == "theirs\nafter this turn: mine")
+            assert b.query_one(QueuePanel).plain == "theirs"
+            gates[0].release.set()
+            await asyncio.wait_for(gates[1].reached.wait(), 5)
+            await until(pilot_a, lambda: "theirs" in _entries(a))
+            assert a.later.entries == ("mine",) and "mine" not in _entries(b)
+            gates[1].release.set()
+            await asyncio.wait_for(gates[2].reached.wait(), 5)
+            await until(pilot_b, lambda: _entries(b)[-1] == "mine")
+
+            await hold("mine too")
+            due: list[object] = []
+            later = a.call_later
+            a.call_later = lambda callback, *args, **kwargs: bool(due.append(callback)) or True  # ty: ignore[invalid-assignment]
+            gates[2].release.set()
+            await until(pilot_b, lambda: bool(due) and not b.port.turn_active)
+            await type_and_send(pilot_b, "first")
+            await asyncio.wait_for(gates[3].reached.wait(), 5)
+            await until(pilot_a, lambda: "first" in _entries(a))
+            a.call_later = later  # ty: ignore[invalid-assignment]
+            later(due[0])  # ty: ignore[invalid-argument-type]
+            await pilot_a.pause(0.1)
+            assert a.later.entries == ("mine too",) and a.query_one(ChatInput).text == ""
+            assert not a._later_due  # the end of that turn decides
+            gates[3].release.set()
+            await until(pilot_a, lambda: _entries(a)[-2:] == ["mine too", "AssistantEntry"] and not a.port.turn_active)
+            messages = [e for e in _entries(b) if e != "AssistantEntry"]
+            assert messages == ["go", "theirs", "mine", "first", "mine too"] and b.query_one(ChatInput).text == ""
+
+
 @pytest.mark.parametrize("attached", ["mid-turn", "before the first message is drawn"])
 async def test_a_client_that_attached_during_a_turn_never_drops_a_part_of_it(serve, attached: str) -> None:
     # Bug caught: a steered entry taken for the start of a turn by a client that did not see the turn begin, or that

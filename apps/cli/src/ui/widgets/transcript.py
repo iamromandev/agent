@@ -383,6 +383,8 @@ class Transcript(VerticalScroll):
         self._released = False  # the anchor was let go of; Textual may have taken it back since
         self._finding = False  # the find bar is open: the view stays, also at the end
         self._news = False  # something was added while all was in view: `_settle` sees whether it still is
+        self._unplaced = 0  # refreshes to wait before the end is where the size says: something was just added
+        self._waiting = False  # `_placed` is scheduled
         self._moves = 0  # counts the moves of the view: a reveal that is overtaken is dropped
 
     def on_mount(self) -> None:
@@ -407,7 +409,7 @@ class Transcript(VerticalScroll):
         if self._finding:  # go there and stay: only closing the bar starts following again
             self.scroll_to(y=self.max_scroll_y, animate=False, immediate=True)
             self.hold()
-            self._set_below(False)
+            self._end_in_view()
         else:
             self._follow()
 
@@ -435,12 +437,28 @@ class Transcript(VerticalScroll):
             if self._news:
                 self._set_below(True)
             return
-        if self.max_scroll_y > 0:
-            self._news = False
-        self._set_below(False)
         # `scroll_target_y`: an animated scroll up has not moved yet
         if not self._finding and self.scroll_target_y >= self.max_scroll_y:
             self._follow()
+        else:
+            self._end_in_view()
+
+    def _end_in_view(self) -> None:
+        """A held view shows the end, so nothing is new below it, unless what was just added is not laid out yet: the
+        size is the old one then, and the next refresh tells."""
+        if self._unplaced:
+            if not self._waiting:
+                self._waiting = True
+                self.call_after_refresh(self._placed)
+            return
+        if self.max_scroll_y > 0:
+            self._news = False
+        self._set_below(False)
+
+    def _placed(self) -> None:
+        self._waiting = False
+        self._unplaced = max(self._unplaced - 1, 0)  # counted down: an entry that takes no room never changes the size
+        self._settle()
 
     def on_resize(self) -> None:
         self.call_after_refresh(self._settle)  # after a `_hold` that already waits
@@ -503,7 +521,10 @@ class Transcript(VerticalScroll):
 
     def added(self, entry: Widget) -> None:
         """`entry` appeared or grew: news for the user when it reaches below a view that is not following."""
-        if self.below or (self._top is None and not self._finding):
+        if self._top is None and not self._finding:
+            return
+        self._unplaced = 2
+        if self.below:
             return
         if self.max_scroll_y <= 0:  # all was in view: only the layout shows whether this is below
             self._news = True
@@ -519,9 +540,10 @@ class Transcript(VerticalScroll):
         y = self.scroll_y
         self._top = None
         if self.at_end():
-            self._set_below(False)
             if not self._finding:  # under the find bar the view is held at the end too
+                self._set_below(False)
                 return
+            self._end_in_view()
         self._top = next(((c, c.virtual_region.y - round(y)) for c in self.children if c.virtual_region.bottom > y), None)
 
     def watch_scroll_y(self, old_value: float, new_value: float) -> None:
@@ -540,6 +562,9 @@ class Transcript(VerticalScroll):
 
     def watch_virtual_size(self, old_size: Size, new_size: Size) -> None:
         """Something grew or shrank, maybe above the view: put the top entry back once it is laid out."""
+        self._unplaced = 0  # laid out
+        if self._finding and self._assistant is not None and new_size.height > old_size.height:
+            self._news = True  # a reply's text is drawn some time after `added`: `_settle` sees whether it is in view
         if self._top is not None:
             self.call_after_refresh(self._hold)
         if self._top is not None or self._released:  # not while following: nothing to do per streamed piece
