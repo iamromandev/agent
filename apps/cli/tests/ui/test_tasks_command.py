@@ -11,15 +11,17 @@ from pathlib import Path
 import pytest
 from engine.checkpoints.git import find_git
 from engine.host.session import TASKS_APPLY_RUNNING
-from engine.tasks.worktree import Worktree, WorktreeStore
+from engine.tasks.apply import ApplyReport
+from engine.tasks.worktree import Worktree, WorktreeError, WorktreeStore
 from sdk.guardrails.setup import Guardrails
 from sdk.provider import Done, TextDelta
 from textual.widgets import Button, Static
 
+from src.ui import app as app_module
 from src.ui.screens.apply_tasks import ApplyTasksScreen
 from src.ui.screens.discard_tasks import DiscardTasksScreen
 from src.ui.widgets.chat_input import ChatInput
-from src.ui.widgets.transcript import NoticeEntry
+from src.ui.widgets.transcript import NoticeEntry, UserEntry
 from tests.ui.conftest import AppFactory, settled, type_and_send, until
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
@@ -112,6 +114,46 @@ async def test_a_message_during_a_tasks_apply_is_refused_with_its_text_and_skip_
         assert (ws / "a.txt").read_text() == "a\n"
         assert app.host.send("hello").status == "started"
         await settled(app)
+
+
+async def test_a_message_held_during_an_apply_is_sent_unless_the_apply_failed(
+    make_app: AppFactory, store: WorktreeStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bug caught: a failed apply counts as a normal end, one declined or done counts as a failure, or a failure is
+    # remembered for the next job.
+    wt = await _copy(store)
+    app = make_app([[TextDelta("ok"), Done(1, 1)]] * 2, tasks=store)
+    real = app_module.apply_jobs
+
+    async def crash(*args: object) -> ApplyReport:
+        raise RuntimeError("disk full")
+
+    async def refuse(*args: object) -> ApplyReport:
+        raise WorktreeError("the copy is gone")
+
+    async def nothing(*args: object) -> ApplyReport:
+        return ApplyReport(skipped=[(1, "a.txt", "changed since")])
+
+    async with app.run_test() as pilot:
+        for apply in (crash, refuse, nothing, None, real):  # None: declined in the dialog
+            await _open_apply(app, pilot, wt.id)
+            app.later.add("held")  # the dialog has the keys
+            if apply is None:
+                await pilot.click("#skip")
+            else:
+                monkeypatch.setattr(app_module, "apply_jobs", apply)
+                await pilot.click("#job-1")
+                await pilot.click("#apply")
+            await until(pilot, lambda: app.later.entries == ())
+            await settled(app)
+            chat = app.query_one(ChatInput)
+            sent = [e.text for e in app.query(UserEntry)]
+            if apply in (None, real):
+                assert chat.text == "" and sent[-1:] == ["held"], apply
+            else:
+                assert chat.text == "held" and sent == [], apply
+            chat.clear()
+        assert len([e for e in app.query(UserEntry) if e.text == "held"]) == 2
 
 
 async def test_discard_all_asks_first_cancel_keeps_discard_removes_and_the_first_keys_are_ignored(

@@ -118,6 +118,7 @@ ACTIONS: tuple[Action, ...] = (
     Action("chat.bottom", ("ctrl+end",), "bottom"),
     Action("chat.find", ("ctrl+f",), "find"),
     Action("chat.copy_found", ("ctrl+y",), "copy"),
+    Action("input.queue", ("ctrl+n",), "queue"),
     Action("dialog.close", ("escape", "q"), "close"),
     Action("viewer.page_up", ("pageup",), "scroll up"),
     Action("viewer.page_down", ("pagedown",), "scroll down"),
