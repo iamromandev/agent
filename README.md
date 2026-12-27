@@ -311,7 +311,22 @@ The repository is only read: nothing in it changes, no program it names (filters
 
 A file whose size and times are the ones git recorded isn't read again. The contents of the others are compared for at most 10 seconds. Files not reached by then aren't listed as changed: the list ends with `N files not checked`. Your own git config is read for `core.excludesFile` and `core.autocrlf`, but an attributes file named there (`core.attributesFile`) is not.
 
-Submodules and nested repositories aren't listed. Uncommitted needs git and a repository, isn't available in `--shared` sessions, and doesn't work in a repository with a split index, because git changes that index when it reads it. The key is `viewer.source` in `tui.keys`.
+Submodules and nested repositories aren't listed. Uncommitted needs git and a repository, isn't available in `--shared` sessions, and doesn't work in a repository with a split index, because git changes that index when it reads it.
+
+Every line has its number: the old and the new one, or in the side-by-side view (old on the left, new on the right) its own side's. That view is used when the diff pane is at least 120 columns wide. The list takes at most 30% of the width and 40 columns, and shortens long paths at their start. A selection copies only the text, without numbers or signs, and side by side only the side it started on.
+
+| Key | In the viewer | Action in `tui.keys` |
+|---|---|---|
+| `Up` / `Down` | previous or next file | |
+| `d` | Last turn or Uncommitted | `viewer.source` |
+| `b` | hide or show the file list; while hidden, the header names the file | `viewer.files` |
+| `v` | side by side or unified, until the app closes | `viewer.view` |
+| `]` / `[` | next or previous change | `viewer.next_change`, `viewer.prev_change` |
+| `j` / `k` | a line down or up | `viewer.line_down`, `viewer.line_up` |
+| `Home` / `End` | start or end of the diff | `viewer.top`, `viewer.bottom` |
+| `PageUp` / `PageDown` | a page up or down | `viewer.page_up`, `viewer.page_down` |
+| `Tab` | move between the list and the diff | |
+| `Esc` or `q` | close | `dialog.close` |
 
 #### Queuing a message
 

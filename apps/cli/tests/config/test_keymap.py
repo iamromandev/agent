@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.config.keymap import ACTIONS, _scope, build_keymap
+from src.config.keymap import ACTIONS, _scope, build_keymap, describe
 
 DEFAULTS = {a.id: a.defaults for a in ACTIONS}
 
@@ -63,6 +63,27 @@ def test_a_key_the_user_gave_to_another_viewer_action_stays_with_it() -> None:
     km = build_keymap({"viewer.page_down": ["d"]}, None)
     assert keys(km, "viewer.page_down") == ("d",) and keys(km, "viewer.source") == ()
     assert build_keymap(None, None).keys_for("viewer.source") == ("d",)
+    _no_shared_key(km)
+
+
+LAYOUT_KEYS = {
+    "viewer.files": "b",
+    "viewer.view": "v",
+    "viewer.next_change": "right_square_bracket",
+    "viewer.prev_change": "left_square_bracket",
+    "viewer.line_down": "j",
+    "viewer.line_up": "k",
+    "viewer.top": "home",
+    "viewer.bottom": "end",
+}
+
+
+def test_the_viewers_layout_keys_are_listed_and_give_way_to_a_key_the_user_gave_away() -> None:
+    # Bug caught: a new action missing from `/keys`, or its default taking a key the user's settings already use.
+    listed = describe(build_keymap(None, None)).splitlines()
+    assert all(f"{action}  {key} (default)" in listed for action, key in LAYOUT_KEYS.items())
+    km = build_keymap({"viewer.source": ["j"]}, None)
+    assert keys(km, "viewer.source") == ("j",) and keys(km, "viewer.line_down") == ()
     _no_shared_key(km)
 
 

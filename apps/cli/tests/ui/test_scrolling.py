@@ -12,12 +12,12 @@ from engine.host.events import UserEntry
 from engine.session import TranscriptItem
 from sdk.guardrails.setup import Guardrails
 from sdk.tools.base import Preview, ToolResult
-from textual.containers import VerticalScroll
 from textual.pilot import Pilot
 
 from src.ui.app import AgentApp
 from src.ui.screens.diff import DiffScreen
 from src.ui.widgets.chat_input import ChatInput
+from src.ui.widgets.diff_pane import DiffPane
 from src.ui.widgets.find_bar import FindBar
 from src.ui.widgets.key_hints import KeyHints
 from src.ui.widgets.transcript import NoticeEntry, ToolEntry, Transcript
@@ -163,7 +163,7 @@ async def test_the_scroll_keys_move_the_conversation_and_not_the_box(make_app: A
         chat.load_text("/diff")
         await pilot.press("enter")
         await until(pilot, lambda: isinstance(app.screen, DiffScreen))
-        pane = app.screen.query_one("#pane", VerticalScroll)
+        pane = app.screen.query_one("#pane", DiffPane)
         await until(pilot, lambda: pane.max_scroll_y > 0)
         await pilot.press("pagedown")
         await until(pilot, lambda: pane.scroll_y > 0)
