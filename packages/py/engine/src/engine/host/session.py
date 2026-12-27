@@ -22,7 +22,6 @@ from sdk.models import (
     ModelCatalog,
     ModelInfo,
     installed_name,
-    resolve_window,
     shown_name,
 )
 from sdk.provider import Image, SwitchableProvider
@@ -54,6 +53,7 @@ from engine.mentions import MentionNote, apply_vision, expand_mentions, note_tex
 from engine.permissions.setup import Rules, RuleSavedNotTrusted
 from engine.prompt import build_init_prompt
 from engine.provider.vision import VisionCheck
+from engine.provider.windows import Windows
 from engine.session import (
     FileRecorder,
     LoadedSession,
@@ -104,6 +104,11 @@ async def uninterrupted(work: Awaitable[Any]) -> None:
     task.result()
     if cancel is not None:
         raise cancel
+
+
+def offered(infos: Sequence[ModelInfo]) -> list[ModelInfo]:
+    """The models to choose from: without those whose provider says they can't call tools (they can still be named)."""
+    return [info for info in infos if info.tools is not False]
 
 
 @dataclass(frozen=True)
@@ -166,7 +171,7 @@ class SessionHost:
         provider: SwitchableProvider,
         workspace: Path,
         *,
-        window_cap: int,
+        windows: Windows,
         store: SessionStore | None = None,
         recorder_factory: Callable[[], Recorder] | None = None,
         catalog: ModelCatalog | None = None,
@@ -180,7 +185,7 @@ class SessionHost:
         self.asks = AskBroker(self.bus)
         self.provider = provider
         self.workspace = workspace
-        self.window_cap = window_cap  # AGENT_NUM_CTX: caps every window
+        self.windows = windows  # the context window of each model
         self.remember_model = remember_model  # a model switch is saved in the project's settings file
         self.store = store
         self.recorder_factory: Callable[[], Recorder] = recorder_factory or NullRecorder
@@ -1053,13 +1058,15 @@ class SessionHost:
 
     async def list_models_detailed(self) -> tuple[list[ModelInfo], list[str]]:
         """The models of every backend and one line per provider that could not list (`<name>: could not list models
-        (<reason>)`); with no router the plain listing and no lines. Raises CatalogError when nothing answered."""
+        (<reason>)`); with no router the plain listing and no lines. Models that can't call tools are left out
+        (`offered`). Raises CatalogError when nothing answered."""
         if self.catalog is None:
             raise CatalogError("No model catalog is available")
         listing = getattr(self.catalog, "listing", None)
         if listing is None:
-            return await self.catalog.list(), []
-        return await listing()
+            return offered(await self.catalog.list()), []
+        infos, failures = await listing()
+        return offered(infos), failures
 
     def _backend_label(self, name: str) -> str:
         backend = getattr(self.catalog, "backend_of", None)
@@ -1083,7 +1090,6 @@ class SessionHost:
             return await self._switch_model(name, looked)
 
     async def _switch_model(self, name: str, looked: tuple[int | None, str | None] | None) -> ModelSwitch:
-        notices: list[tuple[Level, str]] = []
         if self.catalog is None:
             return ModelSwitch([("error", "No model catalog is available")])
         try:
@@ -1093,11 +1099,12 @@ class SessionHost:
         except CatalogError as error:
             return ModelSwitch([("error", f"Could not list the installed models: {error}")])
         target = installed_name(name, installed)
-        if target is not None and scoped is not None and target.startswith("ollama/"):
-            target = target.removeprefix("ollama/")  # the router's name for an Ollama model has no prefix
+        canonical: Callable[[str], str] = getattr(self.catalog, "canonical", str)  # a router's: `ollama/x` is `x`
+        if target is not None:
+            target = canonical(target)
         if target is None:
             # a router's Ollama listing also holds `ollama/<name>` for the installed check; each model is shown once
-            shown = [n for n in installed if scoped is None or not n.startswith("ollama/")]
+            shown = [n for n in installed if canonical(n) == n]
             listed = ", ".join(escape_display(n) for n in shown) or "none"
             return ModelSwitch([("error", f"Model {shown_name(name)} is not installed. Installed: {listed}")])
         if installed_name(self.provider.model, installed) == target:
@@ -1117,20 +1124,29 @@ class SessionHost:
                 failed = str(error)
             except TimeoutError:
                 failed = f"{self._backend_label(target)} did not answer within {SHOW_TIMEOUT:g} s"
-        window = resolve_window(length, self.window_cap)
+        warning = None
+        if failed is not None:
+            using = self.windows.fallback(target)
+            warning = f"Could not read the context length of {escape_display(target)}; using {using}: {failed}"
+        return self._use(target, self.windows.resolve(target, length), warning)
+
+    async def use_model(self, target: str, window: int, client: str = LOCAL_CLIENT) -> ModelSwitch:
+        """`switch_model` to a full name with a known window: no server is asked, so it works while Ollama is down."""
+        with self._switch_held(client, "/model") as refused:
+            if refused is not None:
+                return ModelSwitch([("warn", refused)])
+            return self._use(target, window)
+
+    def _use(self, target: str, window: int, warning: str | None = None) -> ModelSwitch:
+        """Switch, tell the agent and remember the choice; `warning` is said after the switch."""
         # Again, as a turn may have started there during the lookups. Nothing from here on awaits, so none can start
         # before the daemon has told every session.
         if self.other_session_busy():
             return ModelSwitch([("warn", OTHER_SESSION)])
         self.provider.switch(target, window)
-        notices.append(("info", model_notice(target, window)))
-        if failed is not None:
-            notices.append(
-                (
-                    "warn",
-                    f"Could not read the context length of {escape_display(target)}; using AGENT_NUM_CTX ({self.window_cap}): {failed}",
-                )
-            )
+        notices: list[tuple[Level, str]] = [("info", model_notice(target, window))]
+        if warning is not None:
+            notices.append(("warn", warning))
         recorded: list[AgentEvent] = []
         self.agent.model_switched(target, window, recorded.append)
         notices.extend((event.level, event.text) for event in recorded if isinstance(event, Notice))

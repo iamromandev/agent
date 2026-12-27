@@ -60,6 +60,7 @@ class FakeOpenAI:
     chat: list[Reply] = field(default_factory=list)
     models: Any = field(default_factory=lambda: {"data": [{"id": "m1", "object": "model"}]})  # None: 404
     models_hang: bool = False
+    replies: dict[str, Reply] = field(default_factory=dict)  # by path, before the answers above (every request)
     port: int = 0
     requests: list[Request] = field(default_factory=list)
     disconnected: threading.Event = field(default_factory=threading.Event)  # a hanging stream saw its client go
@@ -93,7 +94,9 @@ class FakeOpenAI:
             body = None
         path = scope["path"]
         self.requests.append(Request(scope["method"], path, {k.decode().lower(): v.decode() for k, v in scope["headers"]}, body))
-        if path == "/v1/models":
+        if path in self.replies:
+            reply = self.replies[path]
+        elif path == "/v1/models":
             if self.models_hang:
                 await asyncio.sleep(3600)
             reply = status(404, {"error": {"message": "no such route"}}) if self.models is None else status(200, self.models)

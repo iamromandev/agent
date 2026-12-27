@@ -20,13 +20,14 @@ HEADER = "header-value-0123456789"
 
 
 async def test_a_shared_turn_on_a_provider_model_streams_and_leaks_no_secret(serve, tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Bug caught: the daemon still binds to Ollama (no turn), a length lookup misses the provider, or the key or a
-    # resolved header value reaches an event or the snapshot (every client sees both).
+    # Bug caught: the daemon still binds to Ollama (no turn), a length lookup misses the provider, a switch gets
+    # Ollama's window, or the key or a resolved header value reaches an event or the snapshot (every client sees both).
+    monkeypatch.delenv("AGENT_NUM_CTX", raising=False)
     monkeypatch.setenv("FAKE_KEY", KEY)
     monkeypatch.setenv("FAKE_HDR", HEADER)
     ws = tmp_path / "ws"
     ws.mkdir()
-    models = {"data": [{"id": "m1", "context_length": 4321}]}
+    models = {"data": [{"id": "m1", "context_length": 4321}, {"id": "big", "context_length": 200_000}]}
     with serve_openai(chat=[sse("text")], models=models) as fake:
         path = global_settings_path()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,8 +47,10 @@ async def test_a_shared_turn_on_a_provider_model_streams_and_leaks_no_secret(ser
         await stream.until(lambda s: any(m.get("status") == "done" for m in s.of("turn_ended")))
         length = await client.get("/v1/model-length", params={"name": "fake/m1"})
         snapshot = json.dumps(opened["snapshot"])
+        switched = await client.post(f"/v1/sessions/{opened['session_id']}/model", json={"name": "fake/big"})
 
     assert length.json() == {"context_length": 4321}
+    assert switched.json()["window"] == 200_000  # its own length, not Ollama's cap (R18, AC15)
     assert fake.chats()[0]["model"] == "m1"
     assert "".join(m["delta"] for m in stream.of("assistant_text")) == "Hello world"
     assert opened["snapshot"]["model"] == "fake/m1"

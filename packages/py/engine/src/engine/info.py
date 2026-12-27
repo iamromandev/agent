@@ -68,13 +68,15 @@ def memory_summary(memory: MemoryFeature | None) -> str:
 
 
 def _provider_line(spec: ProviderSpec, env: Mapping[str, str]) -> str:
-    """`<name> <shown URL> key: <VAR> (set|not set) models: <N> overrides`; the variable's name, never its value."""
-    if spec.key_env is None:
+    """`<name> <shown URL> [connected ]key: saved|<VAR> (set|not set)|none models: <N> overrides`; never a key."""
+    if spec.saved_key:
+        key = "saved"
+    elif spec.key_env is None:
         key = "none"
     else:
         key = f"{escape_display(spec.key_env)} ({'set' if env.get(spec.key_env) else 'not set'})"
     count = len(spec.models)
-    return f"{escape_display(spec.name)} {spec.shown_url()} key: {key} models: {count} override{'' if count == 1 else 's'}"
+    return f"{escape_display(spec.name)} {spec.shown_url()}{' connected' if spec.connected else ''} key: {key} models: {count} override{'' if count == 1 else 's'}"
 
 
 def providers_summary(setup: ProvidersSetup, env: Mapping[str, str]) -> str:

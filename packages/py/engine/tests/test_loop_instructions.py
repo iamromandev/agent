@@ -113,6 +113,7 @@ async def test_a_new_session_fetches_the_urls_again(tmp_path: Path) -> None:
     # Bug caught: `/new` keeping the first session's fetched text, so an edited page is never picked up without a restart.
     from engine.approval import Approver
     from engine.host.session import SessionHost
+    from engine.provider.windows import Windows
     from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
     from engine.testing.fakes import FakeCatalog
     from engine.tools import default_tools
@@ -132,7 +133,7 @@ async def test_a_new_session_fetches_the_urls_again(tmp_path: Path) -> None:
         return Agent(provider, default_tools(), approver, ToolContext(root, 5.0), 5, recorder=recorder, instruction_sources=sources)
 
     host = SessionHost(
-        factory, provider, root, window_cap=8192, store=SessionStore(sessions, root),
+        factory, provider, root, windows=Windows(8192, True), store=SessionStore(sessions, root),
         recorder_factory=lambda: FileRecorder(workspace_dir(sessions, root), root), catalog=FakeCatalog(["fake"]),
     )
     await sources.fetch_pending(lambda m: None, str)

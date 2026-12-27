@@ -135,12 +135,14 @@ class WatchedSet:
     @classmethod
     def for_run(cls, workspace: Path, env: Mapping[str, str], home: Path) -> WatchedSet:
         """The files and folders a run watches: the project's and the global config (settings, mcp.json, commands,
-        skills, agents), both trust stores and the global marker. Missing ones count (appearing is a
+        skills, agents), both trust stores, the global marker and the connected providers. Missing ones count (appearing is a
         change). Not `.env`: it is not a trust input."""
         project = workspace / ".agent"
         config = _base(env, "XDG_CONFIG_HOME", home / ".config") / "agent"
         data = _base(env, "XDG_DATA_HOME", home / ".local" / "share") / "agent"
-        roots: list[tuple[Path, Area, bool]] = []
+        # `/connect`'s file: where requests and keys go. First, so that what else is hashed never leaves it without a
+        # digest (`MAX_CHECK_HASH_BYTES`): `holds` would then refuse every change of it.
+        roots: list[tuple[Path, Area, bool]] = [(data / "providers.json", "global", False)]
         for folder, area in ((project, "project"), (config, "global")):
             roots.append((folder / "settings.json", area, False))
             roots.append((folder / "mcp.json", area, False))
@@ -486,8 +488,8 @@ def _overlaps(a: Path, b: Path) -> bool:
 
 
 class ConfigWatch:
-    """The baseline and the comparisons. Check points call `check`; the agent's own writes call `accept(paths)` or run
-    inside `own_write(paths)`. Synchronous and cheap (stat only) so it can run between any two steps; safe to call
+    """The baseline and the comparisons. Check points call `check`; the agent's own writes call `accept(paths)`, or run
+    inside `own_write(paths)` or, where only the bytes written count, `own_bytes(path)`. Synchronous and cheap (stat only) so it can run between any two steps; safe to call
     from several threads (one comparison at a time). `on_change` is called outside the lock; a change seen before
     there is one is kept and handed over by `listen`."""
 
@@ -555,14 +557,49 @@ class ConfigWatch:
 
     @contextmanager
     def own_write(self, paths: Iterable[Path]) -> Generator[None]:
-        """Around the agent's own write of `paths`: whatever changed before is checked first (as background), and only
-        what the block wrote to `paths` is accepted afterwards."""
+        """Around the agent's own write of `paths`: whatever changed before is checked first (as background), and what is
+        at `paths` afterwards is accepted, whoever wrote it: a change another process makes to them while the block runs,
+        or before this looks, is adopted too. `own_bytes` leaves no such gap."""
         named = tuple(paths)
         self.check(Cause.background())
         try:
             yield
         finally:
             self.accept(named)
+
+    @contextmanager
+    def own_bytes(self, path: Path) -> Generator[Callable[[bytes], None]]:
+        """Around the agent's own write of one file: the block hands what it wrote to the callable it gets. Whatever
+        changed before is checked first (as background). Afterwards the file is accepted only when it holds exactly those
+        bytes; with other bytes, when nothing was handed over or when the block raised, this is an ordinary background
+        check, which reports a difference like any command's. Not for a `settings.json`, whose hash leaves a key out."""
+        self.check(Cause.background())
+        digest: str | None = None  # never the bytes: they may hold a key
+
+        def wrote(content: bytes) -> None:
+            nonlocal digest
+            digest = hashlib.sha256(content).hexdigest()
+
+        done = False
+        try:
+            yield wrote
+            done = True
+        finally:
+            self._compare(Cause.background(), set(), (path, digest) if done and digest is not None else None)
+
+    def holds(self, path: Path, digest: str | None) -> bool:
+        """Is this what the baseline holds for the file: the sha256 of the bytes that were read, or None when there was no
+        file? For bytes that are about to be used: a file that was changed for that read and put back shows no difference
+        to `check`. Looks at nothing on disk. A path that isn't watched always matches; one whose content the baseline
+        doesn't know (a link, an error, a file too large to hash) never does. Not for a `settings.json`, like `own_bytes`."""
+        with self._lock:
+            key = self._key(path)
+            if key is None:
+                return True
+            entry = self._baseline.get(key)
+        if entry is None or entry.kind == "missing":
+            return digest is None
+        return digest is not None and entry.digest == digest
 
     def watches(self, path: Path) -> bool:
         """Is `path` (or a spelling of it through a resolved parent folder) a watched path?"""
@@ -575,10 +612,16 @@ class ConfigWatch:
                     return root / path.relative_to(base)
         return None
 
-    def _compare(self, cause: Cause, adopt: set[Path]) -> Change | None:
+    def _compare(self, cause: Cause, adopt: set[Path], exact: tuple[Path, str] | None = None) -> Change | None:
+        """`adopt`: watched paths whose state is accepted unseen. `exact`: a path that is accepted too if it is a regular
+        file with this sha256 in the one fingerprint taken here, the one that becomes the baseline."""
         with self._lock:
             before = self._baseline
             now = fingerprint(self._watched, before)
+            if exact is not None and (key := self._key(exact[0])) is not None:
+                entry = now.get(key)
+                if entry is not None and entry.digest == exact[1]:
+                    adopt = {*adopt, key}
             differ = {p for p in before.keys() | now.keys() if p not in before or p not in now or not before[p].same(now[p])}
             adopted = set(adopt)
             for key in adopt:
@@ -614,6 +657,10 @@ class Watch(Protocol):
 
     def own_write(self, paths: Iterable[Path]) -> AbstractContextManager[None]: ...
 
+    def own_bytes(self, path: Path) -> AbstractContextManager[Callable[[bytes], None]]: ...
+
+    def holds(self, path: Path, digest: str | None) -> bool: ...
+
     def watches(self, path: Path) -> bool: ...
 
 
@@ -629,6 +676,13 @@ class NullWatch:
     @contextmanager
     def own_write(self, paths: Iterable[Path]) -> Generator[None]:
         yield
+
+    @contextmanager
+    def own_bytes(self, path: Path) -> Generator[Callable[[bytes], None]]:
+        yield lambda content: None
+
+    def holds(self, path: Path, digest: str | None) -> bool:
+        return True
 
     def watches(self, path: Path) -> bool:
         return False

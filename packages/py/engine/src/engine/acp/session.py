@@ -144,7 +144,7 @@ class AcpSession:
             rt.agent_factory,
             rt.provider,
             rt.root,
-            window_cap=rt.settings.num_ctx,
+            windows=rt.windows,
             store=rt.store,
             recorder_factory=lambda: FileRecorder(folder, rt.root, session_id=new_ulid()),
             catalog=rt.catalog,

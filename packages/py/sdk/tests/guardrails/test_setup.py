@@ -28,3 +28,14 @@ def test_redact_preview_of_a_huge_diff_does_not_leave_the_start_of_a_token_at_th
 
     assert shown is not None
     assert "ghp_" not in shown.body
+
+
+def test_a_fixed_protected_path_does_not_depend_on_the_settings(tmp_path: Path) -> None:
+    # Bug caught: a setting unprotects the agent's own key file, or the listing counts it as one of the user's patterns.
+    folder = tmp_path / "data [1]"
+    guard = prepare(
+        tmp_path / "ws", {"guardrails": {"protected": ["mine.txt"]}}, None, {}, home=tmp_path / "home",
+        protected=[f"{str(folder).replace('[', '[[]')}/keys.json"],
+    )  # fmt: skip
+    assert guard.paths.is_protected(folder / "keys.json") and not guard.paths.is_protected(folder / "other.json")
+    assert guard.paths.extra_count == 1

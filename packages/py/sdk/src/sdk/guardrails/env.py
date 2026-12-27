@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 SECRET_NAME = re.compile(r"(TOKEN|SECRET|PASSWORD|PASSWD|APIKEY|CREDENTIAL)|(_KEY|_KEY_ID)$|^AWS_", re.IGNORECASE)
 AWS_KEEP = frozenset({"AWS_REGION", "AWS_DEFAULT_REGION", "AWS_PROFILE"})
@@ -17,6 +18,12 @@ class EnvFilter:
         self._keep = frozenset(name for name in keep if not name.endswith("*"))
         self._keep_prefixes = tuple(name[:-1] for name in keep if name.endswith("*"))
         self._extra = frozenset(name.upper() for name in extra)
+
+    def also(self, names: Collection[str]) -> EnvFilter:
+        """This filter with more `extra` names (a provider connected during the run)."""
+        new = copy.copy(self)
+        new._extra = self._extra | {name.upper() for name in names}
+        return new
 
     def _kept(self, upper: str) -> bool:
         return upper in self._keep or upper in AWS_KEEP or upper.startswith(self._keep_prefixes)

@@ -27,7 +27,7 @@ from engine.compaction import turn_starts
 from engine.host.asks import answer_from_wire
 from engine.host.events import TurnOutcome
 from engine.host.port import SendResult
-from engine.host.session import SessionHost
+from engine.host.session import SessionHost, offered
 from engine.host.wire import encode
 from engine.mode import Mode
 from engine.server.daemon import Daemon, OpenFailed, SessionLockedElsewhere
@@ -429,9 +429,10 @@ def build_app(daemon: Daemon) -> ASGIApp:
             else:
                 listing = getattr(catalog, "listing", None)
                 infos, failures = await listing() if listing is not None else (await catalog.list(), [])
+                infos = offered(infos)
         except CatalogError as exc:
             raise ApiError(502, str(exc)) from None
-        rows = [asdict(i) for i in infos]
+        rows = [{key: value for key, value in asdict(i).items() if key != "tools"} for i in infos]  # not on the wire
         if request.query_params.get("detailed") == "1":  # opt-in: the plain answer stays an array for older clients
             return JSONResponse({"models": rows, "failures": [daemon.redact(f) for f in failures]})
         return JSONResponse(rows)

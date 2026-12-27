@@ -30,7 +30,7 @@ from engine.events import (
     UsageUpdate,
 )
 from engine.mode import Mode
-from engine.task import AGENT_REPORT_HEADER, NO_REPORT, REPORT_HEADER
+from engine.task import AGENT_REPORT_HEADER, NO_REPORT, REPORT_HEADER, child_provider
 from engine.tasks.apply import ApplyReport, ChosenJob, apply_jobs
 from engine.tasks.serial import SerialApprover
 from engine.tasks.worktree import Worktree, WorktreeError, WorktreeStore
@@ -374,10 +374,7 @@ class TasksTool(Tool):
         outcome.worktree = wt
         outcome.status = "running"
         tick()
-        provider = parent.provider
-        pin = getattr(provider, "pinned", None)
-        if defn is not None and defn.resolved_model and defn.resolved_model != provider.model and pin is not None:
-            provider = pin(defn.resolved_model)
+        provider = await child_provider(parent, defn)
         role = ROLE if defn is None else f"{defn.prompt}\n\n{ROLE}"
         child = Agent(
             provider,
@@ -400,6 +397,7 @@ class TasksTool(Tool):
             instruction_sources=parent.instruction_sources,  # project entries resolve against the child's own worktree
             role="task",
             vision=parent.vision,
+            windows=parent.windows,
             rules=parent.rules,
             watch=parent.watch,
             hooks=parent.hooks,

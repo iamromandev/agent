@@ -21,6 +21,7 @@ from engine.hooks.setup import Hooks
 from engine.host.events import QueueChanged, TurnOutcome, UserEntry
 from engine.host.session import SessionHost
 from engine.instructions import config_dir
+from engine.provider.windows import Windows
 from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
 from engine.testing.fakes import FakeCatalog, Gate, ScriptedProvider, exit_run, ok_run
 from engine.testing.helpers import assert_calls_answered
@@ -88,7 +89,7 @@ def _host(
         factory,
         provider,
         root,
-        window_cap=8192,
+        windows=Windows(8192, True),
         store=SessionStore(sessions, root),
         recorder_factory=lambda: FileRecorder(workspace_dir(sessions, root), root),
         catalog=FakeCatalog(list(models)),

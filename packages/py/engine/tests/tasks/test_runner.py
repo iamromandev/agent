@@ -24,13 +24,14 @@ from sdk.provider import (
 )
 from sdk.tools.base import ToolContext
 
-from engine.agents.loader import Agents
+from engine.agents.loader import AgentDef, Agents
 from engine.approval import ApprovalRequest, Approver, Choice, Decision
 from engine.checkpoints.git import find_git
 from engine.checkpoints.store import CheckpointStore
 from engine.hooks.setup import Hooks
 from engine.instruction_settings import InstructionSources
 from engine.loop import Agent
+from engine.provider.windows import Windows
 from engine.tasks.runner import TasksTool
 from engine.tasks.worktree import WorktreeStore
 from engine.testing.fakes import ChoosingApprover, MemoryRecorder, ScriptedProvider
@@ -54,6 +55,11 @@ class JobProvider(ScriptedProvider):
         self.reached = asyncio.Event()
         self.child_tools: list[tuple[str, ...]] = []  # the tool names each child request offered
         self.results: list[str] = []  # the tool results the children saw
+        self.pins: list[tuple[str, int | None]] = []  # the model and window of each pinned child
+
+    def pinned(self, model: str, window: int | None = None) -> JobProvider:
+        self.pins.append((model, window))
+        return self
 
     async def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
         user = next(m.content for m in messages if m.role == "user")
@@ -201,8 +207,12 @@ async def test_a_job_agent_gets_the_parents_instruction_sources_and_its_own_work
             children.append(self)
 
     monkeypatch.setattr(engine.loop, "Agent", Spy)
-    agent, _, _, _ = _world(tmp_path, repo, [_job("look")], ChoosingApprover(), instruction_sources=sources)
+    own = AgentDef("w", "d", "You work.", None, None, "small", "project", Path("/x/w.md"))
+    jobs = [{**_job("look"), "agent": "w"}]
+    agent, provider, _, _ = _world(tmp_path, repo, jobs, ChoosingApprover(), agents=Agents({"w": own}, ()), instruction_sources=sources)
+    agent.windows = Windows(8192, False, lambda name: name == "fake")
     await agent.run_turn("go", lambda e: None)
+    assert provider.pins == [("small", 8192)]  # not the hosted parent's window (R18)
     assert [c.instruction_sources for c in children] == [sources]
     assert children[0].ctx.workspace != repo
 

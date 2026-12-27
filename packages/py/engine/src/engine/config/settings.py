@@ -17,7 +17,7 @@ class Settings(BaseSettings):
 
     ollama_url: Annotated[str, Field(default="http://localhost:11434", description="Base URL of the Ollama server")]
     model: Annotated[str, Field(default="qwen2.5:7b-instruct", description="Ollama model used by the agent")]
-    num_ctx: Annotated[int, Field(default=8192, gt=0, description="Context window requested from Ollama, in tokens")]
+    num_ctx: Annotated[int, Field(default=8192, gt=0, description="Largest context window, in tokens; hosted models only when set")]
     bash_timeout: Annotated[
         float, Field(default=120.0, gt=0, description="Seconds before a bash tool call is killed")
     ]

@@ -11,7 +11,7 @@ import os
 import sys
 import tempfile
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -41,8 +41,11 @@ if TYPE_CHECKING:
     from engine.mcp.setup import McpSetup
     from engine.memory.feature import MemoryFeature
     from engine.permissions.setup import PermissionSetup
-    from engine.provider.config import ProvidersSetup
+    from engine.provider.config import ProviderSpec, ProvidersSetup
+    from engine.provider.connect import Connections
+    from engine.provider.connected import Connected
     from engine.provider.vision import VisionCheck
+    from engine.provider.windows import Windows
     from engine.questions import Questions
     from engine.session import Recorder, SessionStore
     from engine.skills.loader import Skills
@@ -103,6 +106,7 @@ class Runtime:
     agents: Agents
     catalog: ModelCatalog
     vision: VisionCheck  # shared by the app, the daemon and the agents: one answer per model
+    windows: Windows  # the context window of each model
     config_watch: ConfigWatch  # the agent's own config and trust files, checked around every command
     config_guard: ConfigGuard  # what happens on a change; its `listeners` hear the warning text
     global_held: bool  # the global marker was set at launch: global allow rules, hooks and servers wait for trust
@@ -112,7 +116,8 @@ class Runtime:
     close: Callable[[], Awaitable[None]]
     paste: PasteFolder
     tasks: WorktreeStore | None = None  # private copies for the `tasks` tool: the app in a git repository only
-    providers: ProvidersSetup = field(default_factory=_no_providers)  # the global `providers` key, read once at launch
+    providers: ProvidersSetup = field(default_factory=_no_providers)  # the global `providers` key and what `/connect` saved, at launch
+    connections: Connections | None = None  # what `/connect` changes during the run (None with an injected provider)
     web: WebTools | None = None  # `web_fetch` and `web_search`: their clients are closed with the run
     memory: MemoryFeature | None = None  # the `memory` tool, `/memory` and the prompt index (the app and the daemon; None: off)
     lsp: LspHub | None = None  # language servers behind write/edit results (the app only; None: off)
@@ -250,11 +255,22 @@ def build_runtime(
     from engine.permissions import setup as permission_setup
     from engine.permissions.config import global_settings_path, project_settings_path
     from engine.provider.config import OLLAMA, load_providers
+    from engine.provider.connect import Connections
+    from engine.provider.connected import (
+        STORE_NAME,
+        ConnectedStore,
+        StoreRefused,
+        connected_store_path,
+        protected_patterns,
+        with_saved_keys,
+    )
+    from engine.provider.keys import SavedKey
     from engine.provider.names import route, unknown_prefix
     from engine.provider.ollama import OllamaProvider
     from engine.provider.openai import OpenAICatalog, OpenAIProvider
     from engine.provider.router import RoutedCatalog, RoutedProvider
     from engine.provider.vision import VisionCheck
+    from engine.provider.windows import Windows
     from engine.questions import Questions
     from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
     from engine.skills.loader import builtin_skills_dir, load_skills
@@ -307,16 +323,38 @@ def build_runtime(
         # trust write is refused once the rules were revoked.
         setup = prepare(root, global_config_path(), mcp_store, config_watch.own_write, revoked=lambda: rules.revoked)
         # OpenAI-compatible providers: the global file only, read once; held (parsed, not loaded) while the marker is
-        # set. Their keys come from this process's environment at each request, never from a file.
-        providers = load_providers(permissions.global_data, permissions.project_data, held=global_held)
-        provider_names = [spec.name for spec in providers.specs]
-        # Without a `providers` key the run is today's: the Ollama provider and catalog themselves, no router (NFR4)
-        routed_run = bool(providers.specs or providers.held)
+        # set. Their keys come from this process's environment at each request, or from the private file of `/connect`.
+        connected_store = ConnectedStore(connected_store_path(os.environ), root, config_watch.own_bytes, config_watch.holds)
+        connected: tuple[Connected, ...] = ()
+        not_used: tuple[str, ...] = ()
+        try:
+            connected = connected_store.read()  # what `/connect` saved
+        except StoreRefused as refused:
+            not_used = (f"connected providers are not used: {refused}",)
+        providers = load_providers(permissions.global_data, permissions.project_data, held=global_held, connected=connected)
+        providers = replace(providers, warnings=(*providers.warnings, *not_used))
+        saved_keys = {entry.name: entry.key for entry in connected}
 
-        def routed_catalog(ollama: ModelCatalog, clients: Mapping[str, OpenAIClient]) -> ModelCatalog:
-            if not routed_run:
-                return ollama
-            return RoutedCatalog(ollama, {name: OpenAICatalog(c) for name, c in clients.items()})
+        def openai_client(spec: ProviderSpec) -> OpenAIClient:  # nothing connects yet
+            key = saved_keys.get(spec.name) if spec.saved_key else None  # never for a hand-written one of that name
+            return OpenAIClient(spec, os.environ, key=SavedKey(key) if key is not None else None)
+
+        provider_names = [spec.name for spec in providers.specs]
+        clients = {spec.name: openai_client(spec) for spec in providers.specs}
+
+        def routed_catalog(ollama: ModelCatalog, clients: Mapping[str, OpenAIClient]) -> RoutedCatalog:
+            # always a router, so a provider can be added during the run; with none in it names go to Ollama unchanged
+            catalogs = {name: OpenAICatalog(c) for name, c in clients.items()}
+            return RoutedCatalog(ollama, catalogs, prefixed=bool(providers.held))
+
+        # Ollama's catalog (an injected one stays the Ollama side) behind the router: names are full names
+        run_catalog = routed_catalog(catalog if catalog is not None else OllamaCatalog(client), clients)
+        windows = Windows(
+            settings.num_ctx,
+            "num_ctx" in settings.model_fields_set,
+            lambda name: run_catalog.backend_of(name) != OLLAMA,
+            run_catalog,
+        )
 
         # The model: --model, then AGENT_MODEL, then the project's `model` key (read without trust: it only picks an
         # installed model), then the default. A throwaway client, because this loop is closed before the app's starts.
@@ -331,15 +369,13 @@ def build_runtime(
 
         async def pick_model() -> tuple[str, int, list[str], Agents]:
             probe = OllamaClient(settings.ollama_url)
-            probe_clients = {spec.name: OpenAIClient(spec, os.environ) for spec in providers.specs}
+            probe_clients = {spec.name: openai_client(spec) for spec in providers.specs}
             try:
                 routed = routed_catalog(catalog if catalog is not None else OllamaCatalog(probe), probe_clients)
                 lists: dict[str, _ListOnce] = {}  # one listing per backend, shared by the launch model and the agents
 
                 def listed(name: str) -> _ListOnce:
                     # only the backend that decides is listed (NFR7); lookups route by full name
-                    if not isinstance(routed, RoutedCatalog):
-                        return lists.setdefault(OLLAMA, _ListOnce(routed))
                     return lists.setdefault(routed.backend_of(name), _ListOnce(routed.scoped(name)))
 
                 project = permissions.project_data.get("model") if permissions.project_data is not None else None
@@ -353,11 +389,13 @@ def build_runtime(
                     notices=model_notices,
                     on_slow=say_slow,
                     slow_after=SLOW_AFTER,
+                    window=windows.resolve,
+                    fallback=windows.fallback,
                 )
                 explicit = "model" in settings.model_fields_set and settings.model.strip()
                 asked = model or (settings.model.strip() if explicit else None)
-                # only in a routed run: without a `providers` key `mannix/llama3` is an ordinary Ollama namespace
-                if routed_run and asked and (prefix := unknown_prefix(asked, provider_names)) is not None:
+                # only beside a provider: without one `mannix/llama3` is an ordinary Ollama namespace
+                if (providers.specs or providers.held) and asked and (prefix := unknown_prefix(asked, provider_names)) is not None:
                     notes.append(f"no provider '{prefix}' is configured; asking Ollama for {shown_name(asked)}")
                 installed: list[str] | None = None
                 if agents.needs_models():  # one listing per backend an agent file names, only then
@@ -375,18 +413,15 @@ def build_runtime(
                     await probe_client.aclose()
 
         model_warnings: list[str] = []
-        clients = {spec.name: OpenAIClient(spec, os.environ) for spec in providers.specs}  # nothing connects yet
+        router: RoutedProvider | None = None  # none with an injected provider
         if provider is None:
             chosen, window, model_warnings, agents = asyncio.run(pick_model())
-            provider = (
-                RoutedProvider(
-                    OllamaProvider(client, settings.model, window),
-                    {name: OpenAIProvider(c, c.spec, "", window) for name, c in clients.items()},
-                    chosen,
-                    window,
-                )
-                if routed_run
-                else OllamaProvider(client, chosen, window)
+            provider = router = RoutedProvider(
+                OllamaProvider(client, settings.model, settings.num_ctx),
+                {name: OpenAIProvider(c, c.spec, "", window) for name, c in clients.items()},
+                chosen,
+                window,
+                prefixed=bool(providers.held),
             )
         else:
             agents = agents.with_models(None)  # an injected provider: no catalog call
@@ -402,11 +437,28 @@ def build_runtime(
             sessions=sessions,  # accept-edits never writes it
             hold_keep_env=global_held,
             secret_names=providers.secret_names,  # a provider's key variable, whatever its name
+            # the usual place, also when a relative `XDG_DATA_HOME` keeps this run from using the file there
+            protected=protected_patterns(trust_store_path(name=STORE_NAME)),
         )
+        known = with_saved_keys(guard.redactor.env_values, connected)  # also those held or not used
+        guard.redactor = Redactor(connected_store.with_refused_keys(known) if not_used else known)
         if client_servers:  # before anything shares the guard
             guard.redactor = Redactor(with_client_secrets(guard.redactor.env_values, client_servers))
         if global_held:
             permissions.rules.disable_global(until_trusted=True)
+        connections = None
+        if router is not None:
+            connections = Connections(
+                connected_store,
+                providers,
+                connected,
+                clients,
+                router,
+                run_catalog,
+                guard,
+                permissions,
+                recheck=lambda: config_watch.check(Cause.background()),
+            )
         project_raw = permissions.project_raw
         instruction_sources = InstructionSources(
             global_settings=global_settings_path(),
@@ -469,8 +521,6 @@ def build_runtime(
             root, guard, guard.env.filter(os.environ), enabled=checkpoints
         )
         tasks_store = _tasks_store(root, guard, images if tasks is None else tasks)
-        # Ollama's catalog (an injected one stays the Ollama side) behind the router: names are full names
-        run_catalog = routed_catalog(catalog if catalog is not None else OllamaCatalog(client), clients)
         vision = VisionCheck(run_catalog)  # the uncached catalog: the check keeps its own answers
         ctx = ToolContext(root, settings.bash_timeout, guard=guard)
         # lives for the whole run; /new and session switches do not touch it
@@ -537,6 +587,7 @@ def build_runtime(
                 lsp=lsp_hub,
                 lsp_nav=lsp_hub is not None,
                 instruction_sources=instruction_sources,
+                windows=windows,
             )
 
         prune_pastes(Path(tempfile.gettempdir()), Path.home() / ".cache" / "agent")  # folders of dead runs
@@ -596,6 +647,7 @@ def build_runtime(
             agents=agents,
             catalog=run_catalog,
             vision=vision,
+            windows=windows,
             config_watch=config_watch,
             config_guard=config_guard,
             global_held=global_held,
@@ -606,6 +658,7 @@ def build_runtime(
             paste=paste,
             tasks=tasks_store,
             providers=providers,
+            connections=connections,
             web=web,
             memory=memory_feature,
             lsp=lsp_hub,

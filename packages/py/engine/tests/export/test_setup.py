@@ -5,7 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from engine.export.setup import export_guard
+from engine.export.write import ExportWriteError, write_export
+from engine.provider.connected import Connected, ConnectedStore
+from engine.provider.keys import Secret
 
 TOKEN_VALUE = "tok-value-0123456789"
 
@@ -60,3 +65,26 @@ def test_a_provider_key_is_redacted_even_when_keep_env_lists_it(tmp_path: Path) 
     env = env_for(tmp_path, PROVIDER_PASS_THROUGH="provider-key-0123456789")
     out = export_guard(workspace(tmp_path), env).redactor.redact("k provider-key-0123456789")[0]
     assert out == "k [redacted:env:PROVIDER_PASS_THROUGH]"
+
+
+def test_a_connected_providers_saved_key_is_redacted(tmp_path: Path) -> None:
+    # Bug caught (R21): `agent export` builds its own guard, which knows nothing of the keys `/connect` saved.
+    root, env, key = workspace(tmp_path), env_for(tmp_path), "fake-key-0123456789"
+    store = ConnectedStore(tmp_path / "data" / "agent" / "providers.json", root)
+    store.save(Connected("mine", "https://c.example/v1", Secret(key)), lambda: None)
+    assert export_guard(root, env).redactor.redact(f"k {key}")[0] == "k [redacted:env:MINE_API_KEY]"
+    assert store.path is not None
+    store.path.chmod(0o644)  # one that is refused is no reason to fail, and its key may be in the session all the same
+    guard = export_guard(root, env)
+    assert guard.redactor.redact(f"{key} {TOKEN_VALUE}")[0] == "[redacted:env:MINE_API_KEY] [redacted:env:GITHUB_TOKEN]"
+
+
+def test_an_export_never_replaces_the_file_of_the_connected_providers(tmp_path: Path) -> None:
+    # Bug caught (R22): `agent export -o .../providers.json --force` overwrites the saved keys.
+    root, env = workspace(tmp_path), env_for(tmp_path)
+    path = tmp_path / "data" / "agent" / "providers.json"
+    ConnectedStore(path, root).save(Connected("mine", "https://c.example/v1"), lambda: None)
+    before = path.read_bytes()
+    with pytest.raises(ExportWriteError, match="protected"):
+        write_export(path, "text", force=True, is_protected=export_guard(root, env).paths.is_protected)
+    assert path.read_bytes() == before
