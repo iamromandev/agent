@@ -80,7 +80,8 @@ def types_text(key: str) -> bool:
 
 def key_label(key: str) -> str:
     """A key as the dialogs' own hint lines have always written it (`Esc`, `PageUp`)."""
-    return {"escape": "Esc", "pageup": "PageUp", "pagedown": "PageDown"}.get(key, key)
+    names = {"escape": "Esc", "pageup": "PageUp", "pagedown": "PageDown", "home": "Home", "end": "End"}
+    return {**names, "left_square_bracket": "[", "right_square_bracket": "]"}.get(key, key)
 
 
 def close_label(keymap: Keymap, *, with_q: bool) -> str:
@@ -123,6 +124,14 @@ ACTIONS: tuple[Action, ...] = (
     Action("viewer.page_up", ("pageup",), "scroll up"),
     Action("viewer.page_down", ("pagedown",), "scroll down"),
     Action("viewer.source", ("d",), "source"),  # after the older ones: a key the user gave to one of them stays there
+    Action("viewer.files", ("b",), "list"),
+    Action("viewer.view", ("v",), "view"),
+    Action("viewer.next_change", ("right_square_bracket",), "next change"),
+    Action("viewer.prev_change", ("left_square_bracket",), "previous change"),
+    Action("viewer.line_down", ("j",), "line down"),
+    Action("viewer.line_up", ("k",), "line up"),
+    Action("viewer.top", ("home",), "start"),
+    Action("viewer.bottom", ("end",), "end"),
 )
 
 

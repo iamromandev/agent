@@ -14,10 +14,11 @@ from sdk.guardrails.setup import Guardrails
 from engine.checkpoints.store import CheckpointStore, DiffEntry
 from engine.turn_diff import (
     DiffItem,
+    FileDiff,
     TurnDiff,
     build_diff,
     load_file,
-    render_lines,
+    numbered_lines,
 )
 from engine.undo import UndoLog, UndoTurn
 
@@ -80,7 +81,53 @@ async def test_a_file_that_was_over_the_snapshot_cap_before_the_turn_is_modified
     diff = await build_diff(turn, cast(CheckpointStore, FakeStore(0)), workspace)
 
     assert [(i.status, i.path, i.note) for i in diff.items] == [("M", "huge.bin", "too large")]
-    assert [line.text for line in render_lines(await load_file(diff, diff.items[0]))] == ["too large: no diff"]
+    assert [line.text for line in numbered_lines(await load_file(diff, diff.items[0]))] == ["too large: no diff"]
+
+
+HEADER = ("--- a/f", "+++ b/f")
+NO_NL = "\\ No newline at end of file"
+
+
+@pytest.mark.parametrize(
+    ("lines", "cut", "expected"),
+    [
+        pytest.param(
+            ("@@ -119,3 +119,5 @@", " a", " b", "+c\td", "+d", " e", "@@ -200 +202 @@", "-x", "+y"),
+            0,
+            [("a", "ctx", 119, 119), ("b", "ctx", 120, 120), ("c\td", "add", None, 121), ("d", "add", None, 122),
+             ("e", "ctx", 121, 123), ("@@ -200 +202 @@", "hunk", None, None), ("x", "del", 200, None),
+             ("y", "add", None, 202)],
+            id="two hunks",
+        ),
+        pytest.param(
+            ("@@ -1,2 +1,2 @@", "---- a", "+++++ b", " c\x1b"),
+            0,
+            [("--- a", "del", 1, None), ("++++ b", "add", None, 1), ("c\\x1b", "ctx", 2, 2)],
+            id="content like a header",
+        ),
+        pytest.param(
+            ("@@ -1 +1 @@", "-a", NO_NL, "+b", NO_NL),
+            0,
+            [("a", "del", 1, None), (NO_NL, "meta", None, None), ("b", "add", None, 1), (NO_NL, "meta", None, None)],
+            id="no newline at the end",
+        ),
+        pytest.param(
+            ("@@ -0,0 +1,9 @@", "+a"),
+            8,
+            [("a", "add", None, 1), ("[8 more lines not shown]", "meta", None, None)],
+            id="a cut diff",
+        ),
+    ],
+)
+def test_each_line_of_a_diff_has_its_numbers_in_both_files(lines: tuple, cut: int, expected: list) -> None:
+    # Bug caught: numbers that drift after a change or a second hunk, or a content line taken for the file header.
+    file_diff = FileDiff(DiffItem("f", "M", 1, 1), ("mode 100644 → 100755",), (*HEADER, *lines), cut)
+
+    found = [(line.text, line.kind, line.old, line.new) for line in numbered_lines(file_diff)]
+
+    assert found[:3] == [("mode 100644 → 100755", "meta", None, None), ("--- a/f", "meta", None, None),
+                         ("+++ b/f", "meta", None, None)]  # fmt: skip
+    assert found[3] == (lines[0], "hunk", None, None) and found[4:] == expected
 
 
 def padded(first: bytes, count: int, last: bytes) -> bytes:

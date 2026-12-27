@@ -17,6 +17,7 @@ import difflib
 import hashlib
 import itertools
 import os
+import re
 import stat
 import threading
 import time
@@ -47,6 +48,7 @@ NO_FILES = "The last turn changed no files"
 NOTHING = "Nothing to diff"
 TOO_BIG = "too large to compare"
 NO_NEWLINE = "\\ No newline at end of file"
+_HUNK = re.compile(r"@@ -(\d+)(?:,\d+)? \+(\d+)")
 
 Status = Literal["A", "D", "M", "T"]  # T: type change (file <-> symlink)
 LineKind = Literal["add", "del", "hunk", "meta", "ctx"]
@@ -98,9 +100,11 @@ class FileDiff:
 
 
 @dataclass(frozen=True)
-class DiffLine:
-    text: str  # escape_display'ed
+class NumberedLine:
+    text: str  # escape_display'ed, without the `+`, `-` or space sign
     kind: LineKind
+    old: int | None  # the line's number in each side's file; None where it has none
+    new: int | None
 
 
 class TooLarge(Exception):
@@ -577,24 +581,25 @@ def _load_from_log(item: DiffItem, workspace: Path, budget: Budget) -> FileDiff:
     return compare(item, item.old_bytes or b"", new, 0, 0, budget)
 
 
-def render_lines(file_diff: FileDiff) -> list[DiffLine]:
-    """Display lines: meta first, then the hunks; every text goes through `escape_display` (tabs kept) after being cut
-    to `LINE_CHARS`, the note about the cut ends the list."""
-    out = [DiffLine(_show(text), "meta") for text in file_diff.meta]
+def numbered_lines(file_diff: FileDiff) -> list[NumberedLine]:
+    """Display lines: meta first, then the hunks, numbered from their `@@` headers; every text goes through
+    `escape_display` (tabs kept) after being cut to `LINE_CHARS`, the note about the cut ends the list."""
+    out = [NumberedLine(_show(text), "meta", None, None) for text in file_diff.meta]
+    old = new = 0
     for number, line in enumerate(file_diff.lines):
         if number < 2 or line == NO_NEWLINE:  # the `---`/`+++` header: a content line can start with the same characters
-            kind: LineKind = "meta"
+            out.append(NumberedLine(_show(line), "meta", None, None))
         elif line.startswith("@@"):
-            kind = "hunk"
-        elif line.startswith("+"):
-            kind = "add"
-        elif line.startswith("-"):
-            kind = "del"
+            if found := _HUNK.match(line):
+                old, new = int(found[1]), int(found[2])
+            out.append(NumberedLine(_show(line), "hunk", None, None))
         else:
-            kind = "ctx"
-        out.append(DiffLine(_show(line), kind))
+            kind: LineKind = "add" if line.startswith("+") else "del" if line.startswith("-") else "ctx"
+            was, now = None if kind == "add" else old, None if kind == "del" else new
+            out.append(NumberedLine(_show(line)[1:], kind, was, now))
+            old, new = old + (kind != "add"), new + (kind != "del")
     if file_diff.cut:
-        out.append(DiffLine(f"[{file_diff.cut} more lines not shown]", "meta"))
+        out.append(NumberedLine(f"[{file_diff.cut} more lines not shown]", "meta", None, None))
     return out
 
 

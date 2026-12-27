@@ -317,6 +317,7 @@ class AgentApp(App[None]):
         self.prompts = history if history is not None else PromptHistory(None, str)  # None: kept in memory only
         self.questions = questions  # `ask_user`: this app is who answers (None: the tool is not offered)
         self.keymap = keymap if keymap is not None else DEFAULT_KEYMAP
+        self.diff_split: bool | None = None  # `v` in /diff, until the app closes; None: by the pane's width
         # The live session: its turn pipeline, claims and queue are the host's; this app draws them and keeps the
         # input box, the pasted images, the terminals and the image pull.
         self.port = port
