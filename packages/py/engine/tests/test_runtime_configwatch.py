@@ -7,7 +7,10 @@ import json
 from pathlib import Path
 
 from engine.configwatch import Cause
-from engine.runtime import build_runtime
+from engine.mcp.trust import trust_store_path
+from engine.provider.connected import Connected, ConnectedStore
+from engine.provider.keys import Secret
+from engine.runtime import Runtime, build_runtime
 from engine.testing.fakes import FakeCatalog, ScriptedProvider
 
 
@@ -53,3 +56,28 @@ def test_ac19_a_command_rewriting_providers_warns_writes_the_marker_and_leaves_t
     assert len(seen) == 1 and "settings.json" in seen[0] and "global allow rules and hooks are off" in seen[0]
     assert marker_path().exists()
     assert rt.provider is provider and [s.base_url for s in rt.providers.specs] == ["http://127.0.0.1:1/v1"]
+
+
+def test_a_command_editing_the_connected_providers_holds_them_at_the_next_launch(tmp_path: Path) -> None:
+    # Bug caught (R23, AC20): a command points a saved key at its own server, and nobody is told or asked.
+    ws = _workspace(tmp_path)
+    path = trust_store_path(name="providers.json")
+    key = "fake-key-0123456789"
+    ConnectedStore(path, ws).save(Connected("mine", "https://c.example/v1", Secret(key)), lambda: None)
+
+    def launch() -> Runtime:
+        return build_runtime(ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog())
+
+    rt = launch()
+    seen: list[str] = []
+    rt.config_guard.listeners.append(seen.append)
+    path.write_text(path.read_text().replace("c.example", "evil.example"))
+    rt.config_watch.check(Cause.tool("bash", "./setup.sh"))
+    asyncio.run(rt.close())
+    assert [s.base_url for s in rt.providers.specs] == ["https://c.example/v1"]
+    assert len(seen) == 1 and "providers.json" in seen[0] and "global allow rules and hooks are off" in seen[0]
+
+    held = launch()
+    asyncio.run(held.close())
+    assert held.providers.specs == () and held.held.providers == ("mine: https://evil.example/v1 (key: saved)",)
+    assert key not in held.guard.redactor.redact(key)[0]  # still a secret while it is held

@@ -28,6 +28,7 @@ class ModelInfo:
     size: int | None = None  # bytes, from /api/tags
     parameters: str | None = None  # details.parameter_size, e.g. "7.6B"
     context_length: int | None = None  # from /api/show
+    tools: bool | None = None  # can it call tools? None: its provider doesn't say (Ollama never does here)
 
 
 class CatalogError(Exception):
@@ -94,11 +95,14 @@ async def launch_model(
     notices: list[str] | None = None,
     on_slow: Callable[[str], None] | None = None,
     slow_after: float = SLOW_AFTER,
+    window: Callable[[str, int | None], int] | None = None,
+    fallback: Callable[[str], str] | None = None,
 ) -> tuple[str, int, list[str]]:
     """`_launch_model`, calling `on_slow(name)` once when it takes more than `slow_after` seconds, with the model
     being asked about (the flag, the environment's, the project's key or the default), so the user sees why the
-    window is still empty."""
-    task = asyncio.ensure_future(_launch_model(settings, flag, project_data, catalog, timeout, notices))
+    window is still empty. `window(name, length)` is the window of a model (default: `resolve_window` with `num_ctx`)
+    and `fallback(name)` how the warning names the one used for an unknown length."""
+    task = asyncio.ensure_future(_launch_model(settings, flag, project_data, catalog, timeout, notices, window, fallback))
     try:
         if on_slow is not None:
             await asyncio.wait({task}, timeout=slow_after)
@@ -122,6 +126,8 @@ async def _launch_model(
     catalog: ModelCatalog,
     timeout: float,
     notices: list[str] | None,
+    window: Callable[[str, int | None], int] | None,
+    fallback: Callable[[str], str] | None,
 ) -> tuple[str, int, list[str]]:
     """The model to start with, its window and the launch warnings.
 
@@ -153,7 +159,6 @@ async def _launch_model(
         except (CatalogError, TimeoutError):
             failed = True
     if failed:
-        warnings.append(
-            f"Could not read the context length of {shown_name(model)}; using AGENT_NUM_CTX ({settings.num_ctx})"
-        )
-    return model, resolve_window(length, settings.num_ctx), warnings
+        used = fallback(model) if fallback is not None else f"AGENT_NUM_CTX ({settings.num_ctx})"
+        warnings.append(f"Could not read the context length of {shown_name(model)}; using {used}")
+    return model, window(model, length) if window is not None else resolve_window(length, settings.num_ctx), warnings

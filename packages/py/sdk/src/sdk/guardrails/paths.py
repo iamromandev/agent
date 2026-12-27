@@ -105,8 +105,15 @@ class ProtectedPaths:
     was not resolved) and hard links to files that existed then are caught without a pattern for them."""
 
     def __init__(
-        self, home: Path, extra: Sequence[str], workspace: Path | None = None, *, also_home: Path | None = None
+        self,
+        home: Path,
+        extra: Sequence[str],
+        workspace: Path | None = None,
+        *,
+        also_home: Path | None = None,
+        fixed: Sequence[str] = (),
     ) -> None:
+        """`extra`: the patterns of the settings. `fixed`: path patterns the agent itself protects, as built in."""
         self._extra = tuple(text for text in (pattern.strip() for pattern in extra) if text)
         self.home_folders = [home] if also_home is None else [home, also_home]  # as given, for `/guardrails`
         homes: list[Path] = []
@@ -117,7 +124,7 @@ class ProtectedPaths:
         self.builtin_name_patterns = [name.lower() for name in BUILTIN_NAMES]  # lower case, matched against the lower-cased name
         self.extra_name_patterns: list[str] = []
         self.exempt_names = frozenset(name.lower() for name in NAME_EXCEPTIONS)
-        for pattern in (*BUILTIN_HOME, *self._extra):
+        for pattern in (*BUILTIN_HOME, *fixed, *self._extra):
             self._add(_canonical(pattern))
         self._file_ids: set[FileId] = set()
         self._folder_ids: set[FileId] = set()

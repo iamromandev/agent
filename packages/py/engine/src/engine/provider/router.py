@@ -10,11 +10,12 @@ import asyncio
 import builtins
 import contextlib
 import dataclasses
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from typing import Any, Protocol
 
 from sdk.models import SHOW_TIMEOUT, CatalogError, ModelCatalog, ModelInfo
 from sdk.provider import Message, ProviderEvent, ToolSpec
+from sdk.text import escape
 
 from engine.provider.config import OLLAMA
 from engine.provider.names import Route, route
@@ -35,23 +36,47 @@ class Backend(Protocol):
 
     def switch(self, model: str, context_window: int) -> None: ...
 
-    def pinned(self, model: str) -> Any: ...
+    def pinned(self, model: str, window: int | None = None) -> Any: ...
 
 
 def full_name(backend: str, wire: str) -> str:
     return wire if backend == OLLAMA else f"{backend}/{wire}"
 
 
-class RoutedProvider:
-    """`SwitchableProvider` + `pinned` over Ollama and the loaded providers; requests go to the current backend."""
+def _target(name: str, backends: Collection[str], prefixed: bool) -> Route:
+    """Where `name` goes. With no provider among `backends` it is Ollama's name as it is, `ollama/x` included: the
+    prefix means something only beside a provider (`prefixed`: one is configured but held)."""
+    providers = [backend for backend in backends if backend != OLLAMA]
+    return route(name, providers) if providers or prefixed else Route(OLLAMA, name)
 
-    def __init__(self, ollama: Backend, providers: Mapping[str, Backend], model: str, window: int) -> None:
+
+class RoutedProvider:
+    """`SwitchableProvider` + `pinned` over Ollama and the loaded providers; requests go to the current backend. With no
+    provider every name is Ollama's, unchanged; `/connect` adds and removes providers during a run."""
+
+    def __init__(
+        self, ollama: Backend, providers: Mapping[str, Backend], model: str, window: int, *, prefixed: bool = False
+    ) -> None:
         self._backends: dict[str, Backend] = {OLLAMA: ollama, **providers}
+        self._prefixed = prefixed
         self._current = OLLAMA
         self.switch(model, window)
 
     def _route(self, model: str) -> Route:
-        return route(model, [name for name in self._backends if name != OLLAMA])
+        return _target(model, self._backends, self._prefixed)
+
+    def add(self, name: str, backend: Backend) -> None:
+        """Route `name/...` to `backend` from the next request on. One that replaces the current backend goes on with
+        its model and window."""
+        if name == self._current:
+            backend.switch(self._backend.model, self._backend.context_window)
+        self._backends[name] = backend
+
+    def remove(self, name: str) -> None:
+        """Forget the provider `name`. Raises `ValueError` for the backend in use: switch away first."""
+        if name in (OLLAMA, self._current):
+            raise ValueError(f"{name} is in use")
+        self._backends.pop(name, None)
 
     @property
     def _backend(self) -> Backend:
@@ -83,15 +108,15 @@ class RoutedProvider:
         self._backends[target.backend].switch(target.wire, context_window)
         self._current = target.backend
 
-    def pinned(self, model: str) -> RoutedProvider:
-        """A provider for `model` with the current window; this one (and its backends) unchanged."""
+    def pinned(self, model: str, window: int | None = None) -> RoutedProvider:
+        """A provider for `model` with `window` (None: the current one); this one (and its backends) unchanged."""
         target = self._route(model)
-        window = self.context_window
         backends = {name: backend.pinned(backend.model) for name, backend in self._backends.items()}
         backends[target.backend] = self._backends[target.backend].pinned(target.wire)
-        backends[target.backend].context_window = window
+        backends[target.backend].context_window = self.context_window if window is None else window
         child = RoutedProvider.__new__(RoutedProvider)
         child._backends = backends
+        child._prefixed = self._prefixed
         child._current = target.backend
         return child
 
@@ -114,10 +139,10 @@ class _Scoped:
         self._backend = backend
 
     async def list(self) -> builtins.list[ModelInfo]:
-        """The backend's models; Ollama's also as `ollama/<name>`, so a project key or an agent's `model:` written
-        with the prefix passes the installed check (the router strips it again)."""
+        """The backend's models; Ollama's also as `ollama/<name>` beside a provider, so a project key or an agent's
+        `model:` written with the prefix passes the installed check (the router strips it again)."""
         models = await self._router.backend_list(self._backend)
-        if self._backend != OLLAMA:
+        if self._backend != OLLAMA or not self._router.prefixed:
             return models
         return [*models, *(dataclasses.replace(m, name=f"{OLLAMA}/{m.name}") for m in models)]
 
@@ -131,19 +156,47 @@ class _Scoped:
 class RoutedCatalog:
     """`ModelCatalog` over Ollama and the providers; every name in and out is the full name."""
 
-    def __init__(self, ollama: ModelCatalog, providers: Mapping[str, ModelCatalog], timeout: float = SHOW_TIMEOUT) -> None:
+    def __init__(
+        self,
+        ollama: ModelCatalog,
+        providers: Mapping[str, ModelCatalog],
+        timeout: float = SHOW_TIMEOUT,
+        *,
+        prefixed: bool = False,
+    ) -> None:
         self._catalogs: dict[str, ModelCatalog] = {OLLAMA: ollama, **dict(sorted(providers.items()))}
         self._timeout = timeout
+        self._prefixed = prefixed
+
+    @property
+    def prefixed(self) -> bool:
+        """Is `ollama/x` another name of Ollama's `x`? Only beside a provider (see `_target`)."""
+        return self._prefixed or len(self._catalogs) > 1
 
     def _route(self, name: str) -> Route:
-        return route(name, [n for n in self._catalogs if n != OLLAMA])
+        return _target(name, self._catalogs, self._prefixed)
+
+    def add(self, name: str, catalog: ModelCatalog) -> None:
+        providers = {n: c for n, c in self._catalogs.items() if n != OLLAMA} | {name: catalog}
+        self._catalogs = {OLLAMA: self._catalogs[OLLAMA], **dict(sorted(providers.items()))}
+
+    def remove(self, name: str) -> None:
+        self._catalogs = {n: c for n, c in self._catalogs.items() if n == OLLAMA or n != name}
 
     def backend_of(self, name: str) -> str:
         return self._route(name).backend
 
+    def canonical(self, name: str) -> str:
+        """The full name `name` is an alias of (`ollama/x` beside a provider: `x`), else `name`."""
+        target = self._route(name)
+        return full_name(target.backend, target.wire)
+
     async def backend_list(self, backend: str) -> builtins.list[ModelInfo]:
-        """One backend's models with full names. Ollama's own time limits apply to it; a provider gets `timeout`."""
-        catalog = self._catalogs[backend]
+        """One backend's models with full names. Ollama's own time limits apply to it; a provider gets `timeout`. One
+        that was removed is a `CatalogError`."""
+        catalog = self._catalogs.get(backend)
+        if catalog is None:
+            raise CatalogError(f"{escape(backend)} is not connected")
         if backend == OLLAMA:
             return await catalog.list()
         try:
@@ -151,7 +204,7 @@ class RoutedCatalog:
                 models = await catalog.list()
         except TimeoutError as error:
             raise CatalogError(f"{backend} did not answer within {self._timeout:g} s") from error
-        return [ModelInfo(full_name(backend, m.name), m.size, m.parameters, m.context_length) for m in models]
+        return [dataclasses.replace(m, name=full_name(backend, m.name)) for m in models]
 
     async def listing(self) -> tuple[builtins.list[ModelInfo], builtins.list[str]]:
         """Ollama's models then each provider's (name order), asked concurrently, and one line per provider that

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path
 
@@ -11,8 +13,10 @@ from acp import RequestError
 from sdk.testing.helpers import wait_until
 
 from engine.mcp.trust import trust_store_path
+from engine.permissions.config import global_settings_path
 from engine.testing.acp import call, reply
 from engine.testing.fakes import FakeCatalog, Gate
+from tests.fixtures.openai_server import serve_openai
 
 SECRET = "ghp_1234567890abcdefghijklmnopqrstuvwxyzABCD"
 
@@ -21,9 +25,22 @@ def model_of(options: list[dict]) -> dict:
     return next(o for o in options if o["id"] == "model")
 
 
+@pytest.fixture
+def hosted(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A provider `hosted` in the global settings, with one model of 200,000 tokens."""
+    monkeypatch.delenv("AGENT_NUM_CTX", raising=False)
+    with serve_openai(models={"data": [{"id": "large", "context_length": 200_000}]}) as fake:
+        path = global_settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"providers": {"hosted": {"baseURL": fake.url}}}))
+        yield
+
+
+@pytest.mark.usefixtures("hosted")
 async def test_a_model_switch_is_for_the_next_request_of_its_own_chat_and_never_during_a_turn(acp_client, tmp_path: Path) -> None:
     # Bug caught: a switch in one chat reaches another one (through the provider, or through the project's settings,
-    # whose change revokes trust there), one lands in a running turn, or the editor keeps the old context size.
+    # whose change revokes trust there), one lands in a running turn, the editor keeps the old context size, or a hosted model gets
+    # Ollama's (R18, AC15).
     h = acp_client()
     h.catalog = FakeCatalog(["fake", "big", f"m-{SECRET}"], lengths={"big": 5000})
     ws, gate = tmp_path / "ws", Gate()
@@ -38,7 +55,7 @@ async def test_a_model_switch_is_for_the_next_request_of_its_own_chat_and_never_
 
     await wait_until(lambda: bool(shown()))
     assert shown()[-1]["currentValue"] == "fake" and shown()[-1]["category"] == "model"
-    assert [o["value"] for o in shown()[-1]["options"]] == ["fake", "big", "m-[redacted:github-token]"]
+    assert [o["value"] for o in shown()[-1]["options"]] == ["fake", "big", "m-[redacted:github-token]", "hosted/large"]
 
     async def switch(value: str) -> dict:
         got = await h.request("session/set_config_option", sessionId=session_id, configId="model", value=value)
@@ -54,6 +71,8 @@ async def test_a_model_switch_is_for_the_next_request_of_its_own_chat_and_never_
     sizes = [(u["used"], u["size"]) for u in h.updates("usage_update", session_id=session_id)]
     assert (15, 100_000) in sizes and all(a != b for a, b in pairwise(sizes))
 
+    assert (await switch("hosted/large"))["currentValue"] == "hosted/large"
+    assert h.updates("usage_update", session_id=session_id)[-1]["size"] == 200_000
     assert (await switch("big"))["currentValue"] == "big"
     assert h.updates("usage_update", session_id=session_id)[-1]["size"] == 5000
     with pytest.raises(RequestError) as refused:

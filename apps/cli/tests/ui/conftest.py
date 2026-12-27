@@ -26,6 +26,7 @@ from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
 from engine.permissions.setup import Rules
 from engine.provider.config import ProvidersSetup
+from engine.provider.windows import Windows
 from engine.questions import Questions
 from engine.session import (
     FileRecorder,
@@ -218,7 +219,7 @@ def make_app(tmp_path: Path, terminal_pool: Terminals) -> AppFactory:
             factory,
             provider,
             root,
-            window_cap=window_cap,
+            windows=Windows(window_cap, True),
             store=SessionStore(sessions, root),
             recorder_factory=new_recorder,
             catalog=catalog if catalog is not None else FakeCatalog([model]),

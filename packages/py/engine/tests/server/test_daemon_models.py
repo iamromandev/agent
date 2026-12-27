@@ -17,7 +17,8 @@ from tests.fixtures.openai_server import refused_url, serve_openai
 async def test_detailed_models_carry_the_failure_lines_and_the_plain_list_stays_an_array(serve) -> None:
     # Bug caught: the failure lines change the plain wire shape (an older client breaks), or are lost for a new one.
     served = await serve()
-    with serve_openai() as ok, refused_url() as down:
+    listed = {"data": [{"id": "m1", "supported_parameters": ["tools"]}, {"id": "mute", "supported_parameters": []}]}
+    with serve_openai(models=listed) as ok, refused_url() as down:
         clients = [OpenAIClient(ProviderSpec("ok", ok.url), {}), OpenAIClient(ProviderSpec("down", down), {})]
         served.daemon.rt.catalog = RoutedCatalog(FakeCatalog(["fake"]), {c.spec.name: OpenAICatalog(c, 0.4) for c in clients}, 0.4)
         http = served.client("A")
@@ -27,7 +28,8 @@ async def test_detailed_models_carry_the_failure_lines_and_the_plain_list_stays_
         finally:
             for client in clients:
                 await client.aclose()
-    assert [m["name"] for m in plain.json()] == ["fake", "ok/m1"]
+    assert [m["name"] for m in plain.json()] == ["fake", "ok/m1"]  # not the one that can't call tools
+    assert {key for row in plain.json() for key in row} == {"name", "size", "parameters", "context_length"}
     body = detailed.json()
     assert [m["name"] for m in body["models"]] == ["fake", "ok/m1"]
     assert len(body["failures"]) == 1 and body["failures"][0].startswith("down: could not list models")

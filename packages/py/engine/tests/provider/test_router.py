@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Sequence
 
+import pytest
 from sdk.provider import Done, Message, ProviderEvent, ToolSpec
 
-from engine.provider.router import RoutedProvider
+from engine.provider.router import RoutedCatalog, RoutedProvider
+from engine.testing.fakes import FakeCatalog
 
 
 class Backend:
@@ -19,8 +21,8 @@ class Backend:
         self.notes_stay = label != "ollama"
         self.used: list[tuple[str, str, int]] = []
 
-    def pinned(self, model: str) -> Backend:
-        child = Backend(self.label, model, self.context_window)
+    def pinned(self, model: str, window: int | None = None) -> Backend:
+        child = Backend(self.label, model, self.context_window if window is None else window)
         child.used = self.used
         return child
 
@@ -57,3 +59,39 @@ async def test_pinned_runs_on_its_backend_and_leaves_the_parent_unchanged() -> N
     routed.switch("other/m2", 4096)
     assert routed.notes_stay
     assert fake.used == [("fake", "m1", 4096)] and ollama.used == [("ollama", "qwen3:8b", 4096)]
+
+
+async def test_without_a_provider_names_go_out_unchanged_until_one_is_added() -> None:
+    # Bug caught (NFR5): the router that is now always there strips `ollama/` from a real Ollama namespace, takes
+    # `fake/m1` for a provider that isn't there, or a provider added during the run isn't reachable.
+    ollama, fake = Backend("ollama"), Backend("fake")
+    routed = RoutedProvider(ollama, {}, "ollama/x", 4096)
+    await _ask(routed)
+    routed.switch("fake/m1", 4096)
+    await _ask(routed)
+    routed.add("fake", fake)
+    routed.switch("fake/m1", 9000)
+    await _ask(routed)
+    assert ollama.used == [("ollama", "ollama/x", 4096), ("ollama", "fake/m1", 4096)] and fake.used == [("fake", "m1", 9000)]
+
+    again = Backend("fake")
+    routed.add("fake", again)  # connected again while in use: the model and window stay
+    await _ask(routed)
+    assert again.used == [("fake", "m1", 9000)]
+    with pytest.raises(ValueError, match="in use"):
+        routed.remove("fake")
+    routed.switch("qwen", 4096)
+    routed.remove("fake")
+    routed.switch("fake/m1", 4096)
+    assert ollama.model == "fake/m1"
+
+
+async def test_the_ollama_alias_exists_only_beside_a_provider() -> None:
+    # Bug caught (NFR5): a run without providers lists every Ollama model twice, or a real `ollama/x` becomes `x`.
+    catalog = RoutedCatalog(FakeCatalog(["ollama/x"]), {})
+    assert [m.name for m in await catalog.scoped("q").list()] == ["ollama/x"] and catalog.canonical("ollama/x") == "ollama/x"
+    catalog.add("fake", FakeCatalog(["m1"]))
+    assert [m.name for m in await catalog.scoped("q").list()] == ["ollama/x", "ollama/ollama/x"]
+    assert (catalog.canonical("ollama/x"), catalog.backend_of("fake/m1")) == ("x", "fake")
+    catalog.remove("fake")
+    assert catalog.backend_of("fake/m1") == "ollama"

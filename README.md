@@ -114,7 +114,7 @@ cp apps/cli/.env.example apps/cli/.env
 | --- | --- | --- |
 | `AGENT_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
 | `AGENT_MODEL` | `qwen2.5:7b-instruct` | Model (`--model` and `/model` override it) |
-| `AGENT_NUM_CTX` | `8192` | Context window, in tokens |
+| `AGENT_NUM_CTX` | unset | Largest context window of any model, in tokens. Unset: at most 8,192 for Ollama models; hosted models get their full length, or 32,768 when it isn't known |
 | `AGENT_MAX_STEPS` | `25` | Model calls per turn |
 | `AGENT_BASH_TIMEOUT` | `120` | Seconds before a `bash` call is killed |
 | `AGENT_COMPACT_AT` | `0.8` | Share of the window at which the history is compacted |

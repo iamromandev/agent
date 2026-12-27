@@ -5,7 +5,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import os
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -92,9 +92,10 @@ def _build(
     workspace: Path | None = None,
     also_home: Path | None = None,
     secret_names: Collection[str] = (),
+    protected: Sequence[str] = (),
 ) -> Guardrails:
     env_filter = EnvFilter(config.keep_env, frozenset(secret_names))
-    paths = ProtectedPaths(home, config.extra_protected, workspace, also_home=also_home)
+    paths = ProtectedPaths(home, config.extra_protected, workspace, also_home=also_home, fixed=protected)
     return Guardrails(
         paths,
         env_filter,
@@ -116,6 +117,7 @@ def prepare(
     sessions: Path | None = None,
     hold_keep_env: bool = False,
     secret_names: Collection[str] = (),
+    protected: Sequence[str] = (),
 ) -> Guardrails:
     """Build the launch's `Guardrails` from both settings files' parsed data and the agent's own environment.
 
@@ -123,7 +125,8 @@ def prepare(
     `hold_keep_env` (the config watch's marker: the global config is held until trusted): the global `keepEnv` is
     treated as empty, so the child environment loses everything the filter normally strips. `secret_names` (a
     provider's `apiKeyEnv` and header variables) are secrets whatever their name: removed from child environments
-    unless `keepEnv` lists them, and their values redacted."""
+    unless `keepEnv` lists them, and their values redacted. `protected`: more protected paths (patterns), which no
+    setting can remove."""
     config, warnings = read_guardrails(global_data, project_data, global_path=global_path, project_path=project_path)
     held = tuple(sorted(config.keep_env)) if hold_keep_env else ()
     if hold_keep_env:
@@ -132,7 +135,14 @@ def prepare(
     # recorded home count, because `$HOME` can name any folder.
     home_folder = home if home is not None else Path.home()
     guard = _build(
-        config, home_folder, env, tuple(warnings), workspace, login_home() if home is None else None, secret_names
+        config,
+        home_folder,
+        env,
+        tuple(warnings),
+        workspace,
+        login_home() if home is None else None,
+        secret_names,
+        protected,
     )
     guard.own_folders = agent_folders(env, home_folder, sessions)
     guard.held_keep_env = held

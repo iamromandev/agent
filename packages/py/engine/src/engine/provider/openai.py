@@ -269,9 +269,9 @@ class OpenAIProvider:
         self.model = model  # the id on the wire, without the provider prefix
         self.context_window = window  # never sent: the server decides its own context
 
-    def pinned(self, model: str) -> OpenAIProvider:
-        """A provider for `model` on the same client and the current window; this one is unchanged."""
-        return OpenAIProvider(self._client, self.spec, model, self.context_window)
+    def pinned(self, model: str, window: int | None = None) -> OpenAIProvider:
+        """A provider for `model` on the same client with `window` (None: the current one); this one is unchanged."""
+        return OpenAIProvider(self._client, self.spec, model, self.context_window if window is None else window)
 
     def switch(self, model: str, context_window: int) -> None:
         self.model = model
@@ -375,6 +375,12 @@ def _has_image_input(entry: dict[str, Any]) -> bool:
     return isinstance(modalities, list) and "image" in modalities
 
 
+def _calls_tools(entry: dict[str, Any]) -> bool | None:
+    """Whether the model can call tools, where the server says so (OpenRouter's `supported_parameters`)."""
+    parameters = entry.get("supported_parameters")
+    return "tools" in parameters if isinstance(parameters, list) else None
+
+
 class OpenAICatalog:
     """`ModelCatalog` over one provider; names are wire ids (the router adds the prefix). Every failure is a
     `CatalogError` with escaped text."""
@@ -426,12 +432,16 @@ class OpenAICatalog:
 
     async def list(self) -> builtins.list[ModelInfo]:
         """`/models` in the server's order, then the overrides it does not list (some gateways list nothing), each
-        with its context length when known (the override's, else the entry's), so the picker need not ask per row."""
+        with its context length when known (the override's, else the entry's), so the picker need not ask per row, and
+        whether it can call tools."""
         entries: dict[str, dict[str, Any]] = {}
         for entry in await self._entries():
             entries.setdefault(entry["id"], entry)  # the first entry of an id wins, as in `_entry`
         ids = [*entries, *(name for name in self._spec.models if name not in entries)]
-        return [ModelInfo(name, context_length=self._length_of(name, entries.get(name, {}))) for name in ids]
+        return [
+            ModelInfo(name, context_length=self._length_of(name, entry), tools=_calls_tools(entry))
+            for name, entry in ((name, entries.get(name, {})) for name in ids)
+        ]
 
     def _length_of(self, name: str, entry: dict[str, Any]) -> int | None:
         override = self._override_length(name)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from engine.hooks.setup import Hooks
 from engine.loop import Agent
 from engine.mode import Mode
 from engine.permissions.setup import Rules
+from engine.provider.windows import Windows
 from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
 from engine.tools import default_tools, read_only_tools
 
@@ -113,8 +115,26 @@ async def test_ac12_in_plan_mode_the_child_is_not_offered_write_tools_and_a_forc
 
 
 class _PinnableScripted(ScriptedProvider):
-    """The Ollama side of the router: a pin keeps the same script and request log, like a pinned Ollama provider
-    keeps the same server."""
+    """A provider whose pins share its script and its log of (model, window) per request, like pins on one server."""
 
-    def pinned(self, model: str) -> _PinnableScripted:
-        return self
+    def pinned(self, model: str, window: int | None = None) -> _PinnableScripted:
+        child = _PinnableScripted([], model=model, context_window=self.context_window if window is None else window)
+        child.script, child.requests, child.used = self.script, self.requests, self.used
+        return child
+
+
+async def test_a_child_with_its_own_model_gets_that_models_window(ctx: ToolContext) -> None:
+    # Bug caught (AC15): an Ollama child of a hosted parent makes Ollama allocate the parent's 200,000 tokens.
+    provider = _PinnableScripted([_delegate(), _say("r"), _say("done")], model="fake/big", context_window=200_000)
+    agent = Agent(
+        provider,
+        default_tools(),
+        RecordingApprover(None),
+        ctx,
+        25,
+        task_tools=read_only_tools(None),
+        agents=Agents({"w": replace(_def("w", ("read",)), resolved_model="small")}, ()),
+        windows=Windows(8192, False, lambda name: name.startswith("fake/")),
+    )
+    await _run(agent)
+    assert provider.used == [("fake/big", 200_000), ("small", 8192), ("fake/big", 200_000)]

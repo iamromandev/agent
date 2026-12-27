@@ -10,7 +10,6 @@ import asyncio
 import contextlib
 import json
 import os
-import tempfile
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
@@ -19,11 +18,6 @@ from types import TracebackType
 from typing import Any, Self
 from urllib.parse import parse_qs, urlsplit
 
-try:
-    import fcntl
-except ImportError:  # no flock: writes are still atomic, just not serialised
-    fcntl = None  # type: ignore[assignment]
-
 from mcp.client.auth.oauth2 import TokenStorage
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from sdk.text import escape
@@ -31,6 +25,7 @@ from sdk.text import escape
 from engine.mcp.config import normalise_url
 from engine.mcp.contract import McpError
 from engine.mcp.trust import trust_store_path
+from engine.privatefile import locked, write_private
 
 STORE_NAME = "mcp-oauth.json"
 
@@ -95,38 +90,18 @@ class OAuthStore:
             raise OSError(reason)
         assert self.path is not None
         with self._own_write([self.path]):
-            self._write_file(self.path, data)
-
-    @staticmethod
-    def _write_file(path: Path, data: dict[str, dict[str, Any]]) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.stem}-", suffix=".tmp")  # mode 0600
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=2)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp, path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp)
-            raise
+            write_private(self.path, json.dumps(data, indent=2).encode())
 
     @contextlib.contextmanager
     def _locked(self) -> Generator[None]:
         """An exclusive `flock` on `<store>.lock` around a read-modify-write, so another agent instance (or thread)
         refreshing its tokens cannot lose this one's update. Without a usable store path or `flock`, no lock."""
-        if self._refusal() is not None or fcntl is None:
+        if self._refusal() is not None:
             yield
             return
         assert self.path is not None
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self.path.with_name(self.path.name + ".lock"), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+        with locked(self.path):
             yield
-        finally:
-            os.close(fd)  # releases the lock
 
     def update(self, change: Callable[[dict[str, dict[str, Any]]], None]) -> None:
         """Read the store, let `change` edit it, write it back: all under the lock (OSError on failure)."""

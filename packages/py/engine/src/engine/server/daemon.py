@@ -338,7 +338,7 @@ class Daemon:
             rt.agent_factory,
             rt.provider,
             rt.root,
-            window_cap=rt.settings.num_ctx,
+            windows=rt.windows,
             store=rt.store,
             recorder_factory=recorder,
             catalog=rt.catalog,

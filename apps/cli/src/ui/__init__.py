@@ -72,7 +72,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             rt.agent_factory,
             rt.provider,
             rt.root,
-            window_cap=rt.settings.num_ctx,
+            windows=rt.windows,
             store=rt.store,
             recorder_factory=rt.recorder_factory,
             catalog=rt.catalog,

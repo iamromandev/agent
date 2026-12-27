@@ -15,6 +15,7 @@ from engine.host.session import SessionHost
 from engine.provider.config import ProviderSpec
 from engine.provider.openai import OpenAICatalog, OpenAIProvider
 from engine.provider.router import RoutedCatalog, RoutedProvider
+from engine.provider.windows import Windows
 from engine.session import FileRecorder, SessionStore, sessions_root, workspace_dir
 from engine.testing.fakes import FakeCatalog, ScriptedProvider
 from engine.tools import default_tools
@@ -53,7 +54,7 @@ def _host(tmp_path: Path, urls: dict[str, str], *, ollama: FakeCatalog, model: s
         factory,
         provider,
         root,
-        window_cap=8192,
+        windows=Windows(8192, False, lambda name: catalog.backend_of(name) != "ollama"),
         store=SessionStore(sessions, root),
         recorder_factory=lambda: FileRecorder(workspace_dir(sessions, root), root),
         catalog=catalog,
@@ -80,3 +81,49 @@ async def test_the_listing_names_a_failing_and_a_hanging_provider_within_the_lim
     assert [m.name for m in models] == ["qwen3", "ok/m1"]
     assert sorted(f.split(" (")[0] for f in failures) == ["down: could not list models", "slow: could not list models"]
     assert any("slow did not answer within 0.4 s" in f for f in failures)
+
+
+async def test_a_switch_gives_a_hosted_model_its_own_length_and_ollama_the_cap(tmp_path: Path) -> None:
+    # Bug caught (AC15): `/model` still caps a hosted model at 8,192, or going back to Ollama keeps the large window.
+    listed = {"data": [{"id": "big", "context_length": 200_000}, {"id": "bare"}]}
+    with serve_openai(models=listed) as fake:
+        host, _, clients = _host(tmp_path, {"fake": fake.url}, ollama=FakeCatalog(["qwen3", "long"], lengths={"long": 32_768}))
+        try:
+            windows = [(await host.switch_model(name)).window for name in ("fake/big", "fake/bare", "long")]
+        finally:
+            await _close(clients)
+    assert windows == [200_000, 32_768, 8192]
+
+
+async def test_the_listing_leaves_out_models_that_cannot_call_tools_but_they_can_be_named(tmp_path: Path) -> None:
+    # Bug caught (R14, AC12): the picker offers a model the agent can't work with, hides one the provider says nothing
+    # about, or `/model <name>` refuses it.
+    listed = {"data": [{"id": "a", "supported_parameters": ["tools"]}, {"id": "b", "supported_parameters": ["seed"]}, {"id": "c", "supported_parameters": "x"}]}
+    with serve_openai(models=listed) as fake:
+        host, _, clients = _host(tmp_path, {"fake": fake.url}, ollama=FakeCatalog(["qwen3"]))
+        try:
+            models, _ = await host.list_models_detailed()
+            named = await host.switch_model("fake/b")
+        finally:
+            await _close(clients)
+    assert [(m.name, m.tools) for m in models] == [("qwen3", None), ("fake/a", True), ("fake/c", None)]
+    assert named.model == "fake/b"
+
+
+async def test_use_model_switches_without_asking_any_server(tmp_path: Path) -> None:
+    # Bug caught (R19): `/disconnect` waits for an Ollama that is down, forgets to save the choice, or switches during a turn.
+    ollama = FakeCatalog(["qwen3"], fail=True)
+    host, saved, _ = _host(tmp_path, {}, ollama=ollama, model="other")
+    with host.hold_claim_for_test("turn"):
+        refused = await host.use_model("qwen3", 8192)
+    assert refused.model is None and host.model == "other"
+    switched = await host.use_model("qwen3", 8192)
+    assert (switched.model, switched.window, host.provider.context_window) == ("qwen3", 8192, 8192)
+    assert ollama.length_calls == [] and saved.keys == [("model", "qwen3")]
+
+
+async def test_without_a_provider_a_name_with_the_ollama_prefix_is_kept(tmp_path: Path) -> None:
+    # Bug caught (NFR5): `/model ollama/x` in a run without providers switches to `x`, which isn't installed.
+    host, _, _ = _host(tmp_path, {}, ollama=FakeCatalog(["qwen3", "ollama/x"]))
+    assert (await host.switch_model("ollama/x")).model == "ollama/x"
+    assert "qwen3, ollama/x" in (await host.switch_model("none")).notices[0][1]

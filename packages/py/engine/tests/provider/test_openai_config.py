@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 
 from engine.provider.config import ProviderSpec, load_providers
+from engine.provider.connected import Connected
+from engine.provider.keys import Secret
 
 OK = {"baseURL": "http://127.0.0.1:1234/v1/"}
 
@@ -18,6 +20,12 @@ BAD_ENTRIES = [
     ("p", {**OK, "headers": {"Authorization": "Bearer abc"}}, "credential"),
     ("p", {**OK, "headers": {"Bad Name": "v"}}, "not a valid header name"),
     ("p", {"baseURL": "http://127.0.0.1:1234/v1?key=x"}, "query"),
+    *(("p", {"baseURL": f"https://{url}"}, "invisible") for url in (
+        "h.example/a b", "h\tost.example/v1", "h.example/v1\x00x", "\u200bh.example/v1", "h.example/\u3164v1", "h.example/\u202ev1",
+    )),
+    ("p", {"baseURL": "https://h.example/" + "a" * 2048}, "2,048"),
+    ("p", {"baseURL": "https://xn--/v1"}, "can't use this address"),  # httpx fails only when a request is sent
+    ("p", {"baseURL": "https://\u0301.example/v1"}, "can't use this address"),
 ]
 
 
@@ -69,3 +77,25 @@ def test_a_model_setting_loads_and_a_bad_one_is_one_warning_that_skips_the_model
     loaded = {name: getattr(m, key) for name, m in setup.specs[0].models.items()}
     assert loaded == {"on": good[0], "off": good[1], "unset": None}
     assert setup.warnings == (f'settings.json: providers.p: models.bad: "{key}" {reason}; ignored',)
+
+
+def test_a_connected_provider_joins_the_settings_and_a_hand_written_one_wins() -> None:
+    # Bug caught (R16, AC13): the connected key goes to the hand-written address, the user's own entry is ignored, or
+    # model settings for a connected provider are an error.
+    connected = [Connected(name, "https://c.example/v1", Secret("fake-key-0123456789")) for name in ("mine", "plain", "tuned", "odd")]
+    entries = {"mine": {**OK, "apiKeyEnv": "K"}, "tuned": {"models": {"m": {"context": 5000}}}, "odd": {"apiKeyEnv": "K"}}
+    setup = load_providers({"providers": {**entries, "alone": {"models": {}}}}, None, held=False, connected=connected)
+
+    mine, odd, plain, tuned = setup.specs
+    assert (mine.base_url, mine.connected, mine.saved_key, mine.key_env) == ("http://127.0.0.1:1234/v1", False, False, "K")
+    for spec in (odd, plain, tuned):
+        assert (spec.base_url, spec.connected, spec.saved_key, spec.key_env) == ("https://c.example/v1", True, True, None)
+    assert tuned.models["m"].context == 5000 and not plain.models
+    assert plain.held_text() == "plain: https://c.example/v1 (key: saved)"
+    assert setup.warnings == (
+        'settings.json: providers.alone: "baseURL" must be a non-empty string',
+        "settings.json: providers.mine is used instead of the provider of that name connected with /connect",
+        'settings.json: providers.odd: "baseURL" must be a non-empty string',
+    )
+    held = load_providers(None, None, held=True, connected=connected[:1])
+    assert held.specs == () and [spec.name for spec in held.held] == ["mine"]

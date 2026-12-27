@@ -84,6 +84,7 @@ from engine.permissions.rules import RuleError, exact_rule_text, resolve_key
 from engine.permissions.setup import Rules, RuleSavedNotTrusted
 from engine.prompt import build_system_prompt, build_task_prompt
 from engine.provider.vision import VisionCheck
+from engine.provider.windows import Windows
 from engine.redo import (
     MAX_NAMES,
     NOTHING_TO_REDO,
@@ -346,8 +347,10 @@ class Agent:
         lsp: LspHub | None = None,
         lsp_nav: bool = False,
         instruction_sources: InstructionSources | None = None,
+        windows: Windows | None = None,
     ) -> None:
         self.provider = provider
+        self.windows = windows  # the context window of a child's own model; None: a child keeps this one's
         self.instruction_sources = instruction_sources  # the `instructions` settings list; None: files only
         # A `tasks` child's private folder: write and edit of a target inside it run without the dialog.
         self.confine = confine
