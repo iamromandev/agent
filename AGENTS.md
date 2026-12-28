@@ -101,6 +101,7 @@ In these commands, `<id>` is one of `api`, `sdk`, `engine`, `cli` or `hooks`.
   protocol.
 - Language servers run like hooks: project servers start only after the user trusts `.agent/settings.json` (and global ones after the global config is trusted), and navigation must never start an untrusted or withdrawn one. Never start one in `--shared`, `agent run` or a subagent.
 - Project instruction URLs share project trust: fetch them only while `.agent/settings.json` is trusted, list each in the trust prompt, and drop their text when the config watch sees the file change.
+- A key from `/connect` is plain text only in `providers.json` (0600, a protected path, written only through `Connections`), in `KeyInput` while it is typed, in the guard's redactor and in the header of a request to its provider. Everywhere else it is a `Secret`: never put it, or anything derived from it, in a message, a log, a widget or the prompt history.
 - Checkpoints and tasks use a separate shadow repo. Never let them touch the user's own git repository.
 - `/diff` reads the user's repository only through `packages/py/engine/src/engine/uncommitted.py`. Never use `git diff` or `git status` for it: they run the repository's own filter programs.
 

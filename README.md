@@ -257,6 +257,9 @@ The file tools are `write` (a new file or a whole replacement), `edit` (one repl
 | `/compact` | Shrink the context (also automatic) |
 | `/usage` | Token totals, model calls and speed for the session; input tokens also show how many came from a provider's prompt cache |
 | `/model [name]` | Pick or switch the model (saved to `.agent/settings.json`) |
+| `/connect [name]` | Set up a hosted model: `openrouter`, `openai`, `lmstudio` or `custom` (see [Connect a provider](#connect-a-provider)); not in `--shared` |
+| `/disconnect [name]` | Remove a connected provider and its key; not in `--shared` |
+| `/providers` | The configured and connected providers and the state of their keys |
 | `/init` | Have the model write `AGENTS.md` for this folder |
 | `/editor [text]` | Edit the prompt in your editor: `text`, or an empty file (also `ctrl+g`, which edits what is in the box) |
 | `/memory [delete [global:]name]` | List or delete the notes the model saved for later sessions (`AGENT_MEMORY_SHARE=0` turns memory off) |
@@ -431,6 +434,18 @@ docker run -d -p 8888:8080 -v "$PWD/searxng:/etc/searxng" searxng/searxng
 ```
 
 Add `json` to `search.formats` in `searxng/settings.yml` (`formats: [html, json]`, otherwise SearXNG answers 403), restart the container, then set `AGENT_SEARCH_URL=http://localhost:8888`. `web_fetch` and `web_search` are built in (also for the `task` child, custom agents, `agent run` and `--shared`).
+
+#### Connect a provider
+
+`/connect` sets up a hosted model without editing a file or restarting: pick OpenRouter, OpenAI, LM Studio or Custom URL (any OpenAI-compatible server), paste the key, pick a model. `/connect openrouter` skips the list. It works while Ollama is down.
+
+- **The key** goes in a field that never shows it. The server checks it before anything is saved, with a request that costs nothing. When `OPENROUTER_API_KEY` or `OPENAI_API_KEY` is set, you can use that variable instead; then only its name is saved. LM Studio is asked for a key only if its server wants one, and a custom server may be connected without one. Never type a key after `/connect`: it is refused, and not kept.
+- **Where it is saved:** in `~/.local/share/agent/providers.json` (or `$XDG_DATA_HOME/agent/providers.json`), as **plain text** in a file only you can read (mode 0600). It is sent only to the address it was connected with, taken out of tool output, exports and errors, and never put in the environment of a command. The file is a protected path, as `~/.ssh` is: the file tools never touch it. Run `/connect` again to replace a key.
+- **Using it:** models are named `<provider>/<model>`, for example `openrouter/anthropic/claude-sonnet-5.6`, in `/model`, `--model`, `AGENT_MODEL`, agent files, `agent run` and editors. `--shared` sees a new provider once its daemon is started again, and an agent file's `model:` at the next launch. The model list filters as you type and leaves out models that can't call tools; `/model <name>` still takes those.
+- **Context window:** a hosted model gets its own full context length, or 32,768 tokens when the provider doesn't state one (OpenAI doesn't; set `context` under `providers.openai.models`). A set `AGENT_NUM_CTX` is the upper limit. Longer conversations cost more per request.
+- **`/disconnect [name]`** removes the provider and its key after a confirmation. If its model is in use, the app goes back to the local one (`AGENT_MODEL`, or the default when that names a hosted model).
+- **With `providers` in `settings.json`:** an entry with a `baseURL` is used instead of a connected provider of the same name, and a launch warning says so. `/disconnect` can still remove the saved key it hides. An entry with only `models` adds its settings to the connected provider.
+- **Other open windows:** a window that was open before keeps its own providers until it is restarted. It can't tell this write from one a command made, so it may report a change to the global config, turn the global allow rules and hooks off for its run, and the next launch asks you to trust the global config again.
 
 #### Providers
 
