@@ -170,7 +170,7 @@ async def test_every_trust_prompt_and_a_tasks_choice_notify(
 ) -> None:
     # Bug caught: a prompt that blocks the agent opens without a word (R14).
     file = RuleFile((parse_rule("bash"),), (), (), b"{}", None)
-    app = make_app(permissions=Rules(RuleFile((), (), (), None, None), file, False, None, lambda _: None))
+    app = make_app(permissions=Rules(RuleFile((), (), (), None, None), file, False, None, lambda content: content))
     sent, now = _unfocused(app, monkeypatch)
     app.set_reactive(App.app_focus, False)
     async with app.run_test() as pilot:

@@ -23,11 +23,13 @@ def _workspace(tmp_path: Path) -> Path:
 def test_the_runtimes_own_trust_decisions_are_not_changes(tmp_path: Path) -> None:
     ws = _workspace(tmp_path)
     (ws / ".agent" / "settings.json").write_text(json.dumps({"permissions": {"allow": ["bash(ls)"]}}))
+    (ws / ".agent" / "mcp.json").write_text(json.dumps({"servers": {"db": {"command": "x"}}}))
     rt = build_runtime(ws, set(), terminals=False, provider=ScriptedProvider([]), catalog=FakeCatalog())
     seen: list[str] = []
     rt.config_guard.listeners.append(seen.append)
 
     rt.permissions.rules.trust_project()  # writes permission-trust.json
+    rt.setup.remember()  # writes mcp-trust.json
     rt.config_watch.check(Cause.background())
     asyncio.run(rt.close())
 

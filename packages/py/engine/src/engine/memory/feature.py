@@ -7,15 +7,14 @@ import asyncio
 import contextlib
 import os
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 
 from sdk.text import escape, escape_display
 from sdk.tools.base import Tool
 
-from engine.configwatch import WatchReply
+from engine.configwatch import NullWatch, Watch, WatchReply
 from engine.memory import settings
 from engine.memory.store import NAME, Memories, MemoryRefused, MemoryStore, Scope, memory_dirs
 from engine.memory.tool import MemoryTool
@@ -26,11 +25,6 @@ WARNING_LIMIT = 200
 ALONE_LIMIT = 2_000
 HELD_CLAUSE = "changed memories are left out until the next launch"
 Level = Literal["info", "warn", "error"]
-OwnWrite = Callable[[Iterable[Path]], AbstractContextManager[None]]
-
-
-def _no_own_write(paths: Iterable[Path]) -> AbstractContextManager[None]:
-    return contextlib.nullcontext()
 
 
 def chunks(text: str) -> list[str]:
@@ -57,14 +51,14 @@ class MemoryFeature:
     """`share` is the fraction of the window the index may use (0: memory is off). `store` is None when memory is off
     or unusable (`problem` is set then); `warnings` are the launch warnings, already prefixed `memory:` and escaped."""
 
-    def __init__(self, root: Path, own_write: OwnWrite = _no_own_write, environ: Mapping[str, str] | None = None) -> None:
+    def __init__(self, root: Path, watch: Watch | None = None, environ: Mapping[str, str] | None = None) -> None:
         said: list[str] = []
         self.share = settings.load_share(root, said.append, environ)
         self.store: MemoryStore | None = None
         self.problem = False  # the share is above 0 but the store cannot be used
         self.memories = Memories((), ())
         self._lock = threading.Lock()  # the index is read from the request thread and replaced by the loop
-        self._own_write = own_write
+        self._watch: Watch = watch if watch is not None else NullWatch()
         self.tool: MemoryTool | None = None
         self._pending: list[str] = []  # hook failures not yet shown
         self._reported: set[str] = set()
@@ -77,7 +71,7 @@ class MemoryFeature:
                 said.extend(store.load().warnings)
                 self.store = store
                 self.reload()
-                self.tool = MemoryTool(store, self._index, self.reload, own_write)
+                self.tool = MemoryTool(store, self._index, self.reload, self._watch)
         self.warnings = tuple(escape(f"memory: {text}"[:WARNING_LIMIT]) for text in said)
 
     @property
@@ -196,7 +190,7 @@ class MemoryFeature:
         shown: Scope = "global" if scope == "global" else "project"
         path = store.folder(shown) / f"{name}.md"
         try:
-            with self._own_write([path]):
+            with self._watch.own_delete(path):
                 await asyncio.to_thread(store.delete, shown, name)
         except MemoryRefused as exc:
             return [("error", escape(str(exc)))]

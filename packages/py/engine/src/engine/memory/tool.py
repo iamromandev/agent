@@ -5,8 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from collections.abc import Callable, Iterable, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -16,6 +15,7 @@ from sdk.text import escape, escape_display
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult, check_args
 from sdk.tools.text import TOOL_OUTPUT_LIMIT
 
+from engine.configwatch import Watch
 from engine.memory.store import SCOPES, Memories, MemoryRefused, MemoryStore, Scope, validate
 
 ACTIONS = ("save", "read", "delete", "list")
@@ -57,11 +57,11 @@ class MemoryTool(Tool):
     uncancellable: ClassVar[bool | None] = True
     grant_arg: ClassVar[str | None] = "grant"  # rules and "Always": `memory(save:project:use-uv)`, one action, scope and name
 
-    def __init__(self, store: MemoryStore, index: Callable[[], Memories], refresh: Callable[[], None], own_write: Callable[[Iterable[Path]], AbstractContextManager[None]]) -> None:
+    def __init__(self, store: MemoryStore, index: Callable[[], Memories], refresh: Callable[[], None], watch: Watch) -> None:
         self.store = store
         self._index = index
         self._refresh = refresh
-        self._own_write = own_write
+        self._watch = watch
 
     def key_args(self, args: dict[str, Any]) -> dict[str, Any]:
         name = args.get("name")
@@ -130,7 +130,11 @@ class MemoryTool(Tool):
         preview = Preview("content", f"memory delete {scope} {name}", f"delete {scope} {escape_display(name)}")
 
         async def execute() -> ToolResult:
-            return await self._write(scope, name, lambda: self.store.delete(scope, name), f"deleted {scope} {name}")
+            async def delete() -> None:
+                with self._watch.own_delete(self._path(scope, name)):
+                    await asyncio.to_thread(self.store.delete, scope, name)
+
+            return await self._change(delete, f"deleted {scope} {name}")
 
         return Prepared(preview, execute)
 
@@ -176,25 +180,22 @@ class MemoryTool(Tool):
         preview = Preview("content", f"memory save {scope} {name}", "\n".join(lines))
 
         async def execute() -> ToolResult:
-            return await self._write(
-                scope,
-                name,
-                lambda: self.store.save(scope, name, description, body)[0],
-                f"{'replaced' if replaces else 'saved'} {scope} {name}",
-                f"{'replaced' if replaces else 'saved'} {scope} {name}",
-            )
+            async def save() -> None:
+                with self._watch.own_bytes(self._path(scope, name)) as wrote:
+                    saved = await asyncio.to_thread(self.store.save, scope, name, description, body)
+                    wrote(saved.content)
+
+            return await self._change(save, f"{'replaced' if replaces else 'saved'} {scope} {name}")
 
         return Prepared(preview, execute)
 
-    async def _write(self, scope: Scope, name: str, action: Callable[[], Path], done: str, summary: str | None = None) -> ToolResult:
-        path = self._path(scope, name)
+    async def _change(self, change: Callable[[], Awaitable[None]], done: str) -> ToolResult:
         try:
-            with self._own_write([path]):
-                await asyncio.to_thread(action)
+            await change()
         except MemoryRefused as exc:
             return ToolResult(str(exc), True, "failed")
         self._refresh()
-        return ToolResult(done, False, summary or done)
+        return ToolResult(done, False, done)
 
 
 def _invalid(problem: str) -> ToolResult:

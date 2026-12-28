@@ -106,7 +106,7 @@ async def test_a_trust_error_notice_escapes_what_the_error_says(make_app: AppFac
     raw = b'{"permissions": {"allow": ["bash"]}}'
     file = prepare_file(raw)
 
-    def refuse(content: bytes) -> None:
+    def refuse(content: bytes) -> bytes:
         raise OSError("no space \x1b[2J\nleft")
 
     app = make_app(permissions=Rules(NO_RULES, file, False, None, refuse))

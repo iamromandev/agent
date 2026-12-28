@@ -48,6 +48,13 @@ class Memory:
     body: str
 
 
+@dataclass(frozen=True)
+class Saved:
+    path: Path
+    replaced: bool  # there was one of that name
+    content: bytes  # what the file holds now
+
+
 def memory_dirs(workspace: Path, env: Mapping[str, str] = os.environ, home: Path | None = None) -> tuple[Path, Path]:
     """`(project folder, global folder)`. Only the process environment decides (never a setting: a `.env` in the
     workspace must not say where memory lives), like the trust stores."""
@@ -206,8 +213,8 @@ class MemoryStore:
             shown = [*shown[:MAX_WARNINGS], f"and {len(shown) - MAX_WARNINGS} more warnings"]
         return Memories(tuple(entries), tuple(shown))
 
-    def save(self, scope: Scope, name: str, description: str, body: str) -> tuple[Path, bool]:
-        """Write the entry (replacing one of that name). Returns `(path, replaced)`. Raises `MemoryRefused`."""
+    def save(self, scope: Scope, name: str, description: str, body: str) -> Saved:
+        """Write the entry (replacing one of that name). Raises `MemoryRefused`."""
         description, body = description.strip(), body.strip()
         validate(name, description, body)
         text = f"---\nname: {name}\ndescription: {description}\n---\n{body}"
@@ -234,7 +241,7 @@ class MemoryStore:
         finally:
             os.close(fd)
         self.unhold(scope, name)
-        return self.folder(scope) / file, replaced
+        return Saved(self.folder(scope) / file, replaced, data)
 
     def delete(self, scope: Scope, name: str) -> Path:
         if not NAME.fullmatch(name):

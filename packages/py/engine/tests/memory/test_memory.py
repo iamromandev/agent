@@ -4,8 +4,8 @@ commands, the prompt index and the hold of entries a command changed."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +13,7 @@ import pytest
 from sdk.testing.tools import make_context, make_guard
 from sdk.tools.base import Prepared, ToolResult
 
-from engine.configwatch import WatchReply
+from engine.configwatch import NullWatch, Watch, WatchReply
 from engine.memory.feature import MEMORY_USAGE, MemoryFeature
 from engine.memory.settings import load_share
 from engine.memory.store import MemoryStore
@@ -25,6 +25,22 @@ SECTION = (
 )
 CLAUSE = "changed memories are left out until the next launch"
 SAVE = {"action": "save", "name": "use-uv", "description": "Use uv", "body": "Run tests with uv."}
+
+
+class RecordingWatch(NullWatch):
+    """What the memory's own writes and deletes tell the watch."""
+
+    def __init__(self) -> None:
+        self.told: list[tuple[Path, bytes | None]] = []  # None: a delete
+
+    @contextmanager
+    def own_bytes(self, path: Path) -> Generator[Callable[[bytes], None]]:
+        yield lambda content: self.told.append((path, content))
+
+    @contextmanager
+    def own_delete(self, path: Path) -> Generator[None]:
+        yield
+        self.told.append((path, None))
 
 
 @pytest.fixture
@@ -39,8 +55,8 @@ def env(tmp_path: Path) -> dict[str, str]:
     return {"XDG_DATA_HOME": str(tmp_path / "data")}
 
 
-def _feature(ws: Path, env: dict[str, str], own_write: Any = None, **extra: str) -> MemoryFeature:
-    feature = MemoryFeature(ws, own_write, {**env, **extra}) if own_write is not None else MemoryFeature(ws, environ={**env, **extra})
+def _feature(ws: Path, env: dict[str, str], watch: Watch | None = None, **extra: str) -> MemoryFeature:
+    feature = MemoryFeature(ws, watch, {**env, **extra})
     assert feature.store is not None
     return feature
 
@@ -82,20 +98,11 @@ def test_the_share_the_store_inside_the_workspace_and_a_store_written_today_load
 
 async def test_the_memory_tool_keeps_its_rules_dialogs_and_refusals(ws: Path, tmp_path: Path) -> None:
     # Bug caught: plan mode losing read/list, a rule key that covers a delete or the other scope, a save that skips its
-    # dialog or own_write, a held entry not named in the dialog, a secret saved, or a broken store not reported.
+    # dialog or the config watch, a held entry not named in the dialog, a secret saved, or a broken store not reported.
     store = MemoryStore(ws, {"XDG_DATA_HOME": str(tmp_path / "data")}, tmp_path / "home")
-    writes: list[list[Path]] = []
+    watch = RecordingWatch()
     refreshed: list[int] = []
-
-    @contextmanager
-    def scope() -> Any:
-        yield
-
-    def own_write(paths: Iterable[Path]) -> AbstractContextManager[None]:
-        writes.append(list(paths))
-        return scope()
-
-    tool = MemoryTool(store, store.load, lambda: refreshed.append(1), own_write)
+    tool = MemoryTool(store, store.load, lambda: refreshed.append(1), watch)
     ctx = make_context(ws, guard=make_guard(ws))
     assert {a: tool.is_mutating({"action": a}) for a in ("save", "delete", "read", "list")} == {"save": True, "delete": True, "read": False, "list": False}
     assert tool.key_args({**SAVE, "scope": "global"})["grant"] == "save:global:use-uv"
@@ -111,7 +118,9 @@ async def test_the_memory_tool_keeps_its_rules_dialogs_and_refusals(ws: Path, tm
     result = await prepared.execute()
     assert result.output == "saved project use-uv" and not result.is_error
     assert store.load().get("project", "use-uv") is not None
-    assert writes == [[store.folder("project") / "use-uv.md"]] and refreshed == [1]
+    saved = b"---\nname: use-uv\ndescription: Use uv\n---\nRun tests with uv."
+    assert (store.folder("project") / "use-uv.md").read_bytes() == saved
+    assert watch.told == [(store.folder("project") / "use-uv.md", saved)] and refreshed == [1]
     store.hold("project", "use-uv")
     again = await tool.prepare(SAVE, ctx)
     assert isinstance(again, Prepared) and again.preview is not None
@@ -123,14 +132,15 @@ async def test_the_memory_tool_keeps_its_rules_dialogs_and_refusals(ws: Path, tm
     store.save("global", "old", "Old", "body")
     gone = await tool.prepare({"action": "delete", "scope": "global", "name": "old"}, ctx)
     assert isinstance(gone, Prepared) and (await gone.execute()).output == "deleted global old"
+    assert watch.told[1:] == [(store.folder("global") / "old.md", None)]
     broken = MemoryStore(ws, {"XDG_DATA_HOME": str(ws / "data")}, tmp_path / "home")
-    off = await MemoryTool(broken, broken.load, lambda: None, own_write).prepare({"action": "list"}, ctx)
+    off = await MemoryTool(broken, broken.load, lambda: None, watch).prepare({"action": "list"}, ctx)
     assert isinstance(off, ToolResult) and off.is_error and off.summary == "memory off"
 
 
 async def test_the_feature_off_the_commands_and_the_launch_warnings(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
     # Bug caught: share 0 still offering memory, a store problem that is silent or crashes /memory, a usage line that
-    # moved, a delete that skips own_write, the busy refusal or the reload, or a long listing cut at the notice limit.
+    # moved, a delete that skips the config watch, the busy refusal or the reload, or a long listing cut at the notice limit.
     off = MemoryFeature(ws, environ={**env, "AGENT_MEMORY_SHARE": "0"})
     assert not off.active and off.tools == () and off.watch_folders() == () and off.prompt_section(100_000, 4) is None
     broken = MemoryFeature(ws, environ={"XDG_DATA_HOME": str(ws / "data")})
@@ -139,14 +149,8 @@ async def test_the_feature_off_the_commands_and_the_launch_warnings(ws: Path, en
     assert len(broken.warnings[0]) <= 200 + len("memory: ") and broken.prompt_section(100_000, 4) is None
     assert await broken.command("", _idle) == [("info", "memory is off in this run")]
     assert await broken.command("delete x", _idle) == [("warn", "memory is off in this run")]
-    seen: list[list[Path]] = []
-
-    @contextmanager
-    def own_write(paths: Iterable[Path]) -> Any:
-        seen.append(list(paths))
-        yield
-
-    feature = _feature(ws, env, own_write)
+    watch = RecordingWatch()
+    feature = _feature(ws, env, watch)
     store = feature.store
     assert store is not None and [t.name for t in feature.tools] == ["memory"] and len(feature.watch_folders()) == 2
     empty = await feature.command("", _idle)
@@ -160,7 +164,7 @@ async def test_the_feature_off_the_commands_and_the_launch_warnings(ws: Path, en
     store.save("project", "terse", "Short too", "b")
     feature.reload()
     assert await feature.command("delete global:terse", _idle) == [("info", "deleted global terse")]
-    assert seen == [[store.global_dir / "terse.md"]]
+    assert watch.told == [(store.global_dir / "terse.md", None)]
     assert [(m.scope, m.name) for m in feature.memories.entries] == [("project", "terse"), ("project", "use-uv")]
     assert await feature.command("delete nope", _idle) == [("error", "unknown memory project nope")]
     for rest in ("delete", "remove x", "delete a b", "delete other:x", "delete Bad_Name"):

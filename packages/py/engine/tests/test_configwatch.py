@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -127,18 +129,24 @@ def test_holds_says_whether_bytes_that_were_read_are_the_baselines(
     ws: Path, env: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Bug caught (R23): a file a command showed for the read only passes for the one the watch accepted; or, beside large
-    # skills that use up what one check may hash, the untouched file never passes and nothing can be connected.
+    # skills that use up what one check may hash, the untouched file never passes and nothing can be connected (nor, for
+    # the settings files (AC11), any theme, rule or model saved).
     monkeypatch.setattr(configwatch, "MAX_CHECK_HASH_BYTES", 100)
     skill = ws / ".agent" / "skills" / "big" / "SKILL.md"
     skill.parent.mkdir(parents=True)
-    skill.write_bytes(b"x" * 99)
+    skill.write_bytes(b"x" * 95)  # with the files before it exactly what one check may hash
     path = tmp_path / "data" / "agent" / "providers.json"
     path.parent.mkdir(parents=True)
     old, evil = (hashlib.sha256(content).hexdigest() for content in (b"old", b"evil"))
     watch, _ = _watch(ws, env, tmp_path)
     assert (watch.holds(path, None), watch.holds(path, old)) == (True, False)
     path.write_bytes(b"old")
+    settings = (ws / ".agent" / "settings.json", tmp_path / "config" / "agent" / "settings.json")
+    for place in settings:
+        place.parent.mkdir(parents=True, exist_ok=True)
+        place.write_bytes(b"{}")
     watch, _ = _watch(ws, env, tmp_path)
+    assert [watch.knows(place, b"{}") for place in settings] == [True, True]
     path.write_bytes(b"evil")  # what is on disk now does not count
     assert [watch.holds(path, digest) for digest in (old, evil, None)] == [True, False, False]
     path.unlink()
@@ -157,3 +165,172 @@ def test_own_bytes_adopts_the_folders_the_write_created(ws: Path, env: dict[str,
         (folder / "sub" / "x.md").write_bytes(b"new")
         wrote(b"new")
     assert seen == []
+
+
+def _json(**data: object) -> bytes:
+    return json.dumps(data).encode()
+
+
+def _move_link(path: Path) -> None:
+    other = path.with_name("other.json")
+    other.write_bytes(path.read_bytes())
+    path.unlink()
+    path.symlink_to(other)
+
+
+@pytest.mark.parametrize("kind", ["settings", "linked settings", "trust store"])
+def test_own_bytes_compares_settings_and_trust_stores_by_what_the_watch_compares(tmp_path: Path, kind: str) -> None:
+    # Bug caught (AC1, AC3, AC7, AC10): a rule or a hash put there right after the save is adopted as the agent's own; or
+    # another window's `/theme` or trust, a plain save or a dotfiles link is reported and turns the user's rules off.
+    evil = _json(permissions={"allow": ["bash(*)"]})
+    cases: dict[str, tuple[Callable[[Path, Path], object], bool]]
+    if kind == "trust store":
+        cases = {
+            "untouched": (lambda path, ws: None, False),
+            "another folder's entry": (lambda path, ws: path.write_bytes(_json(**{str(ws): "mine", "/other": "x"})), False),
+            "entry lost": (lambda path, ws: path.write_bytes(b"{}"), False),
+            "not JSON": (lambda path, ws: path.write_bytes(b"{"), False),
+            "deleted": (lambda path, ws: path.unlink(), False),
+            "cannot be looked at": (lambda path, ws: (path.unlink(), path.symlink_to(path)), False),
+            "another hash": (lambda path, ws: path.write_bytes(_json(**{str(ws): "evil"})), True),
+        }
+    else:
+        relink = _move_link if kind == "linked settings" else _link_to_same
+        cases = {
+            "untouched": (lambda path, ws: None, False),
+            "only `tui`": (lambda path, ws: path.write_bytes(_json(model="new", tui={"theme": "b"})), False),
+            "other content": (lambda path, ws: path.write_bytes(evil), True),
+            "not JSON": (lambda path, ws: path.write_bytes(b"{"), True),
+            "deleted": (lambda path, ws: path.resolve().unlink(), True),
+            "a link to the same bytes": (lambda path, ws: relink(path), True),
+        }
+    for number, (name, (after, reported)) in enumerate(cases.items()):
+        home = tmp_path / str(number)
+        ws = home / "ws"
+        ws.mkdir(parents=True)
+        if kind == "trust store":
+            path, new = home / "data" / "agent" / "permission-trust.json", _json(**{str(ws): "mine"})
+        else:
+            path, new = home / "config" / "agent" / "settings.json", _json(model="new", tui={"theme": "a"})
+        path.parent.mkdir(parents=True)
+        if kind == "linked settings":
+            (home / "dotfiles.json").write_bytes(b"{}")
+            path.symlink_to(home / "dotfiles.json")
+        elif kind == "settings":
+            path.write_bytes(_json(model="old"))
+        env = {"XDG_CONFIG_HOME": str(home / "config"), "XDG_DATA_HOME": str(home / "data")}
+        watch, seen = _watch(ws, env, home)
+        with watch.own_bytes(path) as wrote:
+            path.write_bytes(new)
+            wrote(new)
+            after(path, ws)
+        assert [change.paths for change in seen] == ([(path,)] if reported else []), name
+        assert watch.check(Cause.background()) is None, name  # said once
+
+
+def test_own_delete_accepts_only_that_the_file_is_gone(ws: Path, env: dict[str, str], tmp_path: Path) -> None:
+    # Bug caught (AC6): a memory a command writes again right after the delete passes as deleted; or a delete that
+    # failed vouches for what a command did meanwhile.
+    folder = tmp_path / "memory"
+    folder.mkdir()
+    path = folder / "a.md"
+    path.write_bytes(b"old")
+    watch, seen = _watch(ws, env, tmp_path)
+    watch.add_roots("memory", [folder])
+    with pytest.raises(OSError, match="busy"), watch.own_delete(path):
+        path.unlink()
+        raise OSError("busy")
+    assert [change.paths for change in seen] == [(path,)]
+    for again in (False, True):
+        path.write_bytes(b"old")
+        watch.accept([path])
+        seen.clear()
+        with watch.own_delete(path):
+            path.unlink()
+            if again:
+                path.write_bytes(b"evil")
+        assert [change.paths for change in seen] == ([(path,)] if again else [])
+
+
+def test_knows_compares_what_was_read_with_the_baseline_in_the_watchs_form(
+    ws: Path, env: dict[str, str], tmp_path: Path
+) -> None:
+    # Bug caught (AC8, AC10): a settings file shown for the read only is built on; or a linked file, or one whose `tui`
+    # another window just saved, refuses every save.
+    path = tmp_path / "config" / "agent" / "settings.json"
+    path.parent.mkdir(parents=True)
+    watch, _ = _watch(ws, env, tmp_path)
+    missing = [watch.knows(path, content) for content in (None, b"{}", _json(tui=1), b"", _json(model="m"))]
+    assert missing == [True, True, True, False, False]  # another window's first `/theme` is the same state as no file
+    project = ws / ".agent" / "settings.json"
+    assert (watch.knows(project, None), watch.knows(project, b"{}")) == (True, False)
+    path.write_bytes(_json(tui=1))
+    themed, _ = _watch(ws, env, tmp_path)
+    assert themed.knows(path, None)
+    (tmp_path / "dotfiles.json").write_bytes(b'{"model": "m"}')
+    path.write_bytes(b'{"model": "m"}')
+    plain, _ = _watch(ws, env, tmp_path)
+    path.unlink()
+    path.symlink_to(tmp_path / "dotfiles.json")
+    linked, _ = _watch(ws, env, tmp_path)
+    path.unlink()  # what is on disk now does not count
+    for watch in (plain, linked):
+        known = [watch.knows(path, content) for content in (_json(model="m"), _json(model="m", tui=1), _json(model="x"), b"{", None)]
+        assert known == [True, True, False, False, False]
+    project.symlink_to(tmp_path / "dotfiles.json")
+    refused, _ = _watch(ws, env, tmp_path)
+    assert not refused.knows(project, None) and not refused.knows(project, _json(model="m"))  # a project link is not followed
+    assert plain.knows(tmp_path / "not-watched.json", b"x") and NullWatch().knows(path, b"x")
+
+
+@pytest.mark.parametrize("kind", ["trust store", "trust store gone for the read", "settings", "linked settings"])
+def test_a_folder_swapped_between_the_look_and_the_read_is_seen_by_the_next_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    # Bug caught (AC18): the tampered file's stamp is kept beside the content of the agent's own, so every later check
+    # takes the tampered file for the one it read. Or an unchanged file is opened again at every check.
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    env = {"XDG_CONFIG_HOME": str(tmp_path / "config"), "XDG_DATA_HOME": str(tmp_path / "data")}
+    if kind.startswith("trust store"):
+        path, new, evil = tmp_path / "data" / "agent" / "permission-trust.json", _json(**{str(ws): "mine"}), _json(**{str(ws): "evil"})
+    else:
+        path, new, evil = tmp_path / "config" / "agent" / "settings.json", _json(model="new"), _json(permissions={"allow": ["bash(*)"]})
+    folder, own, swapped = path.parent, tmp_path / "own", tmp_path / "swapped"
+    for place, content in ((folder, b"{}"), (swapped, evil)):
+        place.mkdir(parents=True)
+        if kind == "linked settings":  # the same link text in both folders
+            (place / path.name).symlink_to("real.json")
+        (place / path.name).write_bytes(content)
+    watch, seen = _watch(ws, env, tmp_path)
+    opened: list[int] = []
+    real = os.open
+
+    def swapping(target: Any, *args: Any, **kwargs: Any) -> int:
+        if Path(target) != path:
+            return real(target, *args, **kwargs)
+        opened.append(1)
+        if len(opened) > 1:
+            return real(target, *args, **kwargs)
+        folder.rename(swapped)  # the watch looked at the tampered file; it reads the agent's
+        if kind.endswith("read"):
+            folder.mkdir()
+        else:
+            own.rename(folder)
+        try:
+            return real(target, *args, **kwargs)
+        finally:
+            folder.rename(tmp_path / "gone")
+            swapped.rename(folder)
+
+    with watch.own_bytes(path) as wrote:
+        path.write_bytes(new)
+        wrote(new)
+        folder.rename(own)
+        swapped.rename(folder)
+        monkeypatch.setattr(os, "open", swapping)
+    assert seen == [] and len(opened) == 1
+    watch.check(Cause.background())
+    assert [change.paths for change in seen] == [(path,)]
+    looked = len(opened)
+    assert watch.check(Cause.background()) is None and len(opened) == looked

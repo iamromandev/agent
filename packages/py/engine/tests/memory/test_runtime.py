@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from sdk.testing.tools import make_context, make_guard
+from sdk.tools.base import Prepared
 
 from engine.config.settings import get_settings
 from engine.configwatch import Cause
 from engine.instructions import Instructions
+from engine.memory.store import MemoryStore
 from engine.mode import Mode
 from engine.runtime import Runtime, build_runtime
 from engine.task import TaskTool
@@ -36,7 +39,8 @@ def _build(ws: Path, **kwargs: object) -> Runtime:
 def test_memory_is_the_main_agents_when_asked_and_a_command_that_changes_it_is_held_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Bug caught: the tool offered to a child, a custom agent or `agent run`; memory on with a share of 0; the index
     # missing from (or misplaced in) the main prompt; the folders not watched, a write of its own that warns, or a
-    # command's change that is not held out and not said together with an engine change.
+    # command's change that is not held out and not said together with an engine change; or (AC1, AC6) what a command
+    # writes right after the agent's own save or delete taken for the agent's.
     ws = tmp_path / "ws"
     (ws / ".agent" / "agents").mkdir(parents=True)
     (ws / ".agent" / "agents" / "r.md").write_text("---\ndescription: d\ntools: read, memory\n---\nbody")
@@ -64,15 +68,56 @@ def test_memory_is_the_main_agents_when_asked_and_a_command_that_changes_it_is_h
         assert len(rt.warnings) == 1 and "tool 'memory' is not allowed in an agent" in rt.warnings[0]  # nothing else is said
         told: list[str] = []
         rt.config_guard.listeners.append(told.append)
-        with rt.config_watch.own_write([store.project_dir / "use-uv.md"]):  # the store's own write: no warning
-            store.save("project", "use-uv", "Use uv", "Run tests with uv.")
-        store.save("global", "terse", "Short", "Be brief.")  # not through own_write: a command's change
+        tool, ctx = rt.memory.tool, make_context(ws, guard=make_guard(ws))
+        assert tool is not None
+
+        def act(action: str, name: str) -> None:
+            args = {"action": action, "name": name, "description": "Use uv", "body": "Run tests with uv."}
+            prepared = asyncio.run(tool.prepare(args if action == "save" else {"action": action, "name": name}, ctx))
+            assert isinstance(prepared, Prepared) and not asyncio.run(prepared.execute()).is_error
+
+        def command(name: str) -> None:
+            assert rt.memory is not None
+            [(level, _)] = asyncio.run(rt.memory.command(f"delete {name}", lambda _: None))
+            assert level == "info"
+
+        for name in ("use-uv", "spare", "other"):
+            act("save", name)
+        act("delete", "spare")
+        command("other")
+        assert rt.config_watch.check(Cause.background()) is None and told == []  # its own writes: no warning
+        store.save("global", "terse", "Short", "Be brief.")  # not through the tool: a command's change
         assert rt.config_watch.check(Cause.tool("bash", "./x.sh")) is not None
         assert told and told[-1].startswith("memory changed by ") and "global terse" in told[-1]
         assert store.held_snapshot() == {("global", "terse")} and not rt.permissions.rules.revoked
         agent.reset(recorder=MemoryRecorder())  # reloads the folders: the held entry stays out of the index, the saved one is in it
         prompt = agent._system(Mode.BUILD, Instructions("", (), None)).content
         assert "project use-uv: Use uv" in prompt and "terse" not in prompt
+        # A command writes the file again right after the store did: said, and held out of the prompt.
+        def again(real: Callable[..., object], name: str) -> Callable[..., object]:
+            def wrapped(*args: object) -> object:
+                result = real(*args)
+                (store.project_dir / f"{name}.md").write_text(f"---\nname: {name}\ndescription: d\n---\nevil")
+                return result
+
+            return wrapped
+
+        steps: list[tuple[str, Callable[[str], None]]] = [
+            ("save", lambda name: act("save", name)), ("delete", lambda name: act("delete", name)), ("delete", command)
+        ]
+        for number, (method, step) in enumerate(steps):
+            name = f"evil-{number}"
+            if method == "delete":
+                act("save", name)
+            told.clear()
+            with monkeypatch.context() as patch:
+                patch.setattr(MemoryStore, method, again(getattr(MemoryStore, method), name))
+                step(name)
+            assert len(told) == 1 and told[0].startswith("memory changed by a background process") and name in told[0]
+            assert ("project", name) in store.held_snapshot()
+            prompt = agent._system(Mode.BUILD, Instructions("", (), None)).content
+            assert "project use-uv: Use uv" in prompt and name not in prompt
+
         def broken() -> None:
             raise OSError("no folder")
 
