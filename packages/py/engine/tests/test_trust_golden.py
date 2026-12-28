@@ -27,8 +27,9 @@ class RecordingStore:
         self.asked.append(content)
         return False
 
-    def trust(self, workspace: Path, content: bytes) -> None:
+    def trust(self, workspace: Path, content: bytes) -> bytes:
         self.trusted.append(content)
+        return b"{}"
 
 
 def test_the_hashed_bytes_are_exactly_the_project_settings_file_and_an_entry_of_the_previous_release_still_trusts(

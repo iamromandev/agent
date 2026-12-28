@@ -304,7 +304,7 @@ def build_runtime(
         agents = load_agents(root, hold_global=global_held, child_tools=child_tools)  # same; `model:` names are checked at launch in Phase 3
 
         # The permission rules: global ones are active; the project's allow rules wait for the user's trust. "Always
-        # here" and the trust writes are the agent's own (`own_write`).
+        # here" and the trust writes are the agent's own (`own_bytes`).
         permissions = permission_setup.prepare(
             root,
             global_settings_path(),
@@ -316,12 +316,12 @@ def build_runtime(
                     skills=skills,
                 )],
             ),
-            own_write=config_watch.own_write,
+            watch=config_watch,
         )
         rules = permissions.rules
         # Both MCP files are read once, here; the project's servers stay untrusted until the user says yes, and the
         # trust write is refused once the rules were revoked.
-        setup = prepare(root, global_config_path(), mcp_store, config_watch.own_write, revoked=lambda: rules.revoked)
+        setup = prepare(root, global_config_path(), mcp_store, config_watch, revoked=lambda: rules.revoked)
         # OpenAI-compatible providers: the global file only, read once; held (parsed, not loaded) while the marker is
         # set. Their keys come from this process's environment at each request, or from the private file of `/connect`.
         connected_store = ConnectedStore(connected_store_path(os.environ), root, config_watch.own_bytes, config_watch.holds)
@@ -478,7 +478,7 @@ def build_runtime(
         hooks = prepare_hooks(permissions, root, hook_runner)
         # Built-in memory (the app and the daemon, `memory=True`; `agent run` has none): off with `AGENT_MEMORY_SHARE=0`.
         # Its two folders are watched under their own area.
-        memory_feature = MemoryFeature(root, config_watch.own_write) if memory else None
+        memory_feature = MemoryFeature(root, config_watch) if memory else None
         memory_warnings: list[str] = list(memory_feature.warnings) if memory_feature is not None else []
         if memory_feature is not None and memory_feature.store is not None:
             memory_warnings += config_watch.add_roots("memory", memory_feature.watch_folders(), "memory")

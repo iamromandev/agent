@@ -83,7 +83,7 @@ class World:
         xdg = {"XDG_CONFIG_HOME": str(tmp_path / "config"), "XDG_DATA_HOME": str(data)}
         self.watch = ConfigWatch(WatchedSet.for_run(self.workspace, xdg, tmp_path / "home"))  # bound to the guard below
         self.rules: Rules = prepare(
-            self.workspace, tmp_path / "config" / "agent" / "settings.json", self.perm_store, own_write=self.watch.own_write
+            self.workspace, tmp_path / "config" / "agent" / "settings.json", self.perm_store, watch=self.watch
         ).rules
         assert self.rules.project_trusted
         self.warnings: list[str] = []

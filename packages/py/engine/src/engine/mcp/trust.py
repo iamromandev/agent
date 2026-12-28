@@ -10,6 +10,8 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
+from engine.fileio import MAX_FILE_BYTES, parse_json, read_regular
+
 
 def trust_store_path(env: Mapping[str, str] = os.environ, name: str = "mcp-trust.json") -> Path:
     """`$XDG_DATA_HOME/agent/<name>`, else `~/.local/share/agent/<name>` (`mcp-trust.json` unless another feature asks).
@@ -27,6 +29,10 @@ def _digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
+def _encoded(data: dict[str, str]) -> bytes:
+    return json.dumps(data, indent=2).encode()
+
+
 class TrustStore:
     """`{folder: sha256 of the trusted file's bytes}` in one JSON file. A file that cannot be read trusts nothing."""
 
@@ -35,8 +41,9 @@ class TrustStore:
 
     def _read(self) -> dict[str, str]:
         try:
-            data = json.loads(self.path.read_bytes().decode("utf-8"))
-        except (OSError, ValueError):  # missing, unreadable, not text, not JSON
+            # read like the config watch reads it: what it takes for unreadable must not trust anything here
+            data = parse_json(read_regular(self.path).decode("utf-8"))
+        except (OSError, ValueError):  # missing, unreadable, too large, not a regular file, not text, not JSON
             return {}
         if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
             return {}
@@ -51,13 +58,25 @@ class TrustStore:
             return False
         return self._read().get(str(workspace)) == _digest(content)
 
-    def trust(self, workspace: Path, content: bytes) -> None:
-        """Remember `content` for `workspace`. Atomic: the old file stays whole if this fails (raises OSError)."""
+    def trust(self, workspace: Path, content: bytes) -> bytes:
+        """Remember `content` for `workspace`; returns the store's new bytes. Atomic: the old file stays whole if this
+        fails (raises OSError). Refused, too, for a store over `MAX_FILE_BYTES` (it reads as empty: writing it would drop
+        every other folder) or one that would be. Not in `_write`: `forget` must never fail for that."""
         if self.inside(workspace):
             raise OSError(f"the trust store {self.path} is inside the workspace")
         data = self._read()  # a corrupt file reads as empty, so it is overwritten here
+        if self._size() > MAX_FILE_BYTES:  # looked at after the read: one that grew before it counts
+            raise OSError(f"the trust store {self.path} is larger than {MAX_FILE_BYTES} bytes; not changing it")
         data[str(workspace)] = _digest(content)
-        self._write(data)
+        if len(_encoded(data)) > MAX_FILE_BYTES:
+            raise OSError(f"the trust store {self.path} would be larger than {MAX_FILE_BYTES} bytes; not changing it")
+        return self._write(data)
+
+    def _size(self) -> int:
+        try:
+            return self.path.stat().st_size
+        except OSError:  # missing, or not to be looked at: the write says what is wrong
+            return 0
 
     def holds(self, workspace: Path) -> bool:
         """Does the store list `workspace` at all (whatever the digest)?"""
@@ -73,12 +92,13 @@ class TrustStore:
         self._write(data)
         return True
 
-    def _write(self, data: dict[str, str]) -> None:
+    def _write(self, data: dict[str, str]) -> bytes:
+        content = _encoded(data)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=f".{self.path.stem}-", suffix=".tmp")  # mode 0600
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=2)
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(content)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(tmp, self.path)
@@ -86,3 +106,4 @@ class TrustStore:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
             raise
+        return content

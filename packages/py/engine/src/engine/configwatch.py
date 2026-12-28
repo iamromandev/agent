@@ -11,7 +11,8 @@ Inside a walk, `.git` folders and `node_modules` folders below the top level are
 A trust store counts only by this workspace's entry, so another folder's trust decisions are not a change.
 The workspace `.env` is not watched: it is not a trust input (no setting it holds can trust anything).
 The two settings files are hashed without their top-level `tui` key (display preferences, nothing to trust), so a
-`/theme` save by another agent process is not a change here; a file that is not a JSON object is hashed as bytes.
+`/theme` save by another agent process is not a change here; a file that is not a JSON object is hashed as bytes. For the
+global one, no file and one without any other key are the same state: the first `/theme` ever makes the file.
 The reaction to a change lives in `configguard.py`."""
 
 from __future__ import annotations
@@ -63,6 +64,14 @@ class TrustRevoked(OSError):
         reason: str = "project trust was revoked in this run (the agent's config was changed by a command)",
     ) -> None:
         super().__init__(f"{what} was refused: {reason}")
+
+
+class ChangedWhileRead(OSError):
+    """A settings file held something the config watch hasn't accepted when a save read it: the save must not build on
+    it. `shown` is the file as the user knows it; whoever shows the message escapes it."""
+
+    def __init__(self, shown: str) -> None:
+        super().__init__(f"{shown} changed while it was read; nothing was changed; try again")
 
 
 @dataclass(frozen=True)
@@ -140,16 +149,19 @@ class WatchedSet:
         project = workspace / ".agent"
         config = _base(env, "XDG_CONFIG_HOME", home / ".config") / "agent"
         data = _base(env, "XDG_DATA_HOME", home / ".local" / "share") / "agent"
-        # `/connect`'s file: where requests and keys go. First, so that what else is hashed never leaves it without a
-        # digest (`MAX_CHECK_HASH_BYTES`): `holds` would then refuse every change of it.
+        folders: tuple[tuple[Path, Area], ...] = ((project, "project"), (config, "global"))
+        # The single files come before the folder walks, `/connect`'s (where requests and keys go) first: what else is
+        # hashed never leaves them without a digest (`MAX_CHECK_HASH_BYTES`), or `holds` and `knows` would refuse every
+        # change of them.
         roots: list[tuple[Path, Area, bool]] = [(data / "providers.json", "global", False)]
-        for folder, area in ((project, "project"), (config, "global")):
+        for folder, area in folders:
             roots.append((folder / "settings.json", area, False))
             roots.append((folder / "mcp.json", area, False))
-            roots.extend((folder / name, area, True) for name in WALKED)
         roots.extend((data / name, "trust", False) for name in ("permission-trust.json", "mcp-trust.json"))
         roots.append((data / "config-changed.json", "marker", False))
         roots.append((data / "mcp-oauth.json", "oauth", False))
+        for folder, area in folders:
+            roots.extend((folder / name, area, True) for name in WALKED)
         return cls(tuple(roots), workspace)
 
     def area_of(self, path: Path) -> Area:
@@ -205,31 +217,50 @@ def _canonical(raw: bytes) -> str | None:
     return hashlib.sha256(b"settings\0" + text.encode("ascii")).hexdigest()
 
 
-def _hash(path: Path, size: int, follow: bool, budget: _Budget, canonical: bool = False) -> tuple[str | None, bool]:
-    """sha256 of a regular file (with `canonical`, of a settings file's `_canonical` form when it parses), and
-    whether it is that form. None for a file over the cap or past the check's budget (then compared by stat)."""
-    if size > MAX_HASH_BYTES or size > budget.left:
-        return None, False
-    flags = os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW)
-    fd = os.open(path, flags)
+@contextmanager
+def _opened(path: Path, follow: bool) -> Generator[tuple[int, os.stat_result]]:
+    """A regular file, open for reading, with its own stat from before anything is read. An entry keeps this stat, not one
+    of the path: a folder swapped in between would leave another file's stamp beside this one's content, and that file
+    would then pass for this one at every later check."""
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
             raise OSError(errno.EINVAL, "not a regular file")
-        digest = hashlib.sha256()
-        chunks: list[bytes] = []
-        remaining = MAX_HASH_BYTES + 1
-        while remaining > 0 and (chunk := os.read(fd, min(65536, remaining))):
-            digest.update(chunk)
-            if canonical:
-                chunks.append(chunk)
-            remaining -= len(chunk)
-        budget.left -= MAX_HASH_BYTES + 1 - remaining
-        if canonical and remaining > 0 and (shape := _canonical(b"".join(chunks))) is not None:
-            return shape, True
-        return digest.hexdigest(), False
+        yield fd, info
     finally:
         os.close(fd)
+
+
+def _read(fd: int) -> bytes:
+    """What an open file holds, at most one byte past the cap."""
+    chunks: list[bytes] = []
+    remaining = MAX_HASH_BYTES + 1
+    while remaining > 0 and (chunk := os.read(fd, min(65536, remaining))):
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _hash(path: Path, info: os.stat_result, follow: bool, budget: _Budget, canonical: bool = False) -> Entry:
+    """A regular file by its sha256 (with `canonical`, of a settings file's `_canonical` form when it parses), stamp and
+    content from one open file. `info` is the path's stat: a file over the cap or past the check's budget has no
+    digest (it is compared by its stat) and isn't opened for that."""
+
+    def by_stat(info: os.stat_result, digest: str | None = None, shaped: bool = False) -> Entry:
+        return Entry("file", info.st_size, info.st_mtime_ns, info.st_ino, digest, ctime_ns=info.st_ctime_ns, canonical=shaped)
+
+    most = min(MAX_HASH_BYTES, budget.left)
+    if info.st_size > most:
+        return by_stat(info)
+    with _opened(path, follow) as (fd, info):
+        if info.st_size > most:
+            return by_stat(info)
+        raw = _read(fd)
+    budget.left -= len(raw)
+    if canonical and len(raw) <= MAX_HASH_BYTES and (shape := _canonical(raw)) is not None:
+        return by_stat(info, shape, True)
+    return by_stat(info, hashlib.sha256(raw).hexdigest())
 
 
 def _node(
@@ -247,10 +278,9 @@ def _node(
         ):
             return cached  # stat-first: nothing moved, nothing is read
         try:
-            digest, shaped = _hash(path, info.st_size, follow, budget, canonical)
+            return _hash(path, info, follow, budget, canonical)
         except OSError as exc:
             return _error(exc, info=info)
-        return Entry("file", info.st_size, info.st_mtime_ns, info.st_ino, digest, ctime_ns=info.st_ctime_ns, canonical=shaped)
     # a fifo, a socket, a device: never opened
     return Entry("error", info.st_size, info.st_mtime_ns, info.st_ino, detail="NOTREGULAR", ctime_ns=info.st_ctime_ns)
 
@@ -359,10 +389,20 @@ def _walk(root: Path, cache: Mapping[Path, Entry], out: dict[Path, Entry], follo
         out[root / OVERFLOW] = Entry("overflow", detail=f"{overflow}{'+' if truncated else ''}:{digest.hexdigest()}")
 
 
+def _store_state(data: object, workspace: Path) -> tuple[str, str | None]:
+    """What a trust store's parsed content says about `workspace`: `absent`, `unreadable` or `entry`, with the digest of
+    the entry's value."""
+    if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
+        return "unreadable", None
+    value = data.get(str(workspace))
+    return ("absent", None) if value is None else ("entry", hashlib.sha256(value.encode()).hexdigest())
+
+
 def _store(path: Path, workspace: Path, cache: Mapping[Path, Entry], budget: _Budget) -> Entry:
     """A trust store by `workspace`'s entry only (links followed, like the store itself): `absent` (no file, or no
     entry), `unreadable` (not a regular JSON object of strings, which trusts nothing) or `entry` with the digest of
-    the value. Other folders' entries changing is not a change of this one. Stat-first like a file."""
+    the value. Other folders' entries changing is not a change of this one. Stat-first like a file, and like there the
+    stamp is the opened file's. A store that couldn't be read has none, so the next check reads again."""
     try:
         info = os.stat(path)
     except FileNotFoundError:
@@ -373,17 +413,19 @@ def _store(path: Path, workspace: Path, cache: Mapping[Path, Entry], budget: _Bu
     cached = cache.get(path)
     if cached is not None and cached.kind == "store" and cached._stamp() == stamp:
         return cached
-    state, digest = "unreadable", None
     try:
-        raw = read_regular(path, MAX_HASH_BYTES)
-        budget.left -= len(raw)
+        with _opened(path, True) as (fd, info):
+            raw = _read(fd) if info.st_size <= MAX_HASH_BYTES else None
+    except OSError:
+        raw = None
+    if raw is None or len(raw) > MAX_HASH_BYTES:
+        return Entry("store", detail="unreadable")
+    budget.left -= len(raw)
+    try:
         data = parse_json(raw.decode("utf-8"))
-    except (OSError, ValueError):
+    except ValueError:
         data = None
-    if isinstance(data, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
-        value = data.get(str(workspace))
-        state = "absent" if value is None else "entry"
-        digest = hashlib.sha256(value.encode()).hexdigest() if value is not None else None
+    state, digest = _store_state(data, workspace)
     return Entry("store", info.st_size, info.st_mtime_ns, info.st_ino, digest, detail=state, ctime_ns=info.st_ctime_ns)
 
 
@@ -418,6 +460,60 @@ def _oauth_store(path: Path, urls: Sequence[str], cache: Mapping[Path, Entry], b
     return Entry("store", info.st_size, info.st_mtime_ns, info.st_ino, digest, detail=state, ctime_ns=info.st_ctime_ns)
 
 
+Form = Literal["bytes", "settings", "store"]
+
+
+def _form_of(watched: WatchedSet, key: Path) -> Form:
+    """How `fingerprint` compares the watched path `key`: a settings file without its `tui` key, a trust store by the
+    workspace's entry, anything else by its bytes."""
+    for root, area, walk in watched.roots:
+        if root == key and not walk:
+            if area == "trust" and watched.workspace is not None:
+                return "store"
+            return "settings" if area in ("project", "global") and root.name == "settings.json" else "bytes"
+    return "bytes"
+
+
+def _digest_of(watched: WatchedSet, key: Path, content: bytes) -> str | None:
+    """The digest `fingerprint` gives the watched path `key` when it holds `content`; None for bytes that aren't a trust
+    store with this workspace's entry."""
+    form = _form_of(watched, key)
+    if form == "store" and watched.workspace is not None:
+        try:
+            return _store_state(parse_json(content.decode("utf-8")), watched.workspace)[1]
+        except ValueError:
+            return None
+    if form == "settings" and (shape := _canonical(content)) is not None:
+        return shape
+    return hashlib.sha256(content).hexdigest()
+
+
+_NO_SETTINGS = _canonical(b"{}")
+
+
+def _no_settings(entry: Entry | None) -> bool:
+    """Does the global `settings.json` hold nothing: no file, or an object with at most a `tui` key? The two count as
+    the same state (the user's decision, for that file only): the first `/theme` ever, in another agent process, makes
+    the file. A link, or a file that isn't a JSON object, is never one."""
+    if entry is None or entry.kind == "missing":
+        return True
+    return entry.kind == "file" and entry.canonical and entry.digest == _NO_SETTINGS
+
+
+def _own(form: Form, before: Entry | None, now: Entry | None, digest: str | None) -> bool:
+    """Is `now` what the agent's own write left: a regular file (or this workspace's entry) with this digest, or for a
+    delete (None) nothing at all? A trust store without the entry, or one that can't be read, trusts nothing, so it is
+    never a tampered one. A linked settings file (dotfiles) counts by its target, while it is the link it was."""
+    if form == "store":
+        return now is None or now.detail != "entry" or now.digest == digest
+    if digest is None:
+        return now is None or now.kind == "missing"
+    if form == "settings" and now is not None and now.kind == "link":
+        same_link = before is not None and before.kind == "link" and before.detail == now.detail
+        now = now.target if same_link else None
+    return now is not None and now.kind == "file" and now.digest == digest
+
+
 def fingerprint(watched: WatchedSet, cache: Mapping[Path, Entry]) -> dict[Path, Entry]:
     """The state of every watched path. Never raises; follows links only in the global and trust areas."""
     out: dict[Path, Entry] = {}
@@ -432,8 +528,7 @@ def fingerprint(watched: WatchedSet, cache: Mapping[Path, Entry]) -> dict[Path, 
             elif walk:
                 _walk(root, cache, out, follow, budget)
             else:
-                settings = area in ("project", "global") and root.name == "settings.json"
-                out[root] = _stat(root, cache, follow, budget, settings)[0]
+                out[root] = _stat(root, cache, follow, budget, _form_of(watched, root) == "settings")[0]
         except Exception as exc:  # a bug or an odd file system: the path counts as unreadable, the check goes on
             out[root] = _error(exc)
     return out
@@ -488,10 +583,11 @@ def _overlaps(a: Path, b: Path) -> bool:
 
 
 class ConfigWatch:
-    """The baseline and the comparisons. Check points call `check`; the agent's own writes call `accept(paths)`, or run
-    inside `own_write(paths)` or, where only the bytes written count, `own_bytes(path)`. Synchronous and cheap (stat only) so it can run between any two steps; safe to call
-    from several threads (one comparison at a time). `on_change` is called outside the lock; a change seen before
-    there is one is kept and handed over by `listen`."""
+    """The baseline and the comparisons. Check points call `check`; the agent's own writes run inside `own_bytes(path)`
+    or `own_delete(path)`, which accept only what the agent did, or, where whatever is there may be accepted, inside
+    `own_write(paths)` or call `accept(paths)`. Synchronous and cheap (stat only) so it can run between any two steps;
+    safe to call from several threads (one comparison at a time). `on_change` is called outside the lock; a change seen
+    before there is one is kept and handed over by `listen`."""
 
     def __init__(self, watched: WatchedSet, on_change: Callable[[Change], None] | None = None) -> None:
         self._watched = watched
@@ -559,7 +655,9 @@ class ConfigWatch:
     def own_write(self, paths: Iterable[Path]) -> Generator[None]:
         """Around the agent's own write of `paths`: whatever changed before is checked first (as background), and what is
         at `paths` afterwards is accepted, whoever wrote it: a change another process makes to them while the block runs,
-        or before this looks, is adopted too. `own_bytes` leaves no such gap."""
+        or before this looks, is adopted too. `own_bytes` and `own_delete` leave no such gap. Only for files where nothing
+        that is adopted can grant trust: the global marker (one that is there only makes the next launch ask) and the MCP
+        login store (a login isn't trust)."""
         named = tuple(paths)
         self.check(Cause.background())
         try:
@@ -570,28 +668,65 @@ class ConfigWatch:
     @contextmanager
     def own_bytes(self, path: Path) -> Generator[Callable[[bytes], None]]:
         """Around the agent's own write of one file: the block hands what it wrote to the callable it gets. Whatever
-        changed before is checked first (as background). Afterwards the file is accepted only when it holds exactly those
-        bytes; with other bytes, when nothing was handed over or when the block raised, this is an ordinary background
-        check, which reports a difference like any command's. Not for a `settings.json`, whose hash leaves a key out."""
+        changed before is checked first (as background). Afterwards the file is accepted only when it holds those bytes,
+        by what the watch compares: a settings file without its `tui` key, a trust store by this workspace's entry (or
+        without one: it trusts nothing), any other file exactly. With other content, when nothing was handed over or when
+        the block raised, this is an ordinary background check, which reports a difference like any command's."""
         self.check(Cause.background())
-        digest: str | None = None  # never the bytes: they may hold a key
+        written: tuple[Path, str | None] | None = None  # never the bytes: they may hold a key
 
         def wrote(content: bytes) -> None:
-            nonlocal digest
-            digest = hashlib.sha256(content).hexdigest()
+            nonlocal written
+            key = self._key(path)
+            written = (key, _digest_of(self._watched, key, content)) if key is not None else None
 
         done = False
         try:
             yield wrote
             done = True
         finally:
-            self._compare(Cause.background(), set(), (path, digest) if done and digest is not None else None)
+            self._compare(Cause.background(), set(), written if done else None)
+
+    @contextmanager
+    def own_delete(self, path: Path) -> Generator[None]:
+        """Around the agent's own delete of one file, like `own_bytes`: afterwards only its absence is accepted. A file
+        that is there again, or any difference when the block raised, is reported."""
+        self.check(Cause.background())
+        done = False
+        try:
+            yield
+            done = True
+        finally:
+            key = self._key(path)
+            self._compare(Cause.background(), set(), (key, None) if done and key is not None else None)
+
+    def knows(self, path: Path, content: bytes | None) -> bool:
+        """Is this content (None: there was no file) what the baseline holds for the file, by what the watch compares
+        (see `own_bytes`)? For a settings file that is about to be built on: one that was changed for that read and put
+        back shows no difference to `check`. A followed link counts by its target. Looks at nothing on disk. A path that
+        isn't watched always matches; one whose content the baseline doesn't know never does."""
+        with self._lock:
+            key = self._key(path)
+            if key is None:
+                return True
+            entry = self._baseline.get(key)
+            watched = self._watched
+        if key == watched.root("global", "settings.json") and _no_settings(entry):
+            return content is None or _canonical(content) == _NO_SETTINGS
+        if entry is not None and entry.kind == "link":
+            if entry.target is None:  # a link that isn't followed
+                return False
+            entry = entry.target
+        if entry is None or entry.kind == "missing":
+            return content is None
+        return content is not None and entry.digest is not None and entry.digest == _digest_of(watched, key, content)
 
     def holds(self, path: Path, digest: str | None) -> bool:
         """Is this what the baseline holds for the file: the sha256 of the bytes that were read, or None when there was no
         file? For bytes that are about to be used: a file that was changed for that read and put back shows no difference
         to `check`. Looks at nothing on disk. A path that isn't watched always matches; one whose content the baseline
-        doesn't know (a link, an error, a file too large to hash) never does. Not for a `settings.json`, like `own_bytes`."""
+        doesn't know (a link, an error, a file too large to hash) never does. Not for a `settings.json`, whose digest leaves
+        a key out (`knows`)."""
         with self._lock:
             key = self._key(path)
             if key is None:
@@ -612,17 +747,21 @@ class ConfigWatch:
                     return root / path.relative_to(base)
         return None
 
-    def _compare(self, cause: Cause, adopt: set[Path], exact: tuple[Path, str] | None = None) -> Change | None:
-        """`adopt`: watched paths whose state is accepted unseen. `exact`: a path that is accepted too if it is a regular
-        file with this sha256 in the one fingerprint taken here, the one that becomes the baseline."""
+    def _compare(self, cause: Cause, adopt: set[Path], exact: tuple[Path, str | None] | None = None) -> Change | None:
+        """`adopt`: watched paths whose state is accepted unseen. `exact`: a watched path that is accepted too if it is
+        what the agent left there (`_own`: this digest, or None for a delete) in the one fingerprint taken here, the one
+        that becomes the baseline."""
         with self._lock:
             before = self._baseline
             now = fingerprint(self._watched, before)
-            if exact is not None and (key := self._key(exact[0])) is not None:
-                entry = now.get(key)
-                if entry is not None and entry.digest == exact[1]:
+            if exact is not None:
+                key, digest = exact
+                if _own(_form_of(self._watched, key), before.get(key), now.get(key), digest):
                     adopt = {*adopt, key}
             differ = {p for p in before.keys() | now.keys() if p not in before or p not in now or not before[p].same(now[p])}
+            settings = self._watched.root("global", "settings.json")
+            if settings in differ and _no_settings(before.get(settings)) and _no_settings(now.get(settings)):
+                differ.discard(settings)
             adopted = set(adopt)
             for key in adopt:
                 for parent in key.parents:  # folders the own write created on its way to the file
@@ -659,6 +798,10 @@ class Watch(Protocol):
 
     def own_bytes(self, path: Path) -> AbstractContextManager[Callable[[bytes], None]]: ...
 
+    def own_delete(self, path: Path) -> AbstractContextManager[None]: ...
+
+    def knows(self, path: Path, content: bytes | None) -> bool: ...
+
     def holds(self, path: Path, digest: str | None) -> bool: ...
 
     def watches(self, path: Path) -> bool: ...
@@ -680,6 +823,13 @@ class NullWatch:
     @contextmanager
     def own_bytes(self, path: Path) -> Generator[Callable[[bytes], None]]:
         yield lambda content: None
+
+    @contextmanager
+    def own_delete(self, path: Path) -> Generator[None]:
+        yield
+
+    def knows(self, path: Path, content: bytes | None) -> bool:
+        return True
 
     def holds(self, path: Path, digest: str | None) -> bool:
         return True

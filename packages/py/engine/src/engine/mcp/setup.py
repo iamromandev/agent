@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from engine.configwatch import TrustRevoked
+from engine.configwatch import NullWatch, TrustRevoked, Watch
 from engine.mcp.config import ServerConfig, load_file, merge, project_config_path
 from engine.mcp.trust import TrustStore
 
@@ -24,14 +23,16 @@ def prepare(
     workspace: Path,
     global_path: Path,
     store: TrustStore,
-    own_write: Callable[[Sequence[Path]], AbstractContextManager[None]] = lambda paths: nullcontext(),
+    watch: Watch | None = None,
     *,
     revoked: Callable[[], bool] = lambda: False,
 ) -> McpSetup:
     """Read the global and the project file once. The project file's bytes are hashed as they were parsed.
-    `own_write([store])` is entered around the trust store write, so the config watch does not take it for a child's
-    change. Once `revoked()` (the config watch revoked project trust in this run) `remember` raises `TrustRevoked`."""
+    `watch` (the config watch) is handed what the trust store write wrote, so it does not take that, and nothing else,
+    for the agent's own. Once `revoked()` (the config watch revoked project trust in this run) `remember` raises
+    `TrustRevoked`."""
     project = load_file(project_config_path(workspace), "project")
+    guard: Watch = watch if watch is not None else NullWatch()
     merged = merge(load_file(global_path, "global"), project)
     raw = project.raw
     needs_trust = bool(project.servers) and raw is not None and not store.is_trusted(workspace, raw)
@@ -44,10 +45,10 @@ def prepare(
         if revoked():
             raise TrustRevoked("trusting the project's MCP servers")
         if raw is not None:
-            with own_write([store.path]):
+            with guard.own_bytes(store.path) as wrote:
                 if revoked():  # the check that opens the write saw a change
                     raise TrustRevoked("trusting the project's MCP servers")
-                store.trust(workspace, raw)
+                wrote(store.trust(workspace, raw))
         if revoked():  # the check after it did: the guard already forgot the entry
             raise TrustRevoked("trusting the project's MCP servers")
 

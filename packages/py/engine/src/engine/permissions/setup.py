@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import threading
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,10 +13,10 @@ from typing import Any
 from sdk.text import escape
 from sdk.tools.base import Tool
 
-from engine.configwatch import TrustRevoked
+from engine.configwatch import ChangedWhileRead, NullWatch, TrustRevoked, Watch
 from engine.hooks.config import read_hooks
 from engine.mcp.trust import TrustStore
-from engine.permissions.config import RuleFile, add_allow, project_settings_path, read_rules, set_top_key
+from engine.permissions.config import RuleFile, Verify, add_allow, project_settings_path, read_rules, set_top_key
 from engine.permissions.rules import Rule, Source, parse_rule, resolve_key
 
 MAX_WARNINGS = 20  # more than this at launch is a wall of text: the rest is a count
@@ -26,11 +26,13 @@ class RuleSavedNotTrusted(OSError):
     """The rule is in the project file, but the file's new content could not be marked trusted."""
 
 
-OwnWrite = Callable[[Sequence[Path]], AbstractContextManager[None]]
+@dataclass(frozen=True)
+class Saved:
+    """What a save left in the project file, and whether those bytes may be trusted: not when the file was changed since
+    the launch, so that nobody vouches for the rest of it."""
 
-
-def _no_watch(paths: Sequence[Path]) -> AbstractContextManager[None]:
-    return nullcontext()
+    content: bytes
+    vouched: bool
 
 
 @dataclass(frozen=True)
@@ -48,20 +50,20 @@ class Rules:
         global_file: RuleFile,
         project_file: RuleFile,
         project_trusted: bool,
-        save: Callable[[str], bytes | None] | None = None,
-        trust: Callable[[bytes], None] | None = None,
+        save: Callable[[str, Verify], Saved] | None = None,
+        trust: Callable[[bytes], bytes] | None = None,
         project_hooks: bool = False,
-        save_key: Callable[[str, str], bytes | None] | None = None,
+        save_key: Callable[[str, str, Verify], Saved] | None = None,
         *,
         settings_path: Path | None = None,
         store_path: Path | None = None,
-        own_write: OwnWrite | None = None,
+        watch: Watch | None = None,
     ) -> None:
-        """`save(rule_text)` writes the rule to the project file and returns the new bytes when they may be trusted
-        (None: written, but the file was changed since launch, so its content is not vouched for). `trust(bytes)`
-        remembers bytes as trusted. `project_hooks`: the project file holds hooks, which wait for the same trust;
-        `save_key(key, value)` is `save` for a top-level string key (the model choice). `own_write(paths)` wraps
-        each of those writes (the config watch's `own_write`: it accepts only the paths named); none: no watch."""
+        """`save(rule_text, verify)` writes the rule to the project file, unless `verify` refuses the bytes it read, and
+        returns what the file holds now. `trust(bytes)` remembers bytes as trusted and returns the store's new content.
+        `project_hooks`: the project file holds hooks, which wait for the same trust; `save_key(key, value, verify)` is
+        `save` for a top-level string key (the model choice). `watch`: the config watch, which accepts of each of those
+        writes only the bytes written, to that one file."""
         self._global = global_file
         self._project = project_file
         self._trusted = project_trusted
@@ -78,16 +80,9 @@ class Rules:
         self._global_revoked = False  # switched off by a change seen in this run: `enable_global` refuses
         self._revoked = False  # the config watch saw the agent's config change: no project trust for the rest of the run
         self._lock = threading.Lock()  # the revoke may come from another thread (a trust write runs in one)
-        # Around a write to watched files, given the paths it writes (the config watch accepts only those).
-        self._own_write: OwnWrite = own_write if own_write is not None else _no_watch
+        self._watch: Watch = watch if watch is not None else NullWatch()
         self.settings_path = settings_path  # the project settings file `save` and `save_key` write
         self.store_path = store_path  # the trust store `trust` writes
-
-    @property
-    def own_write(self) -> OwnWrite:
-        """What wraps the rules' own writes; given to the constructor (or `prepare`), never set afterwards (read-only, so
-        a late assignment fails loudly instead of leaving the writes unwatched)."""
-        return self._own_write
 
     @staticmethod
     def empty() -> Rules:
@@ -117,8 +112,21 @@ class Rules:
         """Was project trust revoked in this run (see `revoke_project`)?"""
         return self._revoked
 
-    def _paths(self, *paths: Path | None) -> list[Path]:
-        return [p for p in paths if p is not None]
+    def _own_bytes(self, path: Path | None) -> AbstractContextManager[Callable[[bytes], None]]:
+        """The config watch's `own_bytes` around a write of `path` (None: rules built without that file, no watch)."""
+        return self._watch.own_bytes(path) if path is not None else nullcontext(lambda content: None)
+
+    def _verify(self, what: str) -> Verify:
+        """For a save of the project file: refuse to build on content the watch hasn't accepted. One it accepted since the
+        save began (a check on another thread) was reported, and that revoked the project's trust."""
+
+        def verify(content: bytes | None) -> None:
+            if self.settings_path is not None and not self._watch.knows(self.settings_path, content):
+                raise ChangedWhileRead(".agent/settings.json")
+            if self._revoked:
+                raise TrustRevoked(what)
+
+        return verify
 
     def _set_trusted(self) -> None:
         """Turn the project's trust on, unless a revoke came first (then nothing changes and `TrustRevoked`)."""
@@ -225,10 +233,10 @@ class Rules:
         trust was revoked in this run, also when the check that opens the store write is what revoked it."""
         self._set_trusted()
         if self._trust is not None and self._project.raw is not None:
-            with self._own_write(self._paths(self.store_path)):
+            with self._own_bytes(self.store_path) as wrote:
                 if self._revoked:
                     raise TrustRevoked("trusting the project")
-                self._trust(self._project.raw)
+                wrote(self._trust(self._project.raw))
         if self._revoked:  # the check after the write saw a change: the guard already forgot the store entry
             raise TrustRevoked("trusting the project")
 
@@ -237,8 +245,9 @@ class Rules:
 
         The new bytes become trusted only when the file's rules and hooks were already trusted (or it had none) and
         nobody changed it since launch: choosing "Always here" for one call must not also trust the rest of a file
-        the user has not accepted. Raises `OSError` / `ValueError` when it cannot be saved (then nothing changes), and
-        `RuleSavedNotTrusted` when it was saved but the trust store refused the new bytes (the rule is active now).
+        the user has not accepted. Raises `OSError` / `ValueError` when it cannot be saved (then nothing changes; also
+        `ChangedWhileRead` when the file is not what the watch last accepted), and `RuleSavedNotTrusted` when it was
+        saved but the trust store refused the new bytes (the rule is active now).
         """
         rule = parse_rule(rule_text)
         if self._save is None:
@@ -246,16 +255,17 @@ class Rules:
         if self._revoked:
             raise TrustRevoked("saving the rule")
         pending = self.pending_trust
-        with self._own_write(self._paths(self.settings_path, self.store_path)):
+        with self._own_bytes(self.settings_path) as wrote:
             if self._revoked:  # the check that opens the own write saw a change: nothing is written
                 raise TrustRevoked("saving the rule")
-            new = self._save(rule_text)
+            saved = self._save(rule_text, self._verify("saving the rule"))
+            wrote(saved.content)  # also when it isn't vouched for: the write is the agent's own all the same
         with self._lock:
             if self._revoked:  # the check after the write saw a change: the rule is not active
                 raise TrustRevoked("saving the rule")
             if rule not in self._added and rule not in self._project.allow:
                 self._added.append(rule)
-        self._vouch(new, pending)
+        self._vouch(saved, pending)
 
     def save_project_key(self, key: str, value: str) -> None:
         """Set a top-level string key of the project file (the model choice), under the same trust rules as
@@ -266,22 +276,23 @@ class Rules:
         if self._revoked:
             raise TrustRevoked("saving the setting")
         pending = self.pending_trust
-        with self._own_write(self._paths(self.settings_path)):
+        with self._own_bytes(self.settings_path) as wrote:
             if self._revoked:
                 raise TrustRevoked("saving the setting")
-            new = self._save_key(key, value)
+            saved = self._save_key(key, value, self._verify("saving the setting"))
+            wrote(saved.content)
         if self._revoked:
             raise TrustRevoked("saving the setting")
-        self._vouch(new, pending)
+        self._vouch(saved, pending)
 
-    def _vouch(self, new: bytes | None, pending: bool) -> None:
+    def _vouch(self, saved: Saved, pending: bool) -> None:
         """Trust the bytes just written when they may be: see `save_project`. Never after a revoke."""
-        if new is not None and not pending and self._trust is not None:
+        if saved.vouched and not pending and self._trust is not None:
             try:
-                with self._own_write(self._paths(self.store_path)):
+                with self._own_bytes(self.store_path) as wrote:
                     if self._revoked:
                         raise TrustRevoked("trusting the saved file")
-                    self._trust(new)
+                    wrote(self._trust(saved.content))
             except TrustRevoked:
                 raise
             except OSError as exc:
@@ -370,12 +381,12 @@ def prepare(
     store: TrustStore,
     keys: Mapping[str, str | None] | None = None,
     *,
-    own_write: OwnWrite | None = None,
+    watch: Watch | None = None,
 ) -> PermissionSetup:
     """Read the global and the project settings file once; the project's bytes are hashed as they were parsed.
 
     `keys` (see `tool_keys`) lets it warn about a rule that names a tool's argument when the tool has none.
-    `own_write` (the config watch's) wraps the rules' own writes to the project file and the trust store.
+    `watch` (the config watch) is told of the rules' own writes to the project file and the trust store.
     The trusted bytes are the project file's own bytes."""
     project_path = project_settings_path(workspace)
     global_file = read_rules(global_path, follow_symlink=True)  # the user's own file: dotfile setups link it
@@ -396,22 +407,22 @@ def prepare(
         )
     seen = {"raw": raw}  # what the file held when it was last read or written here
 
-    def save(rule_text: str) -> bytes | None:
-        read, new = add_allow(project_path, rule_text)  # what it read and what it wrote come from one read
+    def save(rule_text: str, verify: Verify) -> Saved:
+        read, new = add_allow(project_path, rule_text, verify)  # what it read and what it wrote come from one read
         unchanged = read == seen["raw"]
         if unchanged:
             seen["raw"] = new
-        return new if unchanged else None
+        return Saved(new, unchanged)
 
-    def save_key(key: str, value: str) -> bytes | None:
-        read, new = set_top_key(project_path, key, value)
+    def save_key(key: str, value: str, verify: Verify) -> Saved:
+        read, new = set_top_key(project_path, key, value, verify)
         unchanged = read == seen["raw"]
         if unchanged:
             seen["raw"] = new
-        return new if unchanged else None
+        return Saved(new, unchanged)
 
-    def trust(content: bytes) -> None:
-        store.trust(workspace, content)
+    def trust(content: bytes) -> bytes:
+        return store.trust(workspace, content)
 
     rules = Rules(
         global_file,
@@ -423,7 +434,7 @@ def prepare(
         save_key,
         settings_path=project_path,
         store_path=store.path,
-        own_write=own_write,
+        watch=watch,
     )
     if len(warnings) > MAX_WARNINGS:
         more = len(warnings) - MAX_WARNINGS

@@ -97,8 +97,7 @@ async def test_guardrails_lists_the_config_watch_changes_and_the_marker(launch: 
 
         (launch.workspace / ".agent" / "settings.json").write_text("{}")
         launch.rt.config_watch.check(Cause.tool("bash", "./setup.sh"))
-        _config().mkdir(parents=True, exist_ok=True)
-        (_config() / "settings.json").write_text("{}")
+        _global(["bash(ls)"])  # an empty global file would count as none
         launch.rt.config_watch.check(Cause.hook("PreToolUse"))
         lines = (await _guardrails(pilot, app, 2)).splitlines()
 

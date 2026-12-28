@@ -8,12 +8,19 @@ import json
 import os
 import stat
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from engine.fileio import parse_json, read_regular
+from engine.fileio import MAX_FILE_BYTES, parse_json, read_regular
 from engine.permissions.rules import Rule, RuleError, parse_rule
+
+# Asked by a writer about the bytes it read (None: no file), before anything is made or written: raises to refuse them.
+Verify = Callable[[bytes | None], None]
+
+
+def _no_verify(content: bytes | None) -> None:
+    return None
 
 
 def global_settings_path(env: Mapping[str, str] = os.environ) -> Path:
@@ -101,10 +108,11 @@ def read_rules(path: Path, *, follow_symlink: bool = False) -> RuleFile:
     return RuleFile(parsed["allow"], parsed["deny"], tuple(invalid), raw, None, tuple(list_errors), data)
 
 
-def _load_for_write(path: Path) -> tuple[dict[str, object], bytes | None, int]:
+def _load_for_write(path: Path, verify: Verify) -> tuple[dict[str, object], bytes | None, int]:
     """The settings file at `path` as `(top-level object, bytes read (None: missing), mode)` for a writer, with the
-    guards every writer shares. Raises `OSError` for a symlink (the file or its folder), a non-regular, oversized or
-    read-only file, and `ValueError` when it is not a JSON object: the user's file is never overwritten."""
+    guards every writer shares; `verify` is asked about the bytes first. Raises `OSError` for a symlink (the file or its
+    folder), a non-regular, oversized or read-only file, and `ValueError` when it is not a JSON object: the user's file
+    is never overwritten."""
     folder = path.parent
     if path.is_symlink() or folder.is_symlink():
         raise OSError(f"{path} is a symlink; not writing through it")
@@ -116,7 +124,8 @@ def _load_for_write(path: Path) -> tuple[dict[str, object], bytes | None, int]:
         mode = stat.S_IMODE(path.stat().st_mode)
     except FileNotFoundError:
         pass
-    else:
+    verify(raw)
+    if raw is not None:
         if not os.access(path, os.W_OK):
             raise OSError(f"{path} is not writable; not changing it")
         try:
@@ -130,9 +139,12 @@ def _load_for_write(path: Path) -> tuple[dict[str, object], bytes | None, int]:
 
 
 def _write_atomic(path: Path, data: dict[str, object], mode: int) -> bytes:
-    """Write `data` as the settings file (a temp file in the same folder, then `os.replace`); returns the bytes."""
+    """Write `data` as the settings file (a temp file in the same folder, then `os.replace`); returns the bytes.
+    Raises `ValueError` for more than a settings file may hold: neither the next launch nor the config watch reads it."""
     folder = path.parent
     content = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    if len(content) > MAX_FILE_BYTES:
+        raise ValueError(f"{path} would be larger than {MAX_FILE_BYTES} bytes; not changing it")
     folder.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=folder, prefix=".settings-", suffix=".tmp")  # mode 0600
     try:
@@ -149,7 +161,7 @@ def _write_atomic(path: Path, data: dict[str, object], mode: int) -> bytes:
     return content
 
 
-def add_allow(path: Path, rule_text: str) -> tuple[bytes | None, bytes]:
+def add_allow(path: Path, rule_text: str, verify: Verify = _no_verify) -> tuple[bytes | None, bytes]:
     """Add `rule_text` to the allow list of the settings file at `path`; returns `(bytes read, new bytes)`: what
     the file held when this call read it (None: it did not exist) and what it holds now. Both come from this one
     read, so a caller can tell whether the content it just wrote is built on what it had seen before.
@@ -157,9 +169,10 @@ def add_allow(path: Path, rule_text: str) -> tuple[bytes | None, bytes]:
     Everything else in the file is kept, a rule already there is not added twice, and the write is atomic (a
     temp file in the same folder, then `os.replace`), so a crash leaves the old file or the new one. Raises
     `OSError` for a symlink (the file or its folder) or a failed write, and `ValueError` when an existing file
-    is not a JSON object of the expected shape: the user's file is never overwritten.
+    is not a JSON object of the expected shape, or would grow too large: the user's file is never overwritten.
+    `verify` is asked about the bytes read before anything is written, also when the rule is already there.
     """
-    data, raw, mode = _load_for_write(path)
+    data, raw, mode = _load_for_write(path, verify)
     permissions = data.setdefault("permissions", {})
     if not isinstance(permissions, dict):
         raise ValueError(f'"permissions" in {path} is not an object; not changing it')
@@ -172,14 +185,15 @@ def add_allow(path: Path, rule_text: str) -> tuple[bytes | None, bytes]:
     return raw, _write_atomic(path, data, mode)
 
 
-def set_global_key(path: Path, keys: tuple[str, ...], value: object) -> bytes:
+def set_global_key(path: Path, keys: tuple[str, ...], value: object, verify: Verify = _no_verify) -> bytes:
     """Set the nested `keys` of the global settings file at `path` to `value`; returns the new bytes.
 
     Unlike the project writers this follows a symlinked file to its target (dotfile setups link the global file)
     and writes the target atomically, so the link stays. A missing file is created 0o600, and every folder this
     call makes on the way 0o700. Raises `OSError` for a dangling link (the file or any folder above it: nothing is
     made at a link's target), a non-regular, oversized or read-only target, and `ValueError` when the file or an
-    intermediate key is not a JSON object: the user's file is never overwritten.
+    intermediate key is not a JSON object, or the file would grow too large: the user's file is never overwritten.
+    `verify` is asked about the bytes read before anything (a folder too) is made or written.
 
     The file is replaced (a temporary file renamed over it), not written in place: its mode is kept, but its owner,
     group, ACLs and extended attributes are the new file's, and other hard links to it keep the old content. There
@@ -195,6 +209,7 @@ def set_global_key(path: Path, keys: tuple[str, ...], value: object) -> bytes:
         mode = stat.S_IMODE(target.stat().st_mode)
     except FileNotFoundError:
         raw = None
+    verify(raw)
     if raw is not None:
         if not os.access(target, os.W_OK):
             raise OSError(f"{target} is not writable; not changing it")
@@ -220,11 +235,11 @@ def set_global_key(path: Path, keys: tuple[str, ...], value: object) -> bytes:
     return _write_atomic(target, data, mode)
 
 
-def set_top_key(path: Path, key: str, value: str) -> tuple[bytes | None, bytes]:
+def set_top_key(path: Path, key: str, value: str, verify: Verify = _no_verify) -> tuple[bytes | None, bytes]:
     """Set the top-level string `key` of the settings file at `path`; returns `(bytes read, new bytes)` like
-    `add_allow`, with the same guards and the same atomic write. Every other key is kept; when the key already
-    has that value the file stays byte for byte as it is."""
-    data, raw, mode = _load_for_write(path)
+    `add_allow`, with the same guards (`verify` too) and the same atomic write. Every other key is kept; when the key
+    already has that value the file stays byte for byte as it is."""
+    data, raw, mode = _load_for_write(path, verify)
     if raw is not None and data.get(key) == value:
         return raw, raw
     data[key] = value
