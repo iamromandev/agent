@@ -104,6 +104,7 @@ def run(workspace: Path, start: StartChoice = NEW, model: str | None = None, sha
             held=rt.held,
             memory=rt.memory,
             providers=rt.providers,
+            connections=rt.connections,
             prefs=prefs,
             themes=themes,
             save_theme=save_theme_here,

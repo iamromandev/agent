@@ -14,7 +14,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, ClassVar, Literal, cast
@@ -61,7 +61,14 @@ from engine.host.events import (
     UserEntry,
 )
 from engine.host.port import LocalPort
-from engine.host.session import TASKS_APPLY_RUNNING, SendResult, SessionHost, uninterrupted
+from engine.host.session import (
+    SESSION_LOADING,
+    TASKS_APPLY_RUNNING,
+    ModelSwitch,
+    SendResult,
+    SessionHost,
+    uninterrupted,
+)
 from engine.instruction_settings import InstructionSources
 from engine.lsp.hub import LspHub
 from engine.lsp.lines import lsp_line
@@ -70,7 +77,11 @@ from engine.memory.feature import MemoryFeature
 from engine.mentions_index import FileIndex
 from engine.mode import Mode
 from engine.permissions.setup import Rules
-from engine.provider.config import ProvidersSetup
+from engine.provider.config import OLLAMA, ProvidersSetup
+from engine.provider.connect import Connections, Draft
+from engine.provider.connected import StoreRefused
+from engine.provider.names import route, unknown_prefix
+from engine.provider.presets import CUSTOM, PRESETS
 from engine.questions import Question, Questions
 from engine.session import (
     LoadedSession,
@@ -110,6 +121,7 @@ from textual.dom import DOMNode
 from textual.message import Message
 from textual.theme import BUILTIN_THEMES
 from textual.widgets import Input, OptionList, Tabs, TextArea
+from textual.worker import WorkerCancelled
 
 from src.config.keymap import ACTIONS, TEXTUAL_QUIT, Keymap
 from src.config.keymap import DEFAULT as DEFAULT_KEYMAP
@@ -124,6 +136,7 @@ from src.ui.later import Later
 from src.ui.remote import NOT_SHARED, DaemonGone, Reconnected, RemotePort
 from src.ui.screens.apply_tasks import ApplyTasksScreen
 from src.ui.screens.approval import ApprovalScreen
+from src.ui.screens.connect import ConnectPicker, CustomScreen, DisconnectPicker, DisconnectScreen, KeyScreen
 from src.ui.screens.daemon_gone import DaemonGoneScreen
 from src.ui.screens.diff import DiffScreen
 from src.ui.screens.discard_tasks import DiscardTasksScreen
@@ -149,7 +162,7 @@ from src.ui.widgets.todo_panel import TodoPanel
 from src.ui.widgets.transcript import Entry, ToolEntry, Transcript
 from src.ui.widgets.transcript import UserEntry as UserMessage
 
-DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, ThemePicker, QuestionScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
+DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, ThemePicker, QuestionScreen, ConnectPicker, CustomScreen, KeyScreen, DisconnectPicker, DisconnectScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
 KEY_GUARD = 0.5  # seconds an approval dialog that opens over a terminal ignores keys: they were meant for it
 
 
@@ -212,7 +225,7 @@ def help_text(keymap: Keymap) -> str:
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
         "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
         "/mcp MCP servers and their tools · /permissions saved permission rules · "
-        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured model providers · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /redo bring back what /undo took · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · !cmd run a shell command (no model turn, one /undo step) · /help this help · /quit exit"
+        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured and connected model providers · /connect [openrouter|openai|lmstudio|custom] set up a hosted model · /disconnect [name] remove a connected provider and its key · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /redo bring back what /undo took · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · !cmd run a shell command (no model turn, one /undo step) · /help this help · /quit exit"
     )
 
 
@@ -248,10 +261,33 @@ TASKS_LIST_PARALLEL = 4  # copies whose diff is asked to git at once
 LOOKUP_GRACE = 0.5  # seconds the picker waits past SHOW_TIMEOUT, so the catalog's own timeout error is the one said
 FAILED_SHOWN = 200
 
+CONNECT_CHOICES = (*PRESETS, CUSTOM)
+CONNECT_USAGE = f"/connect takes nothing or one of {', '.join(CONNECT_CHOICES[:-1])} or {CONNECT_CHOICES[-1]}; it asks for the key itself"
+USE_CONNECT = "run /connect to use a hosted model"
+USE_MODEL = "run /model to pick a hosted one"
+
+NOT_CONNECTED = "that provider is not connected; /disconnect alone lists those that are"
+
+_CONNECT = re.compile(r"(\s*(?:/queue\s+)*)(/(?:dis)?connect)(\S*)(.*)", re.DOTALL | re.IGNORECASE)
 _COMMAND = re.compile(r"/(\S+)(\s.*)?\Z", re.DOTALL)
 
 
 NOTICE_LIMIT = 4000  # characters of one `/memory` notice, before redaction
+
+
+def without_connect_text(text: str, commands: Commands, providers: Collection[str]) -> tuple[str, str] | None:
+    """What of a sent text may be kept, and its command, when something follows `/connect` or `/disconnect` that isn't a
+    choice of the one or one of `providers` for the other, also joined to it: it may be a key. None: all of it may be
+    kept. The user's own `/connect-x` is another command."""
+    if (found := _CONNECT.fullmatch(text)) is None:
+        return None
+    before, command, joined, rest = found.groups()
+    if joined:
+        if commands.get(f"{command}{joined}"[1:]) is not None:
+            return None
+    elif rest.strip() in ("", *(CONNECT_CHOICES if command.lower() == "/connect" else providers)):
+        return None
+    return f"{before}{command}", command.lower()
 
 
 def _reason(error: BaseException | str) -> str:
@@ -305,6 +341,7 @@ class AgentApp(App[None]):
         held: HeldGlobal | None = None,
         memory: MemoryFeature | None = None,
         providers: ProvidersSetup | None = None,
+        connections: Connections | None = None,
         model: str | None = None,
         prefs: Prefs | None = None,
         themes: Sequence[CustomTheme] = (),
@@ -326,7 +363,8 @@ class AgentApp(App[None]):
         self._held = held if held is not None else HeldGlobal()
         self._daemon_memory = False  # `--shared`: the daemon runs with memory (read with its custom commands)
         self.memory = memory  # `/memory` (None: memory is off, or --shared, where the daemon answers)
-        self.providers = providers if providers is not None else ProvidersSetup()  # `/providers`
+        self.connections = connections  # `/connect` and `/disconnect` (None: --shared)
+        self._launch_providers = providers if providers is not None else ProvidersSetup()
         # The config watch's reaction object: its warnings go to the transcript, `/guardrails` lists its changes, and
         # its marker (an earlier run's change to the global config) opens the global trust dialog at launch.
         self.config_guard = config_guard
@@ -397,6 +435,11 @@ class AgentApp(App[None]):
     def shared(self) -> bool:
         """The session lives in the workspace's daemon (`agent --shared`)."""
         return not isinstance(self.port, LocalPort)
+
+    @property
+    def providers(self) -> ProvidersSetup:
+        """The providers of this moment: `/connect` changes them during the run."""
+        return self.connections.setup if self.connections is not None else self._launch_providers
 
     def _local(self) -> LocalPort:
         """The in-process port; what only it has (the host, the agent, the file index) is never used in shared mode."""
@@ -1107,12 +1150,14 @@ class AgentApp(App[None]):
             try:
                 infos, failures = await self.port.list_models_detailed()
             except CatalogError as error:
-                await transcript.add_notice("error", f"Could not list the installed models: {error}")
+                hint = f" — {USE_CONNECT}" if self._can_connect() else ""
+                await transcript.add_notice("error", f"Could not list the installed models: {error}{hint}")
                 return
             for line in failures:  # a provider that did not answer: say so, the others are still listed
                 await transcript.add_notice("warn", escape_display(line))
             if not infos:
-                await transcript.add_notice("info", "No models installed.")
+                hint = f" Pull one with `ollama pull`, or {USE_CONNECT}" if self._can_connect() else ""
+                await transcript.add_notice("info", f"No models installed.{hint}")
                 return
             port = self.port
 
@@ -1137,7 +1182,7 @@ class AgentApp(App[None]):
             if len(self.screen_stack) > 1 or self._theme_picking:  # another dialog came up while the list loaded
                 await transcript.add_notice("warn", "Another dialog is open; run /model again after closing it")
                 return
-            current = installed_name(self.port.model, [i.name for i in infos])
+            current = self._current_of(infos)
             chosen = await self.push_screen_wait(ModelPicker([info for info, _ in looked], current))
             if chosen is None:
                 return
@@ -1153,13 +1198,194 @@ class AgentApp(App[None]):
 
     async def _switch_model(self, name: str, looked: tuple[int | None, str | None] | None = None) -> None:
         """Switch through the host (which remembers the model for the project), then show the new model."""
+        await self._show_switch(await self.port.switch_model(name, looked))
+
+    async def _show_switch(self, result: ModelSwitch) -> None:
         transcript, status = self.query_one(Transcript), self.query_one(StatusBar)
-        result = await self.port.switch_model(name, looked)
         if result.model is not None and result.window is not None:
             status.model = escape_display(result.model)
             status.window = result.window
         for level, text in result.notices:
             await transcript.add_notice(level, text)
+
+    # connecting a provider
+
+    def _uses_ollama(self) -> bool:
+        """The model in use is an Ollama one (a local session's; a client doesn't know the daemon's providers), also one
+        named like a provider's that was connected since."""
+        model = self.port.model
+        return route(model, [spec.name for spec in self.providers.specs]).backend == OLLAMA or not self.host.serves(model)
+
+    def _current_of(self, infos: Sequence[ModelInfo]) -> str | None:
+        """The listed model in use, which a picker marks."""
+        current = installed_name(self.port.model, [info.name for info in infos])
+        return current if current is None or self.shared or self.host.serves(current) else None
+
+    def _can_connect(self) -> bool:
+        return self.connections is not None and self._uses_ollama()
+
+    async def _hint_hosted(self, port: RemotePort) -> None:
+        """`--shared`, after "Ollama isn't ready": name `/model` when the daemon lists a hosted model. Asked apart, since
+        the daemon may wait for Ollama to answer."""
+        with contextlib.suppress(CatalogError, NoMatches):
+            infos, _ = await port.list_models_detailed()
+            # Ollama says how large each of its models is; a provider never does, and its models have a prefix
+            hosted = {info.name for info in infos if info.size is None and unknown_prefix(info.name, ()) is not None}
+            in_use = port.model in hosted
+            if port.model not in {info.name for info in infos}:  # not pulled, or one its provider doesn't list
+                in_use = unknown_prefix(port.model, ()) in {unknown_prefix(name, ()) for name in hosted}
+            if hosted and not in_use:
+                await self.query_one(Transcript).add_notice("info", f"or {USE_MODEL}")
+
+    async def _begin_connect(self, command: str) -> Connections | None:
+        """Claim the switch for `/connect` or `/disconnect`, or say why it can't run now."""
+        transcript = self.query_one(Transcript)
+        if self.shared:
+            await transcript.add_notice("warn", f"{command} is {NOT_SHARED}")
+        elif self.connections is None:
+            await transcript.add_notice("warn", f"{command} is not available in this run")
+        elif self._picking() or self._theme_picking or len(self.screen_stack) > 1:
+            await transcript.add_notice("warn", f"Another dialog is open; run {command} again after closing it")
+        elif not self._begin_switch():
+            await transcript.add_notice("warn", self._busy_text(command))
+        else:
+            return self.connections
+        return None
+
+    async def _connecting(self, command: str, work: Callable[[], Awaitable[None]]) -> None:
+        """The worker of `/connect` and `/disconnect`: `work`, then release the claim `_begin_connect` took."""
+        assert self.connections is not None
+        transcript = self.query_one(Transcript)
+        try:
+            if (reason := await asyncio.to_thread(self.connections.refusal)) is not None:
+                await transcript.add_notice("error", f"{command}: {reason}")
+                return
+            await work()
+        except Exception as error:  # a bug must not leave the app claimed or kill it: the crash screen prints variables
+            await transcript.add_notice("error", f"{command} failed ({type(error).__name__})")
+        finally:
+            self.port.end_switch()
+
+    async def _connect(self, connections: Connections, choice: str) -> None:
+        """Choose, enter the key, have it checked, save, pick a model. Nothing here asks Ollama."""
+        transcript = self.query_one(Transcript)
+        if not choice:
+            picked = await self.push_screen_wait(ConnectPicker([spec.name for spec in connections.connected()]))
+            if picked is None:
+                return
+            choice = picked
+        preset = PRESETS.get(choice)
+        if preset is None:
+            target = await self.push_screen_wait(CustomScreen(functools.partial(connections.name_problem, custom=True)))
+            if target is None:
+                return
+        else:
+            if (problem := connections.name_problem(choice)) is not None:
+                await transcript.add_notice("error", f"/connect: {problem}")
+                return
+            target = Draft(preset.name, preset.base_url)
+        variable = preset.env if preset is not None and preset.env is not None and os.environ.get(preset.env) else None
+        draft = await self.push_screen_wait(KeyScreen(target, preset, connections.check, variable))
+        if draft is None:
+            return
+        try:
+            await connections.save(draft)
+        except StoreRefused as refused:
+            await transcript.add_notice("error", f"{draft.name} is not connected: {refused}")
+            return
+        await transcript.add_notice("info", f"Connected {draft.name}.")
+        if (reason := await asyncio.to_thread(connections.refusal)) is not None:  # changed by others right after
+            await transcript.add_notice("warn", reason)
+        await self._pick_connected(connections, draft.name)
+
+    async def _pick_connected(self, connections: Connections, name: str) -> None:
+        """The model list of the provider just connected. Whatever happens here, it stays connected."""
+        transcript = self.query_one(Transcript)
+        infos: list[ModelInfo] = []
+
+        async def ask() -> str:
+            try:
+                infos.extend(await connections.models(name))
+            except CatalogError as error:
+                return str(error)
+            return "" if infos else "it lists no models"
+
+        waiting = f"the model list of {name} is loading; Esc stops it"
+        self.host.switch_reason = waiting
+        try:  # a worker of its own: Esc stops only this wait
+            with self.query_one(KeyHints).waiting(waiting):
+                problem = await self.run_worker(ask(), group="connect-models", exit_on_error=False).wait()
+        except WorkerCancelled:
+            problem = "its model list was not read"
+        finally:
+            self.host.switch_reason = SESSION_LOADING
+        if problem:
+            await transcript.add_notice("warn", f"{name} stays connected, but {problem}; pick a model with /model later")
+            return
+        if len(self.screen_stack) > 1 or self._theme_picking:  # another dialog came up while the list loaded
+            await transcript.add_notice("info", f"{name} stays connected; pick a model with /model after closing the open dialog")
+            return
+        current = self._current_of(infos)
+        chosen = await self.push_screen_wait(ModelPicker(infos, current, f"Pick a model of {name}"))
+        if chosen is None:
+            using = escape_display(self.port.model)
+            await transcript.add_notice("info", f"{name} stays connected; still using {using}. Pick one of its models with /model")
+            return
+        length = next(info.context_length for info in infos if info.name == chosen)
+        await self._switch_model(chosen, (length, None))
+        self._check_again()
+
+    def _check_again(self) -> None:
+        """Is the model just switched to ready? An answer still awaited is about the old one: a slow Ollama must not
+        mark a hosted model as not ready."""
+        self.workers.cancel_group(self, "check")
+        self.run_worker(self._run_check(), group="check")
+
+    async def _disconnect(self, connections: Connections, name: str) -> None:
+        transcript = self.query_one(Transcript)
+        used = {spec.name: spec for spec in connections.connected()}
+        hidden = connections.hidden()
+        if not name:
+            rows = {n: f"{n}  {spec.shown_url()}" for n, spec in used.items()}
+            rows |= {n: f"{n} (saved, not used: settings.json defines it)" for n in hidden}
+            if not rows:
+                await transcript.add_notice("info", "Nothing is connected; /connect sets up a provider")
+                return
+            picked = await self.push_screen_wait(DisconnectPicker(sorted(rows.items())))
+            if picked is None:
+                return
+            name = picked
+        if name not in used and name not in hidden:
+            own = name in {spec.name for spec in connections.setup.specs}
+            # not what was typed: it may be a key
+            problem = connections.name_problem(name) if own else NOT_CONNECTED
+            await transcript.add_notice("error", f"/disconnect: {problem}")
+            return
+        question = (
+            f"Remove what /connect saved for {name}, with its key? The provider of that name in settings.json stays as it is."
+            if name in hidden
+            else f"Disconnect {name}?{' Its key is removed from this computer.' if used[name].saved_key else ''}"
+        )
+        if not await self.push_screen_wait(DisconnectScreen(question)):
+            return
+        try:
+            await connections.forget(name)
+        except StoreRefused as refused:
+            await transcript.add_notice("error", f"{name} is still connected: {refused}")
+            return
+        if name in hidden:
+            await transcript.add_notice("info", f"Removed what /connect saved for {name}; {name} in settings.json stays as it is")
+            return
+        await transcript.add_notice("info", f"Disconnected {name}{'; its key was removed' if used[name].saved_key else ''}.")
+        if route(self.port.model, [name]).backend == name:
+            target = connections.local_model()  # Ollama isn't asked: it may be down
+            result = await self.host.use_model(target, self.host.windows.resolve(target, None))
+            await self._show_switch(result)
+            if result.model is None:
+                await transcript.add_notice("error", f"the model in use is still {name}'s, which no longer answers; pick another with /model")
+                return
+            self._check_again()
+        await connections.drop(name)
 
     async def _sessions_command(self) -> None:
         """The `/sessions` worker: pick and switch, then release the claim `_begin_switch` took."""
@@ -1771,6 +1997,7 @@ class AgentApp(App[None]):
             return
         self.workers.cancel_group(self, "turn")  # a `/tasks apply` (the app runs it)
         self.workers.cancel_group(self, "mcp-login")  # a login waiting for the browser
+        self.workers.cancel_group(self, "connect-models")  # the model list of a provider just connected
         self.workers.cancel_group(self, "model-pick")  # only while the list loads: an open picker takes Esc itself
         # The host's turn or compaction and its SessionStart hooks; a job cancelled before its first line is ended
         # at once (its `finally` never runs).
@@ -1916,6 +2143,8 @@ class AgentApp(App[None]):
         return None
 
     async def on_chat_input_queue_later(self, event: ChatInput.QueueLater) -> None:
+        if await self._refuse_connect_text(event.text):
+            return
         self.prompts.add(event.text)
         await self._queue_command(event.text, event.text, key=True)
 
@@ -2079,6 +2308,8 @@ class AgentApp(App[None]):
 
     async def on_chat_input_submitted(self, event: ChatInput.Submitted) -> None:
         text = event.text
+        if await self._refuse_connect_text(text):
+            return
         self.prompts.add(text)  # everything sent with Enter, also what is then refused
         if text.startswith("!"):
             await self._shell_command(text)
@@ -2087,6 +2318,26 @@ class AgentApp(App[None]):
             await self._command(text)
             return
         await self._submit(text, text)
+
+    async def _refuse_connect_text(self, text: str) -> bool:
+        """`/connect <anything else>` and `/disconnect <no provider>` may hold a key: nothing past this sees it, and the box can't bring it back with
+        undo. True when it was refused."""
+        connections = self.connections
+        providers = (*(spec.name for spec in self.providers.specs), *(connections.hidden() if connections is not None else ()))
+        if (found := without_connect_text(text, self.commands, providers)) is None:
+            return False
+        kept, command = found
+        self.prompts.add(kept)
+        self.query_one(ChatInput).history.clear()
+        if self.shared:
+            problem = f"{command} is {NOT_SHARED}"
+        elif command == "/connect":
+            problem = CONNECT_USAGE
+        else:  # none is known while the file can't be used: say that
+            reason = await asyncio.to_thread(connections.refusal) if connections is not None else None
+            problem = f"{command}: {reason or NOT_CONNECTED}"
+        await self.query_one(Transcript).add_notice("error", problem)
+        return True
 
     async def _shell_command(self, text: str) -> None:
         """`!cmd`: run a shell command for the user, with no model turn (local sessions only). A refused one goes back in
@@ -2214,6 +2465,14 @@ class AgentApp(App[None]):
                 await self._memory_command(rest)
             case "/providers":
                 await transcript.add_notice("info", info.providers_summary(self.providers, os.environ))
+            case "/connect":
+                if (connections := await self._begin_connect(name)) is not None:  # `rest` is one of the choices or blank
+                    work = functools.partial(self._connect, connections, rest.strip())
+                    self.run_worker(self._connecting(name, work), group="connect", exit_on_error=False)
+            case "/disconnect":
+                if (connections := await self._begin_connect(name)) is not None:
+                    work = functools.partial(self._disconnect, connections, rest.strip())
+                    self.run_worker(self._connecting(name, work), group="connect", exit_on_error=False)
             case "/skills":
                 await transcript.add_notice("info", info.skills_summary(self.skills))
             case "/agents":
@@ -2884,7 +3143,11 @@ class AgentApp(App[None]):
                 status = self.query_one(StatusBar)
                 status.error = None if problem is None else "not ready"
                 if problem is not None:
+                    if self._can_connect():
+                        problem += f", or {USE_MODEL if self.providers.specs else USE_CONNECT}"
                     await self.query_one(Transcript).add_notice("error", problem)
+                    if isinstance(self.port, RemotePort):
+                        self.run_worker(self._hint_hosted(self.port), group="hint", exclusive=True, exit_on_error=False)
             case UserEntry(text, label):
                 self.query_one(StatusBar).busy = True  # also a turn another client of the session sent
                 self._refresh_hints()

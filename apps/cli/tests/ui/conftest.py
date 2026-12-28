@@ -315,6 +315,11 @@ async def type_and_send(pilot: Pilot, text: str) -> None:
     await pilot.press("enter")
 
 
+def screen_text(app: AgentApp) -> str:
+    """What the terminal shows now: the drawn lines, not what the widgets hold."""
+    return "\n".join(strip.text for strip in app.screen._compositor.render_strips())
+
+
 def scripted(app: AgentApp) -> ScriptedProvider:
     assert isinstance(app.provider, ScriptedProvider)
     return app.provider

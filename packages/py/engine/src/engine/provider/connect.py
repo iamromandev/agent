@@ -14,10 +14,12 @@ from sdk.guardrails.redact import Redactor
 from sdk.guardrails.setup import Guardrails
 
 from engine.client.openai import OpenAIClient, OpenAIError
+from engine.config.settings import Settings, get_settings
 from engine.host.session import offered, uninterrupted
 from engine.provider.config import NAME, OLLAMA, ProviderSpec, ProvidersSetup, hand_written, load_providers
 from engine.provider.connected import Connected, ConnectedStore, StoreRefused, add_secret, checked, with_saved_keys
 from engine.provider.keys import SavedKey
+from engine.provider.names import route
 from engine.provider.openai import OpenAICatalog, OpenAIProvider
 from engine.provider.presets import PRESETS
 from engine.provider.router import RoutedCatalog, RoutedProvider
@@ -52,6 +54,7 @@ class Connections:
         self.setup = setup  # live: what `/providers` shows
         self._store = store
         self._entries = {entry.name: entry for entry in connected}
+        self._names = set(self._entries)  # every name connected at some time in this run
         self._clients = clients
         self._router = router
         self._catalog = catalog
@@ -103,6 +106,19 @@ class Connections:
         """The providers `/disconnect` offers: those in use from the file."""
         return tuple(spec for spec in self.setup.specs if spec.connected)
 
+    def hidden(self) -> tuple[str, ...]:
+        """The saved providers that aren't used because the settings define one of that name. `/disconnect` offers them
+        too: their key is still in the file."""
+        own = hand_written(self._permissions.global_data)
+        return tuple(sorted(name for name in self._entries if name in own))
+
+    def local_model(self) -> str:
+        """The Ollama model to go back to when a provider in use is removed: `AGENT_MODEL`, or the setting's default when
+        that names a hosted one. No server is asked."""
+        model = get_settings().model
+        hosted = {*PRESETS, *self._names, *(spec.name for spec in self.setup.specs)}
+        return model if route(model, hosted).backend == OLLAMA else Settings.model_fields["model"].default
+
     def _checked(self, draft: Draft) -> Connected | str:
         """The provider as it is saved and used, or why it may not be."""
         return self.name_problem(draft.name, custom=draft.name not in PRESETS) or checked(draft)
@@ -135,7 +151,8 @@ class Connections:
 
     async def forget(self, name: str) -> None:
         """Delete a connected provider and its key from the file and from memory: no later request is sent to it, also by
-        a subagent. The model in use may still be its own: switch away, then `drop` it. Raises `StoreRefused`, and
+        a subagent. The model in use may still be its own: switch away, then `drop` it. Of a `hidden` one only the saved
+        entry goes: the settings' provider stays as it is, and there is nothing to drop. Raises `StoreRefused`, and
         nothing changed then."""
         await uninterrupted(self._forget(name))
 
@@ -163,6 +180,7 @@ class Connections:
             client = await self._saved(entry, spec)
             self._keep_secret(entry)
             self._entries, self.setup = entries, setup
+            self._names.add(entry.name)
             old = self._clients.get(entry.name)
             self._clients[entry.name] = client
             self._router.add(entry.name, OpenAIProvider(client, spec, "", UNKNOWN_HOSTED))
@@ -188,10 +206,12 @@ class Connections:
 
     async def _forget(self, name: str) -> None:
         async with self._lock:
-            if name not in {spec.name for spec in self.connected()}:
+            used = name in {spec.name for spec in self.connected()}
+            if not used and name not in self.hidden():
                 raise StoreRefused(self.name_problem(name) or f"{name} is not connected")
             await asyncio.to_thread(self._store.remove, name, self._allowed)
-            self._clients[name].disconnect()
+            if used:  # else the client of that name is the settings' provider's
+                self._clients[name].disconnect()
             del self._entries[name]
             self.setup = self._setup(self._entries)
 

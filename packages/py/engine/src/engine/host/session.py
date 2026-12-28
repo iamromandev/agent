@@ -70,6 +70,7 @@ from engine.session.store import UNTITLED
 from engine.turn_diff import ChangeSet, DiffItem, FileDiff, TurnDiff
 from engine.uncommitted import Uncommitted
 
+SESSION_LOADING = "a session is loading"
 TASKS_APPLY_RUNNING = "a /tasks apply is running"
 # Turns of different sessions run at once; only a model switch (the provider is shared) waits for the others.
 OTHER_SESSION = "busy — another session is running a turn; try again when it ends"
@@ -202,6 +203,7 @@ class SessionHost:
         self.turn_entered = False  # the job's task has run its first line
         # The switch claim (a session is being loaded or switched to: no turn may start meanwhile) and its client.
         self._switch_owner: str | None = None
+        self.switch_reason = SESSION_LOADING  # what is said to be under way while a switch is claimed
         self.undoing = False  # /undo is running: an interrupt leaves it alone
         self.workflow_active = False  # a client-run job (`/tasks apply`; the claim kind is still `workflow` on the wire) holds the turn claim
         self._job_refusal = TASKS_APPLY_RUNNING  # what a message is told while that job runs
@@ -315,7 +317,7 @@ class SessionHost:
         self._hooks_cancelled = False
 
     def busy_text(self, command: str) -> str:
-        hint = "a session is loading" if self.switching and not self.turn_active else f"press Esc to interrupt, then {command}"
+        hint = self.switch_reason if self.switching and not self.turn_active else f"press Esc to interrupt, then {command}"
         return f"busy — {hint}"
 
     def other_session_busy(self) -> bool:
@@ -372,7 +374,7 @@ class SessionHost:
             return None
         if self.workflow_active:
             return self._job_refusal
-        return f"busy — {'press Esc to interrupt' if self.turn_active else 'a session is loading'}"
+        return f"busy — {'press Esc to interrupt' if self.turn_active else self.switch_reason}"
 
     def _claim(self, kind: JobKind) -> None:
         self.turn_active = True
@@ -1107,7 +1109,7 @@ class SessionHost:
             shown = [n for n in installed if canonical(n) == n]
             listed = ", ".join(escape_display(n) for n in shown) or "none"
             return ModelSwitch([("error", f"Model {shown_name(name)} is not installed. Installed: {listed}")])
-        if installed_name(self.provider.model, installed) == target:
+        if installed_name(self.provider.model, installed) == target and self.serves(target):
             return ModelSwitch([("info", f"Already using {escape_display(target)}.")])
         length: int | None = None
         failed: str | None = None
@@ -1129,6 +1131,12 @@ class SessionHost:
             using = self.windows.fallback(target)
             warning = f"Could not read the context length of {escape_display(target)}; using {using}: {failed}"
         return self._use(target, self.windows.resolve(target, length), warning)
+
+    def serves(self, model: str) -> bool:
+        """Does a request reach the backend `model` names? One that shares only the current model's name doesn't count
+        (see `RoutedProvider.serves`)."""
+        serves: Callable[[str], bool] | None = getattr(self.provider, "serves", None)
+        return serves is None or serves(model)
 
     async def use_model(self, target: str, window: int, client: str = LOCAL_CLIENT) -> ModelSwitch:
         """`switch_model` to a full name with a known window: no server is asked, so it works while Ollama is down."""

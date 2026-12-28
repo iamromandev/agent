@@ -9,17 +9,19 @@ from pathlib import Path
 from typing import Any
 
 from engine.approval import ApplyRequest, ApprovalRequest
+from engine.provider.connect import Draft
 from engine.questions import Question
 from engine.session import SessionInfo
 from sdk.models import ModelInfo
 from textual import events
 from textual.app import App
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Button, OptionList
+from textual.widgets import Button, Input, OptionList
 
 import src.ui.screens
 from src.ui.screens.apply_tasks import ApplyTasksScreen
 from src.ui.screens.approval import ApprovalScreen
+from src.ui.screens.connect import ConnectPicker, CustomScreen, DisconnectPicker, DisconnectScreen, KeyScreen
 from src.ui.screens.daemon_gone import DaemonGoneScreen
 from src.ui.screens.discard_tasks import DiscardTasksScreen
 from src.ui.screens.global_trust import GlobalTrustScreen
@@ -35,14 +37,23 @@ NOW = datetime(2026, 1, 1, tzinfo=UTC)
 ENTER_NEVER_CLOSES = {"DiffScreen", "UsageScreen"}  # read-only
 
 
+async def _accept(draft: Draft) -> None:
+    pass
+
+
 def _dialogs() -> list[Screen[Any]]:
     """One of each dialog that Enter can close."""
     return [
         ApplyTasksScreen(ApplyRequest(())),
         ApprovalScreen(ApprovalRequest("bash", "bash ls", None, False)),
+        ConnectPicker(()),
+        CustomScreen(lambda name: None),
         DaemonGoneScreen("gone"),
+        DisconnectPicker((("a", "a"),)),
+        DisconnectScreen("Disconnect a?"),
         DiscardTasksScreen(2),
         GlobalTrustScreen((), (), (), None),
+        KeyScreen(Draft("mine", "https://a.example/v1"), None, _accept),
         McpTrustScreen(()),
         ModelPicker((ModelInfo("m"),), None),
         PermissionTrustScreen(),
@@ -58,7 +69,7 @@ async def test_two_enters_queued_together_answer_a_dialog_once_and_close_nothing
         name
         for module in pkgutil.iter_modules(src.ui.screens.__path__, "src.ui.screens.")
         for name, value in vars(importlib.import_module(module.name)).items()
-        if isinstance(value, type) and issubclass(value, Screen) and value.__module__ == module.name
+        if isinstance(value, type) and issubclass(value, Screen) and value.__module__ == module.name and not name.startswith("_")
     }
     assert {type(dialog).__name__ for dialog in _dialogs()} == found - ENTER_NEVER_CLOSES - {"Dialog"}
 
@@ -73,7 +84,13 @@ async def test_two_enters_queued_together_answer_a_dialog_once_and_close_nothing
             results: list[Any] = []
             await app.push_screen(dialog, callback=results.append)
             await pilot.pause()
-            if choices := list(dialog.query(OptionList)):
+            if isinstance(dialog, CustomScreen):
+                name, url = dialog.query(Input)
+                name.value, url.value = "mine", "https://a.example/v1"
+                url.focus()
+            elif isinstance(dialog, KeyScreen):
+                pass  # Enter works wherever the focus is
+            elif choices := list(dialog.query(OptionList)):
                 choices[0].highlighted = 0
                 choices[0].focus()
             else:

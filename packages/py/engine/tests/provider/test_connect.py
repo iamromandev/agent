@@ -362,3 +362,41 @@ async def test_nothing_can_be_connected_while_the_global_config_is_held(start: S
     assert held.setup.specs == () and "trust" in (held.refusal() or "")
     with pytest.raises(StoreRefused, match="trust"):
         await held.save(Draft("other", "https://o.example/v1"))
+
+
+async def test_a_saved_key_that_a_settings_entry_hides_can_be_removed_alone(start: Start, fake: FakeOpenAI) -> None:
+    # Bug caught (R19): the key stays in the file with no way to remove it, or removing it closes, replaces or drops the
+    # user's own provider of that name, which is in use.
+    _, first = await start()
+    await first.save(Draft("own", "https://c.example/v1", Secret(KEY)))
+    await first.save(Draft("other", "https://o.example/v1", Secret(NEW_KEY)))
+    rt, connections = await start({"providers": {"own": {"baseURL": fake.url}, "plain": {"baseURL": fake.url}}})
+    assert connections.hidden() == ("own",) and [spec.name for spec in connections.connected()] == ["other"]
+    fake.chat = [sse("text"), sse("text")]
+    assert await _ask(rt, "own/m1") == "Hello world"
+    own = next(spec for spec in connections.setup.specs if spec.name == "own")
+    with pytest.raises(StoreRefused, match=r"settings\.json"):
+        await connections.forget("plain")
+
+    await connections.forget("own")
+    assert KEY not in _file().read_text() and NEW_KEY in _file().read_text()
+    assert connections.hidden() == () and own in connections.setup.specs
+    assert not any("connected with /connect" in warning for warning in connections.setup.warnings)
+    assert rt.provider.model == "own/m1" and await _ask(rt, "own/m1") == "Hello world"
+    assert _bearers(fake) == [None, None]
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [("llama3", "llama3"), ("mannix/llama3", "mannix/llama3"), ("mine/m1", "qwen2.5:7b-instruct"), ("openai/gpt", "qwen2.5:7b-instruct")],
+)
+async def test_the_model_to_go_back_to_is_never_a_hosted_one(
+    start: Start, monkeypatch: pytest.MonkeyPatch, configured: str, expected: str
+) -> None:
+    # Bug caught (R19): with a hosted AGENT_MODEL, `/disconnect` switches to the provider it just removed, or to another.
+    _, connections = await start()
+    await connections.save(Draft("mine", "https://c.example/v1", Secret(KEY)))
+    await connections.forget("mine")
+    monkeypatch.setenv("AGENT_MODEL", configured)
+    get_settings.cache_clear()
+    assert connections.local_model() == expected

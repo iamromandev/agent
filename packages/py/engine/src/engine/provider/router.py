@@ -102,6 +102,11 @@ class RoutedProvider:
     def notes_stay(self) -> bool:
         return self._backend.notes_stay
 
+    def serves(self, model: str) -> bool:
+        """Is the current backend the one `model` goes to now? Not when `model` was named before its provider was
+        connected: Ollama has it then."""
+        return self._route(model).backend == self._current
+
     def switch(self, model: str, context_window: int) -> None:
         """Use `model` (a full name) with `context_window` from the next request on, on whichever backend it names."""
         target = self._route(model)
