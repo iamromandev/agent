@@ -17,6 +17,7 @@ from typing import Protocol
 
 from engine import Agent
 from engine.client import OllamaClient, OllamaError
+from engine.commands.builtins import BUILTINS
 from engine.commands.loader import load_commands
 from engine.config.settings import Settings
 from engine.mcp.trust import TrustStore, trust_store_path
@@ -32,7 +33,7 @@ from sdk.tools.base import ToolContext
 from evals.approver import AutoApprover
 from evals.record import RunRecord, sink
 from evals.report import REPO, Meta, commit_hash, summarize, table, to_json, write_json
-from evals.tasks import RESERVED, TASKS, Context, Task
+from evals.tasks import TASKS, Context, Task
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sample"
 _COPY_IGNORE = shutil.ignore_patterns("__pycache__", ".pytest_cache")
@@ -145,7 +146,7 @@ def _prompt(task: Task, workspace: Path, env: Mapping[str, str]) -> str:
     if not task.prompt.startswith("/"):
         return task.prompt
     name, _, rest = task.prompt[1:].partition(" ")
-    command = load_commands(workspace, RESERVED, env).get(name)
+    command = load_commands(workspace, BUILTINS, env).get(name)
     if command is None:
         raise ValueError(f"custom command /{name} not found")
     return command.expand(rest)

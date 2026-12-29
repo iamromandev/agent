@@ -8,7 +8,6 @@ from pathlib import Path
 from engine.commands.builtins import BUILTINS
 from engine.memory.feature import MemoryFeature
 
-from evals.tasks import RESERVED
 from src.ui.widgets.transcript import NoticeEntry
 from tests.ui.conftest import AppFactory, type_and_send, until
 
@@ -25,7 +24,7 @@ def _memory(tmp_path: Path, share: str | None = None) -> MemoryFeature:
 async def test_memory_lists_deletes_and_is_in_help_and_unknown_while_off(make_app: AppFactory, tmp_path: Path) -> None:
     # Bug caught: /memory missing from the built-ins, /help or `/`, a listing or delete that does not reach the store,
     # or a `/memory` that still answers while memory is off.
-    assert "memory" in RESERVED and "memory" in BUILTINS
+    assert "memory" in BUILTINS
     memory = _memory(tmp_path)
     assert memory.store is not None
     memory.store.save("project", "use-uv", "Use uv", "Run tests with uv.")
@@ -67,7 +66,7 @@ async def test_memory_delete_is_refused_during_a_session_switch(make_app: AppFac
 async def test_the_removed_plugin_commands_are_unknown_and_help_has_no_plugin_block(make_app: AppFactory) -> None:
     # Bug caught: `/plugins` or `/workflow` still answering (or a `Plugin commands:` block in /help) after the plugin
     # system was removed.
-    assert not {"plugins", "workflow"} & (set(BUILTINS) | set(RESERVED))
+    assert not {"plugins", "workflow"} & set(BUILTINS)
     app = make_app()
     async with app.run_test() as pilot:
         await type_and_send(pilot, "/plugins")
