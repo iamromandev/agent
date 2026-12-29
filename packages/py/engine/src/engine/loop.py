@@ -308,6 +308,19 @@ def _read_source(path: Path) -> str | None:
         return None
 
 
+@dataclasses.dataclass
+class _ModelCall:
+    """What a usage record needs to know of a model request, taken before it is sent. Only the clock changes after."""
+
+    model: str
+    reports_cost: bool
+    compaction: bool
+    started: float = 0.0  # time.monotonic() at the start of the current attempt
+
+    def start(self) -> None:
+        self.started = time.monotonic()
+
+
 class Agent:
     def __init__(
         self,
@@ -348,6 +361,7 @@ class Agent:
         lsp_nav: bool = False,
         instruction_sources: InstructionSources | None = None,
         windows: Windows | None = None,
+        usage_sink: Callable[[UsageRecord], None] | None = None,
     ) -> None:
         self.provider = provider
         self.windows = windows  # the context window of a child's own model; None: a child keeps this one's
@@ -377,6 +391,7 @@ class Agent:
         self.hooks = hooks if hooks is not None else Hooks.empty()  # the `task` child never gets any
         self.rules = rules if rules is not None else Rules.empty()  # not part of `Grants`: `reset()` leaves it alone
         self.role = role
+        self._usage_sink = usage_sink  # a child's usage records go to its parent's session
         self.tools = list(tools)
         if self.lsp is not None and lsp_nav:  # the navigation tool: the app's main agent, where the hub is
             self.tools.append(LspTool(self.lsp))
@@ -412,7 +427,7 @@ class Agent:
         self._mode_source = mode_source  # a custom child reads its parent's mode, at every step
         self._mode = Mode.BUILD
         self.history: list[Message] = []  # no system message; the prompt is rebuilt per request
-        self.usage = UsageTotals()  # this session's recorded model calls (never lowered by `/undo`)
+        self.usage = UsageTotals()  # this session's recorded model calls, its subagents' too (never lowered by `/undo`)
         self.usage_unrecorded = False  # the session has messages from before its first usage record
         self.todo_base: tuple[TodoItem, ...] = ()  # the list before the history's first todo call (kept by compaction)
         self.grants = Grants()
@@ -669,21 +684,44 @@ class Agent:
         else:
             self._save_failing = False
 
-    def _record_usage(
-        self, prompt_tokens: int, completion_tokens: int, started: float, *, compaction: bool, cached: int = 0
-    ) -> None:
-        """One finished model call of the main agent: add it to the totals, then save it (a failed save is a notice)."""
-        if self.role != "main":
-            return
-        record = UsageRecord(
-            model=getattr(self.provider, "model", "") or "",
-            input_tokens=max(prompt_tokens, 0),
-            output_tokens=max(completion_tokens, 0),
-            duration_ms=max(int((time.monotonic() - started) * 1000), 0),
-            compaction=compaction,
-            at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            cached_tokens=max(cached, 0),
+    def _model_call(self, *, compaction: bool) -> _ModelCall:
+        """The request about to be sent: a switch made while it runs doesn't change what it is recorded as."""
+        model = getattr(self.provider, "model", "") or ""
+        return _ModelCall(model, self.provider.reports_cost, compaction)
+
+    def _record_usage(self, call: _ModelCall, done: Done) -> None:
+        """One finished model call, timed from the start of the attempt that gave the reply."""
+        self._add_record(
+            call,
+            input_tokens=max(done.prompt_tokens, 0),
+            output_tokens=max(done.completion_tokens, 0),
+            duration_ms=max(int((time.monotonic() - call.started) * 1000), 0),
+            cached_tokens=max(done.cached_tokens, 0),
+            cost=done.cost,
         )
+
+    def _record_lost(self, call: _ModelCall) -> None:
+        """An attempt that ended without a reply but may have been charged: a call with an unknown cost, and with no time
+        or tokens, so the speed stays that of the replies. Nothing for a provider that reports no costs."""
+        if call.reports_cost:
+            self._add_record(call, input_tokens=0, output_tokens=0, duration_ms=0)
+
+    def _add_record(self, call: _ModelCall, **numbers: Any) -> None:
+        """A child's record goes to its parent, which has the session."""
+        record = UsageRecord(
+            model=call.model,
+            compaction=call.compaction,
+            at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            reports_cost=call.reports_cost,
+            **numbers,
+        )
+        if self.role == "main":
+            self.add_usage(record)
+        elif self._usage_sink is not None:
+            self._usage_sink(record)
+
+    def add_usage(self, record: UsageRecord) -> None:
+        """Add a model call of this agent or of a subagent to the totals, then save it (a failed save is a notice)."""
         self.usage = self.usage.add(record)
         self._save(lambda: self._recorder.usage(record))
 
@@ -842,24 +880,25 @@ class Agent:
     async def _summarize(self, older: Sequence[Message], window: int, emit: EventSink) -> str | None:
         """One model request, no tools, that summarizes `older`. None when it fails or says nothing.
 
-        It is not a step of the turn; its Done is only recorded as usage (main agent).
+        It is not a step of the turn; its Done is only recorded as usage.
         """
         request, _ = summary_input(older, int(window * SUMMARY_BUDGET))
         parts: list[str] = []
-        started = time.monotonic()
+        call = self._model_call(compaction=True)
 
         def waiting(text: str) -> None:
             with contextlib.suppress(Exception):  # a sink that raises must not cost the summary
                 emit(Notice("warn", text))
 
         try:
-            async with contextlib.aclosing(stream_with_retries(self.provider, request, [], waiting)) as events:
+            stream = stream_with_retries(self.provider, request, [], waiting, lambda: self._record_lost(call), call.start)
+            async with contextlib.aclosing(stream) as events:
                 async for event in events:
                     match event:
                         case TextDelta(text):
                             parts.append(text)
-                        case Done(prompt_tokens, completion_tokens, cached):
-                            self._record_usage(prompt_tokens, completion_tokens, started, compaction=True, cached=cached)
+                        case Done() as done:
+                            self._record_usage(call, done)
                         case ProviderError():
                             return None
         except Exception:  # a provider breaking its contract: the pruned history is still fine to go on with
@@ -1550,14 +1589,17 @@ class Agent:
         failure: str | None = None
         total: int | None = None
         reasoning: Reasoning | None = None
-        started = time.monotonic()
+        request = self._model_call(compaction=False)
         writing = False
         answered = False
         try:
             def waiting(text: str) -> None:
                 emit(Notice("warn", text))
 
-            async with contextlib.aclosing(stream_with_retries(self.provider, messages, specs, waiting)) as events:
+            stream = stream_with_retries(
+                self.provider, messages, specs, waiting, lambda: self._record_lost(request), request.start
+            )
+            async with contextlib.aclosing(stream) as events:
                 async for event in events:
                     if not answered and not isinstance(event, ProviderError | Thinking):
                         answered = True  # the model is answering: the pending note was sent, and stays where it was
@@ -1577,11 +1619,11 @@ class Agent:
                             calls.append(call)
                         case Thinking():
                             self._phase(emit, "waiting", "thinking")
-                        case Done(prompt_tokens, completion_tokens, cached, thought):
+                        case Done(prompt_tokens, completion_tokens) as done:
                             if switches == self._switches:
-                                reasoning = thought
+                                reasoning = done.reasoning
                             total = prompt_tokens + completion_tokens
-                            self._record_usage(prompt_tokens, completion_tokens, started, compaction=False, cached=cached)
+                            self._record_usage(request, done)
                             emit(UsageUpdate(total, self.provider.context_window, prompt_tokens=prompt_tokens, completion_tokens=completion_tokens))
                         case ProviderError(message):
                             failure = message

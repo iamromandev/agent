@@ -1,4 +1,4 @@
-"""The `/usage` viewer: the session's token totals. Read-only and fail-safe: Escape or `q` closes it.
+"""The `/usage` viewer: the session's token totals and cost. Read-only and fail-safe: Escape or `q` closes it.
 
 Names come from the model and the session file, so everything is a `rich.text.Text` built from the summary's
 already-escaped strings, never markup."""
@@ -31,8 +31,9 @@ def render(summary: UsageSummary) -> Text:
         text.append(f"\n{EMPTY_TEXT}\n", DIM)
     if summary.models:
         text.append("\nBy model\n", colours.accent)
-        for name, tokens_in, tokens_out, calls in summary.models:
-            text.append(f"  {name}  in {tokens_in} · out {tokens_out} · {calls} calls\n")
+        for n, (name, tokens_in, tokens_out, calls) in enumerate(summary.models):
+            cost = f" · {summary.costs[n]}" if summary.costs else ""
+            text.append(f"  {name}  in {tokens_in} · out {tokens_out} · {calls} calls{cost}\n")
     if summary.note:
         text.append(f"\n{summary.note}\n", colours.modified)
     return text

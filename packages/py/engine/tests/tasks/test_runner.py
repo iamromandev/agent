@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import copy
+import dataclasses
 import os
 import shutil
 import subprocess
@@ -225,3 +227,31 @@ async def test_no_question_is_asked_when_no_job_changed_a_file(tmp_path: Path, r
 
     output = next(m.content for m in agent.history if m.role == "tool")
     assert chooser.apply_requests == [] and "applied" not in output
+
+
+class PricedJobs(JobProvider):
+    """Every reply has a cost, and a pinned child runs under its own model name."""
+
+    def pinned(self, model: str, window: int | None = None) -> PricedJobs:
+        child = copy.copy(self)
+        child.model = model
+        return child
+
+    async def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
+        async for event in super().stream(messages, tools):
+            yield dataclasses.replace(event, cost=0.5 if self.model == "small" else 0.25) if isinstance(event, Done) else event
+
+
+async def test_parallel_jobs_are_recorded_in_the_parents_session(tmp_path: Path, repo: Path) -> None:
+    # Bug caught: the calls of parallel jobs are missing from the session's tokens and money, or one job's replaces
+    # another's.
+    own = AgentDef("w", "d", "You work.", None, None, "small", "project", Path("/x/w.md"))
+    jobs = [{**_job("one"), "agent": "w"}, {**_job("two"), "agent": "w"}, {**_job("fail"), "agent": "w"}]
+    agent, _, _, _ = _world(tmp_path, repo, jobs, ChoosingApprover(), agents=Agents({"w": own}, ()))
+    agent.provider = PricedJobs(jobs)
+    agent.provider.reports_cost = True
+
+    await agent.run_turn("go", lambda event: None)
+
+    used = {name: (u.calls, u.input_tokens, u.cost, u.unpriced) for name, u in agent.usage.by_model}
+    assert used == {"fake": (2, 10, 0.5, 0), "small": (2, 10, 1.0, 0)}  # the refused job isn't a call

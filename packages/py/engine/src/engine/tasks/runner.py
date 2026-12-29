@@ -398,6 +398,7 @@ class TasksTool(Tool):
             role="task",
             vision=parent.vision,
             windows=parent.windows,
+            usage_sink=parent.add_usage,  # its model calls are part of the session's usage
             rules=parent.rules,
             watch=parent.watch,
             hooks=parent.hooks,

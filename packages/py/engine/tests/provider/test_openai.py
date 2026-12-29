@@ -6,12 +6,22 @@ import json
 from typing import Any
 
 import pytest
-from sdk.provider import Done, Image, Message, ProviderError, TextDelta, Thinking, ToolCall, ToolCallEvent
+from sdk.provider import (
+    Done,
+    Image,
+    Message,
+    ProviderError,
+    ProviderEvent,
+    TextDelta,
+    Thinking,
+    ToolCall,
+    ToolCallEvent,
+)
 
 from engine.client.openai import OpenAIClient
 from engine.provider.config import ModelOverride, ProviderSpec
 from engine.provider.openai import OpenAIProvider
-from tests.fixtures.openai_server import Reply, serve_openai, sse, status
+from tests.fixtures.openai_server import Reply, refused_url, serve_openai, sse, status
 
 
 def _spec(url: str, **kwargs: object) -> ProviderSpec:
@@ -56,7 +66,7 @@ SHAPES = {
     "no_usage": [TextDelta("ok"), Done(0, 0)],
     "keepalive": [TextDelta("ok"), Done(3, 1)],
     "reasoning": [Thinking(), TextDelta("Answer"), Done(5, 20)],
-    "malformed": [TextDelta("partial"), ProviderError("fake sent an unexpected response")],
+    "malformed": [TextDelta("partial"), ProviderError("fake sent an unexpected response", charged=True)],
 }
 
 
@@ -150,6 +160,80 @@ async def test_the_cached_part_of_the_prompt_is_reported(details: object, cached
         await client.aclose()
 
     assert events == [Done(1000, 2, cached)]
+
+
+def _stream(*chunks: object, **kwargs: Any) -> Reply:
+    lines = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+    return Reply(body=lines.encode(), **kwargs)
+
+
+async def _last(base_url: str, url: str) -> ProviderEvent:
+    """The last event of one request to the server at `url` by a provider configured with `base_url`."""
+    client = OpenAIClient(_spec(url), {})
+    events = [e async for e in OpenAIProvider(client, _spec(base_url), "m1", 4096).stream([Message("user", "hi")], [])]
+    await client.aclose()
+    return events[-1]
+
+
+async def test_the_cost_is_read_from_openrouter_only_and_a_bad_one_never_fails_the_reply() -> None:
+    # Bug caught: a text, a boolean, NaN, a negative or an absurd cost breaks the turn or enters the total; a BYOK fee
+    # passes for the whole price; another provider's `cost` field is taken for dollars; a free call becomes unknown.
+    cases: list[tuple[str, dict[str, Any], float | None]] = [
+        (ROUTER, {"cost": 0.25}, 0.25),
+        (ROUTER, {"cost": 0}, 0.0),
+        (ROUTER, {"cost": "0.3"}, None),
+        (ROUTER, {"cost": True}, None),
+        (ROUTER, {"cost": -1}, None),
+        (ROUTER, {"cost": float("nan")}, None),
+        (ROUTER, {"cost": 1e300}, None),
+        (ROUTER, {"cost": 10**400}, None),
+        (ROUTER, {}, None),
+        (ROUTER, {"cost": 0.01, "is_byok": True}, None),
+        (ROUTER, {"cost": 0.01, "is_byok": False}, 0.01),
+        (GATEWAY, {"cost": 0.25}, None),
+    ]
+    usage = {"prompt_tokens": 10, "completion_tokens": 2}
+    with serve_openai(chat=[_stream({"choices": [], "usage": {**usage, **extra}}) for _, extra, _ in cases]) as fake:
+        for base_url, extra, cost in cases:
+            assert await _last(base_url, fake.url) == Done(10, 2, cost=cost), (base_url, extra)
+        client = OpenAIClient(_spec(fake.url), {})
+        assert [OpenAIProvider(client, _spec(u), "m1", 1).reports_cost for u in (ROUTER, GATEWAY)] == [True, False]
+        await client.aclose()
+
+
+async def test_a_failure_says_whether_the_request_may_have_been_charged() -> None:
+    # Bug caught: a refused request is counted as a call with an unknown cost, or one that broke while the model was
+    # answering isn't: also when the error came in the first piece of the reply, or after a keep-alive line only.
+    def piece(**delta: object) -> dict[str, Any]:
+        return {"choices": [{"index": 0, "delta": delta}]}
+
+    text = piece(content="par")
+    error = {"error": {"code": 503, "message": "overloaded"}}
+    alive = b": OPENROUTER PROCESSING\n\n"
+    cases = {
+        "refused by the server": (status(429), False),
+        "error instead of a reply": (_stream(error), False),
+        "error beside an empty delta": (_stream({**piece(role="assistant", content=""), **error}), False),
+        "not a stream": (Reply(body=b"{}"), False),
+        "a web page": (Reply(body=b"<html>\n<body>hello</body>\n</html>\n"), False),
+        "error beside text": (_stream({**text, **error}), True),
+        "error beside reasoning": (_stream({**piece(reasoning="hm"), **error}), True),
+        "error beside a tool call": (_stream({**piece(tool_calls=[{"index": 0, "id": "c1"}]), **error}), True),
+        "error after a keep-alive": (Reply(body=alive + _stream(error).body), True),
+        "ended after a keep-alive": (Reply(body=alive), True),
+        "ended after a broken line": (Reply(body=b"data: {\n\n"), True),
+        "malformed chunk after text": (_stream(text, {"choices": 5}), True),
+        "error after text": (_stream(text, error), True),
+        "cut after text": (_stream(text, drop=True), True),
+        "cut before the first text": (_stream(drop=True), True),
+    }
+    with serve_openai(chat=[reply for reply, _ in cases.values()]) as fake:
+        for name, (_, charged) in cases.items():
+            failure = await _last(ROUTER, fake.url)
+            assert isinstance(failure, ProviderError) and failure.charged is charged, (name, failure)
+    with refused_url() as url:
+        failure = await _last(ROUTER, url)
+        assert isinstance(failure, ProviderError) and not failure.charged
 
 
 async def test_the_effort_is_asked_for_in_the_providers_own_form() -> None:

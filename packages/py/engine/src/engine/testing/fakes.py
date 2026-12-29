@@ -44,8 +44,10 @@ class ScriptedProvider:
         context_window: int = 1000,
         check_result: str | None = None,
         notes_stay: bool = False,
+        reports_cost: bool = False,
     ) -> None:
         self.notes_stay = notes_stay
+        self.reports_cost = reports_cost
         self.script = list(script)
         self.delay = delay
         self.model = model

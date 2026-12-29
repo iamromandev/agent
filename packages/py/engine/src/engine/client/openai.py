@@ -33,7 +33,9 @@ for _name in ("httpx", "httpcore"):
 
 _CONNECT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
 _LOST_ERRORS = (httpx.NetworkError, httpx.RemoteProtocolError)  # an established connection dropped
+_NEVER_SENT = (httpx.PoolTimeout, httpx.ProxyError)  # no connection to the server was made
 _RETRY_CODES = frozenset(str(status) for status in RETRY_STATUSES)
+_CONTENT = ("content", "reasoning", "reasoning_content", "reasoning_details", "tool_calls")  # of a reply's `delta`
 _QUOTA_USED_UP = "insufficient_quota"
 _TEMPLATE = re.compile(r"\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}")
 ERROR_BODY_LIMIT = 64 * 1024  # bytes of an error response read for its message
@@ -46,12 +48,19 @@ class OpenAIError(Exception):
     """Talking to a provider failed. The message is meant for the user: escaped, and never holds the key."""
 
     def __init__(
-        self, message: str, *, temporary: bool = False, retry_after: float | None = None, refused: bool = False
+        self,
+        message: str,
+        *,
+        temporary: bool = False,
+        retry_after: float | None = None,
+        refused: bool = False,
+        lost: bool = False,
     ) -> None:
         super().__init__(message)
         self.refused = refused  # the server didn't accept the key (401 or 403)
         self.temporary = temporary  # the same request may work in a moment
         self.retry_after = retry_after
+        self.lost = lost  # it broke after the connection was made or the reply began: the server may have done the work
 
 
 class OpenAIUnreachable(OpenAIError):
@@ -60,6 +69,14 @@ class OpenAIUnreachable(OpenAIError):
 
 def _header_safe(value: str) -> bool:
     return all(" " <= char <= "~" or char == "\t" for char in value)
+
+
+def _has_content(choices: object) -> bool:
+    """Whether a chunk's `choices` hold a piece of the reply: text, reasoning or a tool call."""
+    if not isinstance(choices, list):
+        return False
+    deltas = [choice.get("delta") for choice in choices if isinstance(choice, dict)]
+    return any(isinstance(delta, dict) and any(delta.get(name) for name in _CONTENT) for delta in deltas)
 
 
 def address_problem(url: str) -> str | None:
@@ -210,8 +227,8 @@ class OpenAIClient:
     def _unreachable(self) -> OpenAIUnreachable:
         return OpenAIUnreachable(f"cannot reach {self.name} at {self.spec.shown_url()}", temporary=True)
 
-    def _unexpected(self) -> OpenAIError:
-        return OpenAIError(f"{self.name} sent an unexpected response")
+    def _unexpected(self, *, lost: bool = False) -> OpenAIError:
+        return OpenAIError(f"{self.name} sent an unexpected response", lost=lost)
 
     @staticmethod
     async def _read_capped(response: httpx.Response, limit: int = ERROR_BODY_LIMIT) -> bytes:
@@ -257,7 +274,9 @@ class OpenAIClient:
         code = error.get("code")
         temporary = isinstance(code, (int, str)) and str(code) in _RETRY_CODES and error.get("type") != _QUOTA_USED_UP
         return OpenAIError(
-            f"{self.name}: {message}" if message else f"{self.name}: the server reported an error", temporary=temporary
+            f"{self.name}: {message}" if message else f"{self.name}: the server reported an error",
+            temporary=temporary,
+            lost=_has_content(choices),
         )
 
     async def _failed(self, response: httpx.Response, secrets: list[Secret], model: str | None = None) -> OpenAIError:
@@ -275,9 +294,9 @@ class OpenAIClient:
         try:
             chunk = json.loads(data)
         except ValueError:
-            return self._unexpected()
+            return self._unexpected(lost=True)
         if not isinstance(chunk, dict):
-            return self._unexpected()
+            return self._unexpected(lost=True)
         return self._stream_error(chunk, data, secrets) or chunk
 
     async def chat(self, payload: dict[str, Any]) -> AsyncGenerator[dict[str, Any]]:
@@ -285,6 +304,7 @@ class OpenAIClient:
         stream that had data). Raises `OpenAIError` with a user-facing text."""
         model = payload.get("model")
         seen = False
+        alive = False  # a `:` comment came: the server is at work on the reply
         request, secrets = self._request("POST", "/chat/completions", json=payload)
         failure: OpenAIError | None = None
         try:
@@ -294,6 +314,7 @@ class OpenAIClient:
                     raise await self._failed(response, secrets, model if isinstance(model, str) else None)
                 async for line in response.aiter_lines():
                     if not line.startswith("data:"):
+                        alive = alive or line.startswith(":")
                         line = ""  # it may repeat the key
                         continue  # blank lines, `: keep-alive` comments, `event:`/`id:` fields
                     chunk = self._chunk(line, secrets)
@@ -301,6 +322,7 @@ class OpenAIClient:
                     if chunk is None:
                         return
                     if isinstance(chunk, OpenAIError):
+                        chunk.lost = chunk.lost or alive or seen
                         raise chunk
                     seen = True
                     yield chunk
@@ -310,9 +332,13 @@ class OpenAIClient:
         except _CONNECT_ERRORS:
             failure = self._unreachable()
         except httpx.HTTPError as error:
-            failure = OpenAIError(f"connection to {self.name} lost", temporary=isinstance(error, _LOST_ERRORS))
+            failure = OpenAIError(
+                f"connection to {self.name} lost",
+                temporary=isinstance(error, _LOST_ERRORS),
+                lost=not isinstance(error, _NEVER_SENT),
+            )
         if failure is None and not seen:
-            failure = self._unexpected()  # a 200 that was not a stream at all
+            failure = self._unexpected(lost=alive)  # a 200 that was not a stream at all, or ended before the reply
         if failure is not None:
             raise failure
 

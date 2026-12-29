@@ -15,13 +15,16 @@ import pytest
 from engine.testing.daemon import data_home, serve
 from engine.testing.fakes import Gate
 from sdk.provider import Done, TextDelta, ToolCall, ToolCallEvent
+from textual.widgets import Static
 
 from src.ui import StartChoice
 from src.ui.app import AgentApp
 from src.ui.remote import NOT_SHARED, Reconnected, RemotePort
+from src.ui.screens.usage import UsageScreen
 from src.ui.widgets.chat_input import ChatInput
 from src.ui.widgets.find_bar import FindBar
 from src.ui.widgets.queue_panel import QueuePanel
+from src.ui.widgets.status import StatusBar
 from src.ui.widgets.transcript import NoticeEntry, UserEntry
 from tests.ui.conftest import type_and_send, until
 
@@ -279,3 +282,22 @@ async def test_a_client_that_attached_during_a_turn_never_drops_a_part_of_it(ser
             await type_and_send(pilot_a, "/undo")
             await until(pilot_b, lambda: any("undone in another client" in t for t in notices(b)))
             assert _entries(b) == (before if attached == "mid-turn" else [])
+
+
+async def test_a_shared_session_shows_no_cost_and_saves_it(serve) -> None:
+    # Bug caught: `/usage` or the status line of `--shared` shows a cost the daemon never promised, or the amount is
+    # missing when the session is opened without it.
+    served = await serve([[TextDelta("ok"), Done(1, 1, cost=0.25)]])
+    served.provider.reports_cost = True
+    app = AgentApp(RemotePort(served.socket, served.workspace, client_id="A"))
+    async with app.run_test() as pilot:
+        host = served.daemon.host(await _open(app, pilot))
+        await type_and_send(pilot, "hi")
+        await until(pilot, lambda: host.agent.usage.calls == 1 and not app.query_one(StatusBar).busy)
+        assert "$" not in app.query_one(StatusBar).line
+        await type_and_send(pilot, "/usage")
+        await until(pilot, lambda: isinstance(app.screen, UsageScreen))
+        shown = str(app.screen.query_one("#usage", Static).render())
+        assert "Total" in shown and "Cost" not in shown and "$" not in shown
+        saved = host.store.load(host.session_id).usage.cost
+        assert saved is not None and saved.amount == 0.25 and saved.known
