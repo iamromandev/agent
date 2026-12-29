@@ -10,6 +10,7 @@ from typing import Any
 
 from engine.approval import ApplyRequest, ApprovalRequest
 from engine.provider.connect import Draft
+from engine.provider.effort import EffortMenu
 from engine.questions import Question
 from engine.session import SessionInfo
 from sdk.models import ModelInfo
@@ -24,6 +25,7 @@ from src.ui.screens.approval import ApprovalScreen
 from src.ui.screens.connect import ConnectPicker, CustomScreen, DisconnectPicker, DisconnectScreen, KeyScreen
 from src.ui.screens.daemon_gone import DaemonGoneScreen
 from src.ui.screens.discard_tasks import DiscardTasksScreen
+from src.ui.screens.effort import EffortPicker
 from src.ui.screens.global_trust import GlobalTrustScreen
 from src.ui.screens.mcp_trust import McpTrustScreen
 from src.ui.screens.models import ModelPicker
@@ -52,6 +54,7 @@ def _dialogs() -> list[Screen[Any]]:
         DisconnectPicker((("a", "a"),)),
         DisconnectScreen("Disconnect a?"),
         DiscardTasksScreen(2),
+        EffortPicker(EffortMenu("m", ("low",), True, None, False, None, None)),
         GlobalTrustScreen((), (), (), None),
         KeyScreen(Draft("mine", "https://a.example/v1"), None, _accept),
         McpTrustScreen(()),

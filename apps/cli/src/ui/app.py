@@ -80,6 +80,7 @@ from engine.permissions.setup import Rules
 from engine.provider.config import OLLAMA, ProvidersSetup
 from engine.provider.connect import Connections, Draft
 from engine.provider.connected import StoreRefused
+from engine.provider.effort import DEFAULT as DEFAULT_EFFORT
 from engine.provider.names import route, unknown_prefix
 from engine.provider.presets import CUSTOM, PRESETS
 from engine.questions import Question, Questions
@@ -140,6 +141,7 @@ from src.ui.screens.connect import ConnectPicker, CustomScreen, DisconnectPicker
 from src.ui.screens.daemon_gone import DaemonGoneScreen
 from src.ui.screens.diff import DiffScreen
 from src.ui.screens.discard_tasks import DiscardTasksScreen
+from src.ui.screens.effort import EffortPicker
 from src.ui.screens.global_trust import GlobalTrustScreen
 from src.ui.screens.mcp_trust import McpTrustScreen
 from src.ui.screens.models import ModelPicker
@@ -162,7 +164,7 @@ from src.ui.widgets.todo_panel import TodoPanel
 from src.ui.widgets.transcript import Entry, ToolEntry, Transcript
 from src.ui.widgets.transcript import UserEntry as UserMessage
 
-DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, ThemePicker, QuestionScreen, ConnectPicker, CustomScreen, KeyScreen, DisconnectPicker, DisconnectScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
+DIALOGS = (ApprovalScreen, ApplyTasksScreen, DiscardTasksScreen, DaemonGoneScreen, SessionPicker, ModelPicker, EffortPicker, McpTrustScreen, PermissionTrustScreen, GlobalTrustScreen, DiffScreen, UsageScreen, ThemePicker, QuestionScreen, ConnectPicker, CustomScreen, KeyScreen, DisconnectPicker, DisconnectScreen)  # modal screens (and the diff viewer): the app's own keys leave them alone
 KEY_GUARD = 0.5  # seconds an approval dialog that opens over a terminal ignores keys: they were meant for it
 
 
@@ -225,7 +227,7 @@ def help_text(keymap: Keymap) -> str:
         f"{keys('terminal.close_tab')} close an exited terminal's tab (or the clicked one) · / suggests commands · /new or /clear new session · "
         "/sessions switch session · /rename <title> name this session (/rename <title>) · /fork fork this session into a new one · "
         "/mcp MCP servers and their tools · /permissions saved permission rules · "
-        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured and connected model providers · /connect [openrouter|openai|lmstudio|custom] set up a hosted model · /disconnect [name] remove a connected provider and its key · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /redo bring back what /undo took · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · !cmd run a shell command (no model turn, one /undo step) · /help this help · /quit exit"
+        "/guardrails protected paths, environment filter and redaction · /hooks configured hooks · /lsp language servers and their state · /providers configured and connected model providers · /connect [openrouter|openai|lmstudio|custom] set up a hosted model · /disconnect [name] remove a connected provider and its key · /skills loaded skills · /agents loaded subagents · /compact shrink the context · /model switch model · /effort [level] how hard a hosted model thinks, until you quit (/effort default goes back) · /theme pick a theme · /keys show the key bindings · /init write AGENTS.md · /undo undo the last turn · /redo bring back what /undo took · /diff show the last turn's changes · /usage session token totals · /export [md|json] [path] export this session · /tasks kept task copies (list, apply, discard) · !cmd run a shell command (no model turn, one /undo step) · /help this help · /quit exit"
     )
 
 
@@ -1200,6 +1202,36 @@ class AgentApp(App[None]):
         """Switch through the host (which remembers the model for the project), then show the new model."""
         await self._show_switch(await self.port.switch_model(name, looked))
 
+    def _choosing_effort(self) -> bool:
+        """An `/effort` is asking for the levels or its list is open."""
+        return any(w.group == "effort" and not w.is_finished for w in self.workers)
+
+    def _effort_refusal(self) -> str | None:
+        """Why `/effort` can't go on now: asked before the levels load and again after."""
+        if (reason := self.port.refusal("/effort")) is not None:
+            return reason
+        if len(self.screen_stack) > 1 or self._theme_picking:
+            return "Another dialog is open; run /effort again after closing it"
+        return None
+
+    async def _effort_command(self, typed: str) -> None:
+        """The `/effort [level]` worker: read the levels, pick one unless it was typed, then set it."""
+        transcript = self.query_one(Transcript)
+        try:
+            menu = await self._local().effort_menu()
+            if (reason := self._effort_refusal()) is not None:
+                await transcript.add_notice("warn", reason)
+                return
+            if isinstance(menu, str):
+                await transcript.add_notice("warn", menu)
+                return
+            level = typed or await self.push_screen_wait(EffortPicker(menu))
+            if level is None:
+                return
+            await transcript.add_notice(*self._local().set_effort(menu, None if level == DEFAULT_EFFORT else level))
+        except Exception as error:  # a bug must not kill the app
+            await transcript.add_notice("error", f"/effort failed: {_reason(error)}")
+
     async def _show_switch(self, result: ModelSwitch) -> None:
         transcript, status = self.query_one(Transcript), self.query_one(StatusBar)
         if result.model is not None and result.window is not None:
@@ -2000,6 +2032,7 @@ class AgentApp(App[None]):
         self.workers.cancel_group(self, "mcp-login")  # a login waiting for the browser
         self.workers.cancel_group(self, "connect-models")  # the model list of a provider just connected
         self.workers.cancel_group(self, "model-pick")  # only while the list loads: an open picker takes Esc itself
+        self.workers.cancel_group(self, "effort")  # the same
         # The host's turn or compaction and its SessionStart hooks; a job cancelled before its first line is ended
         # at once (its `finally` never runs).
         self.port.interrupt()
@@ -2276,7 +2309,7 @@ class AgentApp(App[None]):
         reason = self.port.refusal("/editor")  # suspending pauses the whole app, a running turn with it
         if reason is None and self.port.session_starting:
             reason = "busy — a session is loading"
-        if reason is None and (len(self.screen_stack) > 1 or self._picking() or self._theme_picking):
+        if reason is None and (len(self.screen_stack) > 1 or self._picking() or self._choosing_effort() or self._theme_picking):
             reason = "Another dialog is open; open the editor again after closing it"
         if reason is None and any(w.group == "mcp-login" and not w.is_finished for w in self.workers):
             reason = "busy — an MCP login or logout is running"  # suspended, the browser login would time out
@@ -2601,6 +2634,16 @@ class AgentApp(App[None]):
                     await transcript.add_notice("warn", self._busy_text("/model"))
                     return
                 self.run_worker(functools.partial(self._model_command, rest.strip()), group="model", exit_on_error=False)
+            case "/effort" if self.shared:
+                await self._refuse_shared()
+            case "/effort":
+                if (reason := self._effort_refusal()) is not None:
+                    await transcript.add_notice("warn", reason)
+                    return
+                if self._choosing_effort():
+                    await transcript.add_notice("warn", "The effort list is already open or loading")
+                    return
+                self.run_worker(functools.partial(self._effort_command, rest.strip().casefold()), group="effort", exit_on_error=False)
             case _:
                 custom = self.commands.get(name[1:])
                 if self.shared:  # the daemon looks the name up in its own commands, expands it and says if it is unknown

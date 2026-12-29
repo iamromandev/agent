@@ -18,6 +18,7 @@ from sdk.provider import Message, ProviderEvent, ToolSpec
 from sdk.text import escape
 
 from engine.provider.config import OLLAMA
+from engine.provider.effort import ListedEfforts
 from engine.provider.names import Route, route
 
 
@@ -108,6 +109,17 @@ class RoutedProvider:
     @property
     def reports_cost(self) -> bool:
         return self._backend.reports_cost
+
+    def effort(self) -> tuple[str | None, str | None] | None:
+        """The current model's effort (what `/effort` chose, what the settings say); None: Ollama has no such setting."""
+        effort = getattr(self._backend, "effort", None)
+        return effort() if effort is not None else None
+
+    def choose_effort(self, level: str | None) -> None:
+        """See `OpenAIProvider.choose_effort`; nothing for an Ollama model."""
+        choose = getattr(self._backend, "choose_effort", None)
+        if choose is not None:
+            choose(level)
 
     def serves(self, model: str) -> bool:
         """Is the current backend the one `model` goes to now? Not when `model` was named before its provider was
@@ -256,6 +268,18 @@ class RoutedCatalog:
         try:
             async with asyncio.timeout(self._timeout):
                 return await catalog.context_length(target.wire)
+        except TimeoutError as error:
+            raise CatalogError(f"{target.backend} did not answer within {self._timeout:g} s") from error
+
+    async def efforts(self, name: str) -> ListedEfforts | None:
+        """The levels of `name`; None: its provider doesn't say. The same limit as `context_length`."""
+        target = self._route(name)
+        efforts = getattr(self._catalogs[target.backend], "efforts", None)
+        if efforts is None:
+            return None
+        try:
+            async with asyncio.timeout(self._timeout):
+                return await efforts(target.wire)
         except TimeoutError as error:
             raise CatalogError(f"{target.backend} did not answer within {self._timeout:g} s") from error
 

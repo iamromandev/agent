@@ -52,6 +52,9 @@ from engine.loop import NOT_SUMMARIZED, RedoOutcome, Steered, close_recorder
 from engine.mentions import MentionNote, apply_vision, expand_mentions, note_text
 from engine.permissions.setup import Rules, RuleSavedNotTrusted
 from engine.prompt import build_init_prompt
+from engine.provider.effort import DEFAULT, STRONGEST_FIRST, EffortMenu, ListedEfforts
+from engine.provider.names import unknown_prefix
+from engine.provider.presets import PRESETS
 from engine.provider.vision import VisionCheck
 from engine.provider.windows import Windows
 from engine.session import (
@@ -74,6 +77,7 @@ SESSION_LOADING = "a session is loading"
 TASKS_APPLY_RUNNING = "a /tasks apply is running"
 # Turns of different sessions run at once; only a model switch (the provider is shared) waits for the others.
 OTHER_SESSION = "busy — another session is running a turn; try again when it ends"
+EFFORT_MODEL_CHANGED = "the model changed meanwhile; run /effort again"
 OUTCOME_ACK_TIMEOUT = 2.0  # seconds the claim waits for a client to apply a turn's outcome (one that never does)
 LOCAL_CLIENT = "local"  # the client id of the in-process TUI (a remote one sends its own in `X-Agent-Client`)
 HOST = "host"  # the owner of a switch claim the host takes for itself (closing a replaced recorder)
@@ -1167,6 +1171,66 @@ class SessionHost:
         except (OSError, ValueError) as error:
             notices.append(("warn", f"Model saved for the run only: {escape(str(error))}"))
         return ModelSwitch(notices, target, window)
+
+    # how hard the model thinks
+
+    def _effort(self) -> tuple[str | None, str | None] | None:
+        """What `/effort` chose for the current model and what the settings say; None: it has no such setting (Ollama)."""
+        effort = getattr(self.provider, "effort", None)
+        return effort() if effort is not None else None
+
+    def _no_effort_on_ollama(self, model: str) -> str:
+        """Why `/effort` offers nothing for an Ollama model, with the way out when its name says a hosted provider."""
+        shown, name = escape_display(model), model.partition("/")[0]
+        if not self.serves(model):  # named before its provider was connected
+            return f"{shown} still runs on Ollama; run /model {shown} to use it on {name}"
+        if unknown_prefix(model, ()) in PRESETS:
+            return f"{shown} runs on Ollama, because {name} isn't connected; run /connect to use it there"
+        return f"{shown} runs on Ollama; /effort is for hosted models"
+
+    async def effort_menu(self) -> EffortMenu | str:
+        """What `/effort` offers for the current model, or why it offers nothing."""
+        model = self.provider.model
+        if self._effort() is None:
+            return self._no_effort_on_ollama(model)
+        listed: ListedEfforts | None = None
+        if (efforts := getattr(self.catalog, "efforts", None)) is not None:
+            with contextlib.suppress(CatalogError):  # as if the provider didn't say
+                listed = await efforts(model)
+        if self.provider.model != model or (found := self._effort()) is None:
+            return EFFORT_MODEL_CHANGED
+        chosen, configured = found
+        listed = listed or ListedEfforts(STRONGEST_FIRST, None, stated=False)
+        if not listed.levels and chosen is None:  # one chosen while the list couldn't be read can still be taken back
+            sent = f", but effort {configured} from the settings is still sent" if configured is not None else ""
+            return f"{escape_display(model)} has no effort setting{sent}"
+        return EffortMenu(
+            model, listed.levels, listed.stated, chosen or configured, chosen is not None, configured, listed.default
+        )
+
+    def set_effort(self, menu: EffortMenu, level: str | None) -> tuple[Level, str]:
+        """Send `level`, one of `menu.levels`, with every later request to the menu's model in this run (None: what the
+        settings say again), and return what to tell the user. Awaits nothing: no turn can start in between."""
+        if (reason := self.refusal("/effort")) is not None:
+            return "warn", reason
+        found = self._effort()
+        if self.provider.model != menu.model or found is None:
+            return "warn", EFFORT_MODEL_CHANGED
+        model = escape_display(menu.model)
+        if level is not None and level not in menu.levels:
+            offered = f"{', '.join(menu.levels)} or {DEFAULT}" if menu.levels else DEFAULT
+            return "error", f"Effort '{one_line(level, 40)}' is not offered for {model}; choose {offered}"
+        chosen, configured = found
+        name = level or menu.default_name
+        before, after = chosen or configured, level or configured
+        if before == after and (level is not None or chosen is None):
+            return "info", f"Already using effort {name} for {model}"
+        choose: Callable[[str | None], None] = getattr(self.provider, "choose_effort", lambda level: None)
+        choose(level)
+        text = f"Effort {name} for {model} until you quit"
+        if self.agent.history and before != after:
+            text += "; the next request may cost more, because the prompt cache can be lost"
+        return "info", text
 
     # the last turn's diff, and the uncommitted changes
 

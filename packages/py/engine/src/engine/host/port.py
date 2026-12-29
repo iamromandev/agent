@@ -33,6 +33,7 @@ from engine.host.session import (
 )
 from engine.mentions_index import FileIndex
 from engine.mode import Mode
+from engine.provider.effort import EffortMenu
 from engine.session import SessionInfo
 from engine.todo import TodoItem
 from engine.turn_diff import ChangeSet, DiffItem, FileDiff, TurnDiff
@@ -222,6 +223,12 @@ class LocalPort:
 
     async def model_length(self, name: str) -> int | None:
         return await self.host.model_length(name)
+
+    async def effort_menu(self) -> EffortMenu | str:
+        return await self.host.effort_menu()
+
+    def set_effort(self, menu: EffortMenu, level: str | None) -> tuple[Level, str]:
+        return self.host.set_effort(menu, level)
 
     async def list_sessions(self) -> list[SessionInfo]:
         return await self.host.list_sessions()

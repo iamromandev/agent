@@ -290,6 +290,8 @@ async def test_a_model_named_before_its_provider_was_connected_is_really_used(
             await said(pilot, app, "or run /model to pick a hosted one")
             await until(pilot, lambda: not app.port.turn_active)
             app.query_one(ChatInput).load_text("")
+            await send(pilot, "/effort")  # says the way out too, not only that it is Ollama's
+            await said(pilot, app, "still runs on Ollama; run /model openrouter/a/claude to use it on openrouter")
             await send(pilot, "/model")
             await shown(pilot, "ModelPicker")
         assert "openrouter/a/claude" in rows(app)[0] and not [row for row in rows(app) if row.startswith("*")]
@@ -735,7 +737,7 @@ async def test_neither_command_works_in_a_shared_session(serve) -> None:
 
 async def test_disconnecting_the_provider_in_use_goes_back_to_the_local_model(launch: Launch, provider: Provider) -> None:
     # Bug caught (AC16, R19): the key stays on disk, a later message still goes to the provider, the app waits for Ollama, or
-    # a removal happens without a yes.
+    # a removal happens without a yes, or the effort chosen before outlives it (cost-effort AC20).
     app = await launch(ollama="hangs")
     async with app.run_test(size=(100, 40)) as pilot:
         await idle(pilot, app)
@@ -751,6 +753,8 @@ async def test_disconnecting_the_provider_in_use_goes_back_to_the_local_model(la
         await connect(pilot, app)
         await connect(pilot, app, "openai", NEW_KEY)
         assert app.port.model == "openai/a/claude"
+        await send(pilot, "/effort low")
+        await said(pilot, app, "Effort low for openai/a/claude")
         await begin(pilot, app, "/disconnect", "DisconnectPicker")
         assert [row.split()[0] for row in rows(app)] == ["openai", "openrouter"]
         await pilot.press("enter")
@@ -776,6 +780,10 @@ async def test_disconnecting_the_provider_in_use_goes_back_to_the_local_model(la
         await send(pilot, "/providers")
         await until(pilot, lambda: "connected key: saved" in notices(app))
         assert KEY not in notices(app) and "openai " not in notices(app).rsplit("openrouter http", 1)[1]
+        await connect(pilot, app, "openai", NEW_KEY)
+        await send(pilot, "back again")
+        await said(pilot, app, "hello from the provider")
+        assert provider.requests[-1][0] == "/v1/chat/completions" and "reasoning_effort" not in provider.requests[-1][2]
 
 
 async def test_a_switch_that_is_refused_after_the_removal_is_said(launch: Launch, provider: Provider) -> None:
