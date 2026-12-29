@@ -35,6 +35,7 @@ from sdk.text import escape
 from engine.client.openai import OpenAIClient, OpenAIError
 from engine.provider.common import arguments, count, tool_images_note
 from engine.provider.config import ProviderSpec
+from engine.provider.effort import ListedEfforts, listed_efforts
 from engine.usage import usable_cost
 
 DETAILS = "reasoning_details"  # OpenRouter's structured reasoning: a list of pieces, some of them signed
@@ -269,14 +270,29 @@ class OpenAIProvider:
         self.spec = spec
         self.model = model  # the id on the wire, without the provider prefix
         self.context_window = window  # never sent: the server decides its own context
+        self._efforts: dict[str, str] = {}  # what `/effort` chose, by wire id; shared with every `pinned` copy
 
     def pinned(self, model: str, window: int | None = None) -> OpenAIProvider:
         """A provider for `model` on the same client with `window` (None: the current one); this one is unchanged."""
-        return OpenAIProvider(self._client, self.spec, model, self.context_window if window is None else window)
+        copy = OpenAIProvider(self._client, self.spec, model, self.context_window if window is None else window)
+        copy._efforts = self._efforts
+        return copy
 
     def switch(self, model: str, context_window: int) -> None:
         self.model = model
         self.context_window = context_window
+
+    def effort(self) -> tuple[str | None, str | None]:
+        """The current model's effort: what `/effort` chose and what the settings say."""
+        override = self.spec.models.get(self.model)
+        return self._efforts.get(self.model), override.effort if override is not None else None
+
+    def choose_effort(self, level: str | None) -> None:
+        """Send `level` with every later request to the current model, instead of the settings' (None: that one again)."""
+        if level is None:
+            self._efforts.pop(self.model, None)
+        else:
+            self._efforts[self.model] = level
 
     @property
     def reports_cost(self) -> bool:
@@ -310,12 +326,12 @@ class OpenAIProvider:
         payload: dict[str, Any] = {"model": model, "messages": wire}
         if specs:
             payload["tools"] = specs
-        override = self.spec.models.get(model)
-        if override is not None and override.effort is not None:
+        chosen, configured = self.effort()
+        if (effort := chosen or configured) is not None:
             if is_openrouter(self.spec):
-                payload["reasoning"] = {"effort": override.effort}
+                payload["reasoning"] = {"effort": effort}
             else:
-                payload["reasoning_effort"] = override.effort
+                payload["reasoning_effort"] = effort
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}
         calls: dict[int, _Partial] = {}
@@ -470,3 +486,10 @@ class OpenAICatalog:
         if override is not None and override.vision is not None:
             return ("vision",) if override.vision else ()
         return ("vision",) if _has_image_input(await self._entry(name)) else ()
+
+    async def efforts(self, name: str) -> ListedEfforts | None:
+        """The levels of `name`; None: the provider doesn't say (only OpenRouter does, for the models it lists)."""
+        if not is_openrouter(self._spec):
+            return None
+        entry = await self._entry(name)
+        return listed_efforts(entry) if entry else None

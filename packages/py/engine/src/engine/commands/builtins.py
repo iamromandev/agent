@@ -25,6 +25,7 @@ BUILTINS: dict[str, str] = {
     "agents": "loaded subagents",
     "compact": "shrink the context",
     "model": "switch model (/model <name>)",
+    "effort": "how hard a hosted model thinks, until you quit (/effort [level])",
     "theme": "pick a theme (/theme <name>)",
     "keys": "show the key bindings",
     "editor": "edit the prompt in $EDITOR (/editor [text])",
