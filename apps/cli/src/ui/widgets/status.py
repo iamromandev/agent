@@ -1,4 +1,4 @@
-"""One-line status bar: mode, model, context use, workspace, activity."""
+"""One-line status bar: mode, model, context use, cost, workspace, activity."""
 
 from __future__ import annotations
 
@@ -78,6 +78,7 @@ class StatusBar(Static):
     used: reactive[int] = reactive(0)
     estimated: reactive[bool] = reactive(False)  # `used` is a guess (resumed or compacted), shown with a "~"
     window: reactive[int] = reactive(0)
+    cost: reactive[str] = reactive("")  # what the session cost so far; "": not known to cost anything
     workspace: reactive[str] = reactive("")
     busy: reactive[bool] = reactive(False)
     compacting: reactive[bool] = reactive(False)  # a summary is being written: slow, and Esc cancels it
@@ -140,7 +141,10 @@ class StatusBar(Static):
 
     def _build_line(self) -> str:
         mode = self.mode.value.upper() + (" (next request)" if self.pending_mode else "")
-        parts = [mode, self.model, f"ctx {'~' if self.estimated else ''}{self.used} / {self.window}", self.workspace]
+        parts = [mode, self.model, f"ctx {'~' if self.estimated else ''}{self.used} / {self.window}"]
+        if self.cost:
+            parts.append(self.cost)
+        parts.append(self.workspace)
         if self.compacting:
             parts.append("◐ compacting…")
         elif self.progress:
@@ -165,4 +169,4 @@ class StatusBar(Static):
         self._redraw()
 
     watch_mode = watch_pending_mode = watch_model = watch_used = _watch_all
-    watch_window = watch_workspace = watch_error = watch_estimated = watch_compacting = watch_progress = _watch_all
+    watch_window = watch_cost = watch_workspace = watch_error = watch_estimated = watch_compacting = watch_progress = _watch_all

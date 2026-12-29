@@ -64,6 +64,7 @@ async def test_a_cache_mark_and_a_later_system_note_change_nothing_in_the_reques
     provider = _provider(handler)
     await _events(provider, messages)
 
+    assert not provider.reports_cost  # so a local session shows no cost
     assert not provider.notes_stay  # so the loop places its notes as before, not at the end of the request
     assert bodies[0] == {
         "model": "foo",

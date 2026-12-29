@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncGenerator, Sequence
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 import pytest
@@ -22,12 +23,14 @@ from sdk.provider import (
 )
 from sdk.tools.base import Prepared, Preview, Tool, ToolContext, ToolResult
 
-from engine import retry
+from engine import loop, retry
 from engine.events import AgentEvent, Notice, TurnEnded
 from engine.loop import Agent
 from engine.testing.fakes import Gate, MemoryRecorder, RecordingApprover, ScriptedProvider
+from engine.usage import UsageRecord
 
 BUSY = ProviderError("fake: HTTP 503", temporary=True)
+CUT = ProviderError("connection to fake lost", temporary=True, charged=True)
 REPLY: list[ProviderEvent] = [TextDelta("he"), TextDelta("llo"), Done(3, 2)]
 DEFAULT_SLEEP = retry._sleep  # read at import, before the autouse fixture replaces it
 
@@ -43,6 +46,36 @@ def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     monkeypatch.setattr(retry, "_sleep", record)
     monkeypatch.setattr(retry, "_jitter", lambda low, high: 1.0)
     return asked
+
+
+class _Clock:
+    """The loop's clock. It stands still but for `Timed` (1 s before each event) and the waits between attempts."""
+
+    now = 0.0
+
+
+@pytest.fixture
+def clock(waits: list[float], monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    clock = _Clock()
+
+    async def wait(seconds: float) -> None:
+        waits.append(seconds)
+        clock.now += seconds
+
+    monkeypatch.setattr(retry, "_sleep", wait)
+    monkeypatch.setattr(loop, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    return clock
+
+
+class Timed(ScriptedProvider):
+    def __init__(self, clock: _Clock, script: Sequence[Sequence[ProviderEvent | Gate]], **options: Any) -> None:
+        super().__init__([list(reply) for reply in script], context_window=100_000, **options)
+        self.clock = clock
+
+    async def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:
+        async for event in super().stream(messages, tools):
+            self.clock.now += 1
+            yield event
 
 
 def _scripted(script: Sequence[Sequence[ProviderEvent]], **options: Any) -> ScriptedProvider:
@@ -198,19 +231,21 @@ def _ended(events: list[AgentEvent]) -> list[str]:
     return [e.status for e in events if isinstance(e, TurnEnded)]
 
 
-async def test_a_failed_attempt_leaves_nothing_behind_in_a_turn(tmp_path: Path, waits: list[float]) -> None:
+async def test_a_failed_attempt_leaves_nothing_behind_in_a_turn(tmp_path: Path, clock: _Clock) -> None:
     # Bug caught: the dropped attempt's tool call runs too, its reply or usage is recorded, the retry counts as a
-    # step, or the next request inherits its count.
+    # step, the next request inherits its count, or its time and the wait count as the reply's.
     call = ToolCallEvent(ToolCall("c1", "count", {}))
     tool = _Count()
     script: list[list[ProviderEvent]] = [[call, BUSY], [call, Done(10, 5)], [BUSY], [TextDelta("done"), Done(20, 1)]]
-    agent, _, recorder = _agent(tmp_path, script, tool, max_steps=2)
+    agent, _, recorder = _agent(tmp_path, [], tool, max_steps=2)
+    agent.provider = Timed(clock, script)
 
     events = await _turn(agent)
 
     assert tool.runs == 1
     assert [m.role for m in agent.history] == ["user", "assistant", "tool", "assistant"]
     assert [(u.input_tokens, u.output_tokens) for u in recorder.usage_records] == [(10, 5), (20, 1)]
+    assert [u.duration_ms for u in recorder.usage_records] == [2000, 2000]
     assert [w.split(" s ")[1] for w in _warnings(events)] == ["(1 of 4)", "(1 of 4)"]
     assert _ended(events) == ["done"]
 
@@ -266,3 +301,73 @@ async def test_a_cancel_during_a_wait_interrupts_the_turn_at_once(
     assert _ended(events) == ["interrupted"]
     assert len(provider.requests) == 1
     assert _ended(await _turn(agent, "again")) == ["done"]
+
+
+PAID = [TextDelta("ok"), Done(10, 5, cost=0.1)]
+
+
+@pytest.mark.parametrize(
+    ("script", "stopped", "reports_cost", "costs"),
+    [
+        pytest.param([["gate"]], True, True, [None], id="stopped before the first event"),
+        pytest.param([[TextDelta("par"), "gate"]], True, True, [None], id="stopped after text"),
+        pytest.param([[BUSY], PAID], True, True, [], id="stopped in a wait"),
+        pytest.param([[BUSY], [BUSY], PAID], False, True, [0.1], id="refused twice, then a reply"),
+        pytest.param([[Thinking(), CUT], PAID], False, True, [None, 0.1], id="broken after it began, then a reply"),
+        pytest.param([[TextDelta("par"), CUT]], False, True, [None], id="broken after text"),
+        pytest.param([[TextDelta("par"), "gate"]], True, False, [], id="stopped, no costs reported"),
+    ],
+)
+async def test_each_attempt_that_may_have_been_charged_is_one_usage_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: _Clock, script: list[list[Any]], stopped: bool, reports_cost: bool, costs: list[float | None]
+) -> None:
+    # Bug caught: a stopped or broken reply is missing from the total or counted twice, a refused request or a wait is
+    # counted, or a lost attempt adds tokens or model time, its own or to the reply that follows.
+    gate = Gate()
+    if stopped:  # the waits don't end either
+
+        async def wait(seconds: float) -> None:
+            gate.reached.set()
+            await gate.release.wait()
+
+        monkeypatch.setattr(retry, "_sleep", wait)
+    replies = [[gate if event == "gate" else event for event in reply] for reply in script]
+    agent, _, recorder = _agent(tmp_path, [])
+    agent.provider = Timed(clock, replies, reports_cost=reports_cost)
+    task = asyncio.create_task(agent.run_turn("go", lambda event: None))
+    if stopped:
+        await asyncio.wait_for(gate.reached.wait(), 1)
+        task.cancel()
+    await asyncio.wait([task], timeout=1)
+
+    records = recorder.usage_records
+    assert [r.cost for r in records] == costs
+    assert [(r.input_tokens, r.output_tokens, r.reports_cost) for r in records] == [
+        (0, 0, True) if cost is None else (10, 5, True) for cost in costs
+    ]
+    assert [r.duration_ms for r in records] == [0 if cost is None else 2000 for cost in costs]
+    assert agent.usage.calls == len(costs)
+
+
+async def test_a_summarys_attempts_are_recorded_as_compactions_also_for_a_subagent(
+    tmp_path: Path, clock: _Clock
+) -> None:
+    # Bug caught: the money a summary costs is missing, its broken attempt passes for an ordinary call, or the summary
+    # is timed from the start of that attempt.
+    sent: list[UsageRecord] = []
+    child = Agent(
+        Timed(clock, [PAID, PAID, [CUT], [TextDelta("sum"), Done(50, 1, cost=0.03)]], reports_cost=True),
+        [],
+        RecordingApprover(),
+        ToolContext(workspace=tmp_path.resolve(), bash_timeout=5.0),
+        5,
+        compact_keep_turns=1,
+        role="task",
+        usage_sink=sent.append,
+    )
+    await _turn(child)
+    await _turn(child)
+    await child.compact(lambda event: None)
+
+    assert [(r.compaction, r.cost) for r in sent] == [(False, 0.1), (False, 0.1), (True, None), (True, 0.03)]
+    assert [r.duration_ms for r in sent] == [2000, 2000, 0, 2000]

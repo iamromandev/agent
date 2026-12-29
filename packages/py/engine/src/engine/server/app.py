@@ -351,8 +351,11 @@ def build_app(daemon: Daemon) -> ASGIApp:
             turns=len(turn_starts(agent.history)),
             unrecorded=agent.usage_unrecorded,
             estimated=True,
+            cost=False,
         )
-        return JSONResponse({"usage": redacted(asdict(data), daemon.redact)})
+        shown = asdict(data)
+        del shown["costs"]  # not part of the wire protocol
+        return JSONResponse({"usage": redacted(shown, daemon.redact)})
 
     async def commands(request: Request) -> Response:
         client_of(request)

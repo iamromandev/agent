@@ -35,6 +35,7 @@ from sdk.text import escape
 from engine.client.openai import OpenAIClient, OpenAIError
 from engine.provider.common import arguments, count, tool_images_note
 from engine.provider.config import ProviderSpec
+from engine.usage import usable_cost
 
 DETAILS = "reasoning_details"  # OpenRouter's structured reasoning: a list of pieces, some of them signed
 TEXT_REASONING = ("reasoning_content", "reasoning")  # plain text, under either name
@@ -277,6 +278,16 @@ class OpenAIProvider:
         self.model = model
         self.context_window = context_window
 
+    @property
+    def reports_cost(self) -> bool:
+        return is_openrouter(self.spec)
+
+    def _cost(self, usage: dict[str, Any]) -> float | None:
+        """What the reply cost. With the user's own provider key (BYOK) the amount is only OpenRouter's fee: unknown."""
+        if not self.reports_cost or usage.get("is_byok") is True:
+            return None
+        return usable_cost(usage.get("cost"))
+
     def _caches(self, model: str) -> bool:
         """Whether requests carry cache markers: the model's `cache` setting, else only Claude on OpenRouter."""
         override = self.spec.models.get(model)
@@ -311,10 +322,11 @@ class OpenAIProvider:
         usage: dict[str, Any] = {}
         scrubber = _Scrubber(self._client.secret_values())
         thoughts = _Thoughts()
-        thinking = texted = False
+        thinking = texted = began = False
         try:
             async with contextlib.aclosing(self._client.chat(payload)) as chunks:
                 async for chunk in chunks:
+                    began = True
                     if isinstance(chunk.get("usage"), dict):
                         usage = chunk["usage"]
                     for choice in chunk.get("choices") or []:
@@ -333,10 +345,10 @@ class OpenAIProvider:
                             if isinstance(raw, dict):
                                 calls.setdefault(_index(raw), _Partial()).add(raw)
         except OpenAIError as error:
-            yield ProviderError(str(error), error.temporary, error.retry_after)
+            yield ProviderError(str(error), error.temporary, error.retry_after, began or error.lost)
             return
         except (KeyError, TypeError, ValueError, AttributeError):
-            yield ProviderError(f"{self.spec.name} sent an unexpected response")
+            yield ProviderError(f"{self.spec.name} sent an unexpected response", charged=began)
             return
         if tail := scrubber.flush():
             yield TextDelta(tail)
@@ -346,7 +358,7 @@ class OpenAIProvider:
         if (whole := thoughts.whole()) is not None and self._returns(model, whole[0]):
             reasoning = Reasoning(*whole, source, prefix)
         prompt = count(usage.get("prompt_tokens"))
-        yield Done(prompt, count(usage.get("completion_tokens")), _cached(usage, prompt), reasoning)
+        yield Done(prompt, count(usage.get("completion_tokens")), _cached(usage, prompt), reasoning, self._cost(usage))
 
     async def check(self) -> str | None:
         """None when the provider answers `/models` (a 404 counts as ready) and lists the model (or lists none);

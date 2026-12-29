@@ -29,6 +29,7 @@ async def test_an_interrupted_run_is_kept_in_the_given_list() -> None:
         model = "x"
         context_window = 10
         notes_stay = False
+        reports_cost = False
 
         def stream(self, messages: object, tools: object) -> object:
             raise KeyboardInterrupt

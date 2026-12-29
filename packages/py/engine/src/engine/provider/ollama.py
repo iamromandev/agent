@@ -87,6 +87,7 @@ def _tool_call(raw: dict[str, Any]) -> ToolCall:
 
 class OllamaProvider:
     notes_stay = False  # a small local model needs the list beside the question in every request
+    reports_cost = False
 
     def __init__(self, client: OllamaClient, model: str, num_ctx: int) -> None:
         self._client = client

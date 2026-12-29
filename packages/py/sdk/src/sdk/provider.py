@@ -72,6 +72,7 @@ class Done:
     completion_tokens: int
     cached_tokens: int = 0  # the part of prompt_tokens the backend read from its prompt cache
     reasoning: Reasoning | None = field(default=None, compare=False, repr=False)  # of a finished reply only
+    cost: float | None = None  # US dollars; None: not reported, or not usable
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ class ProviderError:
     message: str
     temporary: bool = False  # the same request may work in a moment
     retry_after: float | None = None  # seconds the server asked to wait
+    charged: bool = False  # the request may have been charged: it failed after it was under way
 
 
 @dataclass(frozen=True)
@@ -97,6 +99,11 @@ class Provider(Protocol):
     def notes_stay(self) -> bool:
         """Whether the agent's request notes keep their place in later requests (so a prompt cache stays valid), or are
         placed beside the latest user message anew in each request."""
+        ...
+
+    @property
+    def reports_cost(self) -> bool:
+        """Whether a finished call of the current model should carry a cost."""
         ...
 
     def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]:

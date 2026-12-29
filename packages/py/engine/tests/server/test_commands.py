@@ -31,3 +31,27 @@ async def test_an_unknown_name_is_refused_and_starts_no_turn(serve, raw) -> None
     got = await _send(client, session_id, raw)
     assert got["status"] == "refused" and "Unknown command" in got["reason"]
     assert served.provider.requests == []
+
+
+async def test_the_usage_answer_has_the_same_fields_for_a_session_with_costs(serve) -> None:
+    # Bug caught: `/usage` over the wire gains a field or a "Cost" line that other clients don't know.
+    paid = [TextDelta("ok"), Done(1, 1, cost=0.25)]
+    served = await serve([paid, paid])
+    served.provider.reports_cost = True
+    client = served.client()
+    session_id = (await served.open(client))["session_id"]
+    for model in ("fake", "other"):
+        served.provider.model = model
+        await client.post(f"/v1/sessions/{session_id}/messages", json={"text": "hi"})
+        await served.daemon.host(session_id).idle()
+    totals = served.daemon.host(session_id).agent.usage
+    assert totals.cost is not None and totals.cost.amount == 0.5 and len(totals.by_model) == 2
+
+    answer = (await client.get(f"/v1/sessions/{session_id}/info/usage")).json()
+
+    assert set(answer) == {"usage"} and set(answer["usage"]) == {"lines", "models", "note", "empty"}
+    assert [label for label, _ in answer["usage"]["lines"]] == [
+        "Session", "Input tokens", "Output tokens", "Total", "Model calls", "Turns in context", "Model time",
+        "Tokens/s (replies)", "Context",
+    ]  # fmt: skip
+    assert [len(row) for row in answer["usage"]["models"]] == [4, 4]

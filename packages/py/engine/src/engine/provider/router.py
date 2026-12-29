@@ -30,6 +30,9 @@ class Backend(Protocol):
     @property
     def notes_stay(self) -> bool: ...
 
+    @property
+    def reports_cost(self) -> bool: ...
+
     def stream(self, messages: Sequence[Message], tools: Sequence[ToolSpec]) -> AsyncGenerator[ProviderEvent]: ...
 
     async def check(self) -> str | None: ...
@@ -101,6 +104,10 @@ class RoutedProvider:
     @property
     def notes_stay(self) -> bool:
         return self._backend.notes_stay
+
+    @property
+    def reports_cost(self) -> bool:
+        return self._backend.reports_cost
 
     def serves(self, model: str) -> bool:
         """Is the current backend the one `model` goes to now? Not when `model` was named before its provider was

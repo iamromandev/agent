@@ -127,6 +127,7 @@ class TaskTool(Tool):
             role="task",
             vision=parent.vision,  # one answer per model, shared: a pinned child's model is asked about by name
             windows=parent.windows,
+            usage_sink=parent.add_usage,  # its model calls are part of the session's usage
             rules=parent.rules,  # one set of rules for both: a deny on `read` stops the subagent too
             watch=parent.watch,  # its bash and MCP calls are check points like the parent's
             # A custom child's tool calls run the parent's PreToolUse/PostToolUse hooks (its run_turn never runs the

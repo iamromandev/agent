@@ -17,7 +17,7 @@ from engine.session.records import RecordError, SessionHeader, ToolMeta, dumps, 
 from engine.session.store import SessionError, SessionStore
 from engine.session.timeline import MessageEntry
 from engine.testing.fakes import RecordingApprover, ScriptedProvider
-from engine.usage import usage_from_obj
+from engine.usage import Cost, usage_from_obj
 
 STAMP = "2026-11-12T15:03:18Z"
 
@@ -218,3 +218,30 @@ async def test_cached_counts_survive_a_resume_and_a_file_without_them_loads(
     assert usage_from_obj(old).cached_tokens == 0
     with pytest.raises(RecordError, match="cached_tokens"):
         usage_from_obj({**old, "cached_tokens": "9"})
+
+
+async def test_an_older_session_counts_its_calls_as_unknown_once_the_model_reports_a_cost(
+    store: SessionStore, root: Path, workspace: Path
+) -> None:
+    # Bug caught: a session from before costs shows a total that looks complete, or shows a cost though none was ever
+    # reported; or resuming the session again gives another total.
+    def spent(model: str) -> dict[str, Any]:
+        numbers = {"input_tokens": 7, "output_tokens": 3, "duration_ms": 1}
+        return {"type": "usage", "model": model, **numbers, "compaction": False, "at": STAMP}
+
+    session_id = "01AAAAAAAAAAAAAAAAAAAAAAAA"
+    write_session(root, workspace, session_id, [user("one"), spent("router/x"), spent("router/x"), spent("local"), assistant("a")])
+    loaded = store.load(session_id)
+    assert loaded.usage.cost is None
+
+    provider = ScriptedProvider(
+        [[TextDelta("b"), Done(10, 1, cost=0.02)]], model="router/x", context_window=100_000, reports_cost=True
+    )
+    agent = Agent(provider, [], RecordingApprover(), ToolContext(workspace, 5.0), 5)
+    recorder = FileRecorder.resume(loaded.info.path, workspace)
+    agent.reset(history=loaded.history, recorder=recorder, tool_meta=loaded.tool_meta, usage=loaded.usage)
+    await agent.run_turn("two", lambda event: None)
+    agent.close()
+
+    assert agent.usage.cost == Cost(0.02, known=True, missing=2, others=True)
+    assert store.load(session_id).usage == agent.usage

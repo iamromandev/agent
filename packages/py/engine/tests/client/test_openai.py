@@ -90,6 +90,7 @@ async def test_only_temporary_failures_are_marked_for_a_retry() -> None:
         ("read timeout", _broken(httpx.ReadTimeout), lost, False, None),
         ("write timeout", _broken(httpx.WriteTimeout), lost, False, None),
         ("pool timeout", _broken(httpx.PoolTimeout), lost, False, None),
+        ("proxy", _broken(httpx.ProxyError), lost, False, None),
         ("decoding", _broken(httpx.DecodingError), lost, False, None),
         ("stream 502", _in_stream({"code": 502, "message": "bad"}), "fake: bad", True, None),
         ('stream "529"', _in_stream({"code": "529", "message": "busy"}), "fake: busy", True, None),
@@ -110,7 +111,8 @@ async def test_only_temporary_failures_are_marked_for_a_retry() -> None:
     wrong = []
     for name, handler, message, temporary, retry_after in table:
         events = [event async for event in _provider(handler).stream([], [])]
-        if events != [ProviderError(message, temporary, retry_after)]:
+        charged = message == lost and name not in ("pool timeout", "proxy")  # else the server was reached: it may have answered
+        if events != [ProviderError(message, temporary, retry_after, charged)]:
             wrong.append((name, events))
     missing = [event async for event in _provider(_answer(200), env={}).stream([], [])]
     assert not wrong

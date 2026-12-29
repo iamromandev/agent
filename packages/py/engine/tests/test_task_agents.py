@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -12,7 +13,7 @@ from sdk.tools.base import ToolContext
 
 from engine.agents.loader import AgentDef, Agents
 from engine.approval import Choice, Decision
-from engine.events import AgentEvent
+from engine.events import AgentEvent, UsageUpdate
 from engine.hooks.setup import Hooks
 from engine.loop import Agent
 from engine.mode import Mode
@@ -118,7 +119,8 @@ class _PinnableScripted(ScriptedProvider):
     """A provider whose pins share its script and its log of (model, window) per request, like pins on one server."""
 
     def pinned(self, model: str, window: int | None = None) -> _PinnableScripted:
-        child = _PinnableScripted([], model=model, context_window=self.context_window if window is None else window)
+        window = self.context_window if window is None else window
+        child = _PinnableScripted([], model=model, context_window=window, reports_cost=self.reports_cost)
         child.script, child.requests, child.used = self.script, self.requests, self.used
         return child
 
@@ -138,3 +140,37 @@ async def test_a_child_with_its_own_model_gets_that_models_window(ctx: ToolConte
     )
     await _run(agent)
     assert provider.used == [("fake/big", 200_000), ("small", 8192), ("fake/big", 200_000)]
+
+
+async def test_a_childs_calls_are_recorded_in_the_parents_session_under_its_own_model(ctx: ToolContext) -> None:
+    # Bug caught: a subagent's money and tokens are missing from the session (or counted under the parent's model), a
+    # stopped child leaves no trace, or its calls replace the parent's context size.
+    gate = Gate()
+    call = [ToolCallEvent(ToolCall("c1", "read", {"path": "a.py"})), Done(300, 20, cost=0.2)]
+    script: Script = [
+        _delegate(), call, [TextDelta("r"), Done(400, 30, cost=0.3)], [TextDelta("done"), Done(20, 1, cost=0.01)],
+        _delegate(), [TextDelta("par"), gate],
+    ]  # fmt: skip
+    recorder = MemoryRecorder()
+    agent = Agent(
+        _PinnableScripted(script, model="big", context_window=100_000, reports_cost=True),
+        default_tools(),
+        RecordingApprover(None),
+        ctx,
+        25,
+        recorder=recorder,
+        task_tools=read_only_tools(None),
+        agents=Agents({"w": replace(_def("w", ("read",)), resolved_model="small")}, ()),
+    )
+
+    events = await _run(agent)
+    stopped = asyncio.create_task(_run(agent, "again"))
+    await asyncio.wait_for(gate.reached.wait(), 5)
+    stopped.cancel()
+    await asyncio.wait([stopped], timeout=5)
+
+    calls = [(r.model, r.input_tokens, r.cost) for r in recorder.usage_records]
+    first = [("big", 10, None), ("small", 300, 0.2), ("small", 400, 0.3), ("big", 20, 0.01)]
+    assert calls == [*first, ("big", 10, None), ("small", 0, None)]
+    assert [(name, u.calls) for name, u in agent.usage.by_model] == [("big", 3), ("small", 3)]
+    assert [e.used for e in events if isinstance(e, UsageUpdate)] == [15, 21]

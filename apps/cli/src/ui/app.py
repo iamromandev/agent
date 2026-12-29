@@ -98,7 +98,7 @@ from engine.terminal.manager import TerminalError, TerminalManager
 from engine.trust import TrustAsk, TrustOutcome, apply_trust
 from engine.turn_diff import BANNER, NO_FILES, NOTHING, TurnDiff
 from engine.uncommitted import NotAvailable, Uncommitted
-from engine.usage import summary
+from engine.usage import short_cost, summary
 from engine.wire import models as wm
 from sdk.events import ToolProgress
 from sdk.guardrails.paths import strip_firmlink
@@ -1560,6 +1560,7 @@ class AgentApp(App[None]):
         status.pending_mode = False
         status.used = self.port.estimate()
         status.estimated = True
+        self._show_cost()
         self._close_find()
         await transcript.clear_all()
         await transcript.replay(loaded.items)
@@ -2515,6 +2516,7 @@ class AgentApp(App[None]):
                     status = self.query_one(StatusBar)
                     status.used = 0
                     status.estimated = False
+                    self._show_cost()
                     status.mode = self.port.mode
                     status.pending_mode = False
                     self.port.forget_instructions_notice()
@@ -3365,9 +3367,21 @@ class AgentApp(App[None]):
                 with contextlib.suppress(Exception):
                     await self.query_one(Transcript).add_notice("error", f"Display error: {exc}")
 
+    def _show_cost(self) -> None:
+        """The session's cost so far in the status bar. A `--shared` client isn't told it."""
+        if self.shared:
+            return
+        cost = self.agent.usage.cost
+        self.query_one(StatusBar).cost = short_cost(cost) if cost is not None else ""
+
     async def _on_agent_event(self, event: AgentEvent) -> None:
         transcript = self.query_one(Transcript)
         status = self.query_one(StatusBar)
+        # A model call of the agent or of a subagent may have ended: a finished one, a summary, a broken attempt (its
+        # notice) or a stopped one (the turn's end). Not on every event: text comes in hundreds of pieces.
+        ended = event.event if isinstance(event, TaskProgress) else event
+        if isinstance(ended, UsageUpdate | Compacting | Notice | TurnEnded):
+            self._show_cost()
         match event:
             case AssistantText(delta):
                 if self._finished_since_toggle:  # text after a tool result: a new request has started
@@ -3387,7 +3401,7 @@ class AgentApp(App[None]):
             case Notice(level, text):
                 await transcript.add_notice(level, text)
             case TaskProgress(call_id, inner):
-                # The child's usage and compaction are not the parent's: the status bar keeps the parent's context.
+                # The child's context size and compaction are not the parent's: the status bar keeps the parent's.
                 entry = transcript.tool(call_id)  # None: the block is gone (undone, cleared); its progress is dropped
                 match inner:
                     case ToolStarted(child_id, label) if entry is not None:
